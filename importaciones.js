@@ -129,14 +129,11 @@ var IMP = (function () {
       (E.perm.admin ? '<button class="btn sec" onclick="IMP.despachante()">⚙ Despachante</button><button class="btn sec" onclick="IMP.valoresDefecto()">⚙ Cálculos</button>' : '') + '</div>' +
       '<input class="buscar" id="impQ" placeholder="Buscar OP, producto o proveedor" value="' + esc(E.q) + '" ' +
       'oninput="IMP.buscar(this.value)">' +
-      '<div style="background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;margin:8px 0;overflow:hidden">' +
-      '<button style="width:100%;display:flex;align-items:center;gap:8px;padding:10px 12px;background:none;border:0;font:inherit;color:inherit;text-align:left;cursor:pointer" onclick="IMP.verFiltros()">' +
-      '<span style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8">Filtro</span>' +
-      '<span style="font-weight:600">' + esc(nombreFiltro) + '</span>' +
-      '<span style="margin-left:auto;color:#5b7fa8">' + (E.filtrosAbiertos ? '▲' : '▼') + '</span></button>' +
-      (E.filtrosAbiertos ? '<div class="chips" style="padding:0 12px 12px;margin:0">' + chips.map(function (c) {
-        return '<button class="chip' + (E.filtro === c[0] ? ' act' : '') + '" onclick="IMP.filtrar(\'' + c[0] + '\')">' + esc(c[1]) + '</button>';
-      }).join('') + '</div>' : '') + '</div>';
+      '<div style="background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0">' +
+      '<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px">Filtro</div>' +
+      '<select id="impFiltro" style="width:100%" onchange="IMP.filtrar(this.value)">' + chips.map(function (c) {
+        return '<option value="' + c[0] + '"' + (E.filtro === c[0] ? ' selected' : '') + '>' + esc(c[1]) + '</option>';
+      }).join('') + '</select></div>';
     h += lista.length ? lista.map(function (o) {
       var p = o.pedido || {};
       return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:pointer">' +
