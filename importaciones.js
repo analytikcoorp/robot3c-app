@@ -170,16 +170,16 @@ var IMP = (function () {
     (o.items || []).sort(function (a, b) { return a.linea - b.linea; })
       .forEach(function (i) { tot += i.cantidad * i.precio_unit; });
     var puedeOp = E.perm.admin || (E.perm.cargar && !o.op_numero);
-    var h = pestanas(o.id, 'op') +
-      '<h2 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno)) + ((p.proveedor || {}).nombre ? ' · ' + esc(p.proveedor.nombre) : '') +
-      (puedeOp ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none" title="' + (o.op_numero ? 'Cambiar OP' : 'Asignar OP') + '" onclick="IMP.editarOp()">✎</button>' : '') + '</h2>' +
+    var h = '<h2 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno)) + ((p.proveedor || {}).nombre ? ' · ' + esc(p.proveedor.nombre) : '') +
+      (puedeOp ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none" title="' + (o.op_numero ? 'Cambiar OP' : 'Asignar OP') + '" onclick="IMP.editarOp()">✎</button>' : '') + '<button class="chip" style="margin-left:auto;padding:4px 12px;font-size:14px;text-transform:none" onclick="cerrarHoja()">Cerrar</button>' + '</h2>' +
       (puedeOp ? '<div class="acciones" id="impOpFila" style="display:none;margin:6px 0"><input id="impOp" placeholder="N° de OP" value="' + esc(o.op_numero || '') + '" style="flex:1">' +
         '<button class="btn sec" onclick="IMP.guardarOp(\'' + o.id + '\')">Guardar OP</button></div>' : '') +
+      pestanas(o.id, 'op') +
       '<div class="ped-sub">' + esc(p.codigo_interno) + ' · ' + esc(p.producto || '') + '</div>';
     var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;min-width:0;overflow-wrap:anywhere';
     var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px;display:flex;align-items:center;gap:6px';
     // recuadro Datos (columna izquierda, ocupa el alto de los otros tres)
-    var cDatos = '<div style="' + rec + ';grid-row:span 3"><div style="' + tit + '">Datos' + (E.perm.cargar ?
+    var cDatos = '<div style="' + rec + '"><div style="' + tit + '">Datos' + (E.perm.cargar ?
       '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Editar datos" onclick="IMP.editarDatos(\'' + o.id + '\')">✎</button>' : '') + '</div>' +
       fila('Importador', (p.importador || {}).nombre) + fila('Proveedor', (p.proveedor || {}).nombre) +
       fila('Trader', p.trader ? p.trader.nombre + ' (' + (p.trader.comision * 100) + '%)' : '') +
@@ -195,17 +195,20 @@ var IMP = (function () {
     if (E.perm.dinero) {
       var pg = 0; o._pagos.forEach(function (x) { pg += Number(x.monto); });
       cSaldo = '<div style="' + rec + '"><div style="' + tit + '">Saldo con el proveedor</div><div style="font-size:18px;font-weight:800">' + fmt(tot - pg) + ' ' + esc(p.moneda || 'USD') + '</div>' +
-        '<div class="ped-sub" style="margin:2px 0 0">Total ' + fmt(tot) + '<br>Pagado ' + fmt(pg) + '</div></div>';
+        '<div class="ped-sub" style="margin:2px 0 0">Total ' + fmt(tot) + ' · pagado ' + fmt(pg) + '</div>' +
+        '<div style="' + tit + ';margin-top:10px">Pagos al proveedor' + (E.perm.cargar ?
+          '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Registrar pago" onclick="IMP.editarPago(\'' + o.id + '\',\'\')">＋</button>' : '') + '</div>' +
+        (o._pagos.length ? o._pagos.map(function (x) {
+          return '<div class="ped-sub" style="display:flex;align-items:center;gap:6px;margin:0 0 4px"><span style="flex:1"><b>' + esc(x.concepto) + '</b> · ' + esc(fecha(x.fecha)) + '<br>' + fmt(x.monto) + ' ' + esc(x.moneda) +
+            (x.comentario ? ' · ' + esc(x.comentario) : '') + '</span>' + (E.perm.cargar ? '<button class="chip" style="padding:2px 9px" onclick="IMP.editarPago(\'' + o.id + '\',\'' + x.id + '\')">✎</button>' : '') + '</div>';
+        }).join('') : '<div class="ped-sub" style="margin:0">Todavía no hay pagos.</div>') + '</div>';
     }
     var cMail = '<div style="' + rec + '"><div style="' + tit + '">Mail de alta al despachante</div>' + estadoMail(o) + '</div>';
-    h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0;align-items:start">' + cDatos + cEstado + cSaldo + cMail + '</div>';
+    h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0;align-items:start">' +
+      '<div style="display:flex;flex-direction:column;gap:8px;min-width:0">' + cDatos + cMail + '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:8px;min-width:0">' + cEstado + cSaldo + '</div></div>';
     if (E.perm.dinero) {
-      h += '<div class="sub" style="display:flex;align-items:center;gap:8px">Pagos al proveedor' + (E.perm.cargar ?
-        '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none" title="Registrar pago" onclick="IMP.editarPago(\'' + o.id + '\',\'\')">＋</button>' : '') + '</div>' + (o._pagos.length ? o._pagos.map(function (x) {
-        return '<div class="ped-sub" style="display:flex;align-items:center;gap:8px"><span style="flex:1"><b>' + esc(x.concepto) + '</b> · ' + esc(fecha(x.fecha)) + ' · ' + fmt(x.monto) + ' ' + esc(x.moneda) +
-          (x.comentario ? ' · ' + esc(x.comentario) : '') + '</span><button class="chip" style="padding:2px 9px" onclick="IMP.editarPago(\'' + o.id + '\',\'' + x.id + '\')">✎</button></div>';
-      }).join('') : '<div class="ped-sub">Todavía no hay pagos registrados.</div>') +
-        '<div class="sub">Obligaciones por bloque</div>' + (pagos.length ? pagos.map(function (x) {
+      h += '<div class="sub">Obligaciones por bloque</div>' + (pagos.length ? pagos.map(function (x) {
         return fila((BLOQ[x.bloque] || x.bloque) + ' (' + x.moneda + ')',
           'debe ' + fmt(x.a_pagar) + ' · pagado ' + fmt(x.pagado) + ' · saldo ' + fmt(x.saldo) + ' · ' + x.estado_pago);
       }).join('') : '<div class="ped-sub">Todavía no hay obligaciones cargadas.</div>');
@@ -215,8 +218,7 @@ var IMP = (function () {
         (o.proforma_path && /\.xlsx$/i.test(o.proforma_path) && (o.items || []).some(function (i) { return !i.foto_path; }) ?
           '<button class="btn sec" id="impFotosBtn" onclick="IMP.traerFotos(\'' + o.id + '\')">📷 Traer fotos de la proforma</button>' : '') + '</div>' : '') +
       tablaItems(o.items || [], p.moneda, { src: function (i) { return urls && urls[i.foto_path] || ''; }, editar: E.perm.cargar && !EI ? o.id : '', editando: !!EI }) +
-      (EI ? '<div class="acciones" style="margin-top:8px"><button class="btn" onclick="IMP.itemsGuardar()">Guardar cambios</button><button class="btn sec" onclick="IMP.itemsFila()">＋ Fila</button><button class="btn sec" onclick="IMP.itemsCancelar()">Cancelar</button></div>' : '') +
-      '<div class="acciones" style="margin-top:14px"><button class="btn sec" onclick="cerrarHoja()">Cerrar</button></div>';
+      (EI ? '<div class="acciones" style="margin-top:8px"><button class="btn" onclick="IMP.itemsGuardar()">Guardar cambios</button><button class="btn sec" onclick="IMP.itemsFila()">＋ Fila</button><button class="btn sec" onclick="IMP.itemsCancelar()">Cancelar</button></div>' : '');
     $('hoja').innerHTML = h;
   }
   // ------------------------------------------------------------ edición
@@ -330,8 +332,7 @@ var IMP = (function () {
   function pintarCalculos() {
     var c = CA, o = c.o, r = c.r, mon = esc((o.pedido || {}).moneda || 'USD'), id = c.id;
     var vacio = !c.trib.length && !c.obl.length;
-    var h = pestanas(id, 'calc') +
-      '<h2>' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ' · cálculos</h2>';
+    var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ' · cálculos<button class="chip" style="margin-left:auto;padding:4px 12px;font-size:14px;text-transform:none" onclick="cerrarHoja()">Cerrar</button></h2>' + pestanas(id, 'calc');
     if (vacio) h += '<div class="ped-msg">Todavía no hay costos cargados. Podés empezar con los valores del modelo de tus hojas (derechos 20 %, tasa 3 %, IVA 21 %, honorarios del despachante…) y después cambiar lo que haga falta.</div>' +
       '<div class="acciones"><button class="btn" onclick="IMP.defaults(\'' + id + '\')">Cargar valores por defecto</button></div>';
     h += '<div class="sub">Resumen (' + mon + ')</div>' +
@@ -540,7 +541,7 @@ var IMP = (function () {
     rest('documentos?operacion_id=eq.' + id + '&select=id,tipo,nombre,drive_url,carpeta,mime,modificado_en,tamano&order=carpeta.asc.nullsfirst,nombre.asc').then(function (l) {
       var grupos = {}, orden = [];
       l.forEach(function (x) { var k = x.carpeta || ''; if (!grupos[k]) { grupos[k] = []; orden.push(k); } grupos[k].push(x); });
-      var h = pestanas(id, 'arch') + '<h2>' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ((o.pedido || {}).proveedor ? ' · ' + esc(o.pedido.proveedor.nombre) : '') + ' · archivos</h2>';
+      var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ((o.pedido || {}).proveedor ? ' · ' + esc(o.pedido.proveedor.nombre) : '') + ' · archivos<button class="chip" style="margin-left:auto;padding:4px 12px;font-size:14px;text-transform:none" onclick="cerrarHoja()">Cerrar</button></h2>' + pestanas(id, 'arch');
       if (o.drive_folder_url) h += '<div class="acciones"><a class="btn sec" style="text-decoration:none;text-align:center" href="' + esc(o.drive_folder_url) + '" target="_blank" rel="noopener">📁 Abrir la carpeta en Drive</a></div>' +
         '<div class="ped-sub">' + (o.drive_sync_en ? 'Actualizado el ' + esc(new Date(o.drive_sync_en).toLocaleString('es-AR')) + ' · se actualiza solo cada 15 minutos.' : '') + '</div>';
       if (!l.length) h += '<div class="ped-msg">' + (o.drive_folder_url ? 'La carpeta todavía no tiene archivos, o todavía no se actualizó el listado.' :
