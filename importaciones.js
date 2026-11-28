@@ -181,7 +181,7 @@ var IMP = (function () {
     // recuadro Datos (columna izquierda, ocupa el alto de los otros tres)
     var cDatos = '<div style="' + rec + '"><div style="' + tit + '">Datos' + (E.perm.cargar ?
       '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Editar datos" onclick="IMP.editarDatos(\'' + o.id + '\')">✎</button>' : '') + '</div>' +
-      '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px">' +
+      '<div>' +
       fila('Importador', (p.importador || {}).nombre) + fila('Proveedor', (p.proveedor || {}).nombre) +
       fila('Trader', p.trader ? p.trader.nombre + ' (' + (p.trader.comision * 100) + '%)' : '') +
       fila('Despachante', (o.despachante || {}).nombre) + fila('Transporte', o.transporte) + fila('Tracking', o.tracking) + fila('Comentario', o.comentario) +
@@ -200,7 +200,7 @@ var IMP = (function () {
         '<div style="' + tit + ';margin-top:10px">Pagos al proveedor' + (E.perm.cargar ?
           '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Registrar pago" onclick="IMP.editarPago(\'' + o.id + '\',\'\')">＋</button>' : '') + '</div>' +
         (o._pagos.length ? o._pagos.map(function (x) {
-          return '<div class="ped-sub" style="display:flex;align-items:center;gap:6px;margin:0 0 4px"><span style="flex:1"><b>' + esc(x.concepto) + '</b> · ' + esc(fecha(x.fecha)) + '<br>' + fmt(x.monto) + ' ' + esc(x.moneda) +
+          return '<div class="ped-sub" style="display:flex;align-items:center;gap:6px;margin:0 0 4px"><span style="flex:1"><b>' + esc(x.concepto) + '</b> · ' + esc(fecha(x.fecha)) + ' · ' + fmt(x.monto) + ' ' + esc(x.moneda) +
             (x.comentario ? ' · ' + esc(x.comentario) : '') + '</span>' + (E.perm.cargar ? '<button class="chip" style="padding:2px 9px" onclick="IMP.editarPago(\'' + o.id + '\',\'' + x.id + '\')">✎</button>' : '') + '</div>';
         }).join('') : '<div class="ped-sub" style="margin:0">Todavía no hay pagos.</div>') + '</div>';
     }
