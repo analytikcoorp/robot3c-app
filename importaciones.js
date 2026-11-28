@@ -169,31 +169,36 @@ var IMP = (function () {
     var p = o.pedido || {}, tot = 0;
     (o.items || []).sort(function (a, b) { return a.linea - b.linea; })
       .forEach(function (i) { tot += i.cantidad * i.precio_unit; });
+    var puedeOp = E.perm.admin || (E.perm.cargar && !o.op_numero);
     var h = pestanas(o.id, 'op') +
-      '<h2>' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno)) + ((p.proveedor || {}).nombre ? ' · ' + esc(p.proveedor.nombre) : '') + '</h2>' +
+      '<h2 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno)) + ((p.proveedor || {}).nombre ? ' · ' + esc(p.proveedor.nombre) : '') +
+      (puedeOp ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none" title="' + (o.op_numero ? 'Cambiar OP' : 'Asignar OP') + '" onclick="IMP.editarOp()">✎</button>' : '') + '</h2>' +
+      (puedeOp ? '<div class="acciones" id="impOpFila" style="display:none;margin:6px 0"><input id="impOp" placeholder="N° de OP" value="' + esc(o.op_numero || '') + '" style="flex:1">' +
+        '<button class="btn sec" onclick="IMP.guardarOp(\'' + o.id + '\')">Guardar OP</button></div>' : '') +
       '<div class="ped-sub">' + esc(p.codigo_interno) + ' · ' + esc(p.producto || '') + '</div>';
-    if (E.perm.dinero) {
-      var pg = 0; o._pagos.forEach(function (x) { pg += Number(x.monto); });
-      h += '<div class="ped-msg"><b>Saldo con el proveedor: ' + fmt(tot - pg) + ' ' + esc(p.moneda || 'USD') + '</b><br>Total ' + fmt(tot) + ' · pagado ' + fmt(pg) + '</div>';
-    }
-    if (E.perm.cargar) {
-      h += '<div class="sub">Estado</div><select id="impEst" onchange="IMP.estado(\'' + o.id + '\',this.value)">' +
-        E.estados.filter(function (x) { return x.activo; }).map(function (x) {
-          return '<option value="' + x.id + '"' + (x.id === o.estado_id ? ' selected' : '') + '>' + esc(x.nombre) + '</option>';
-        }).join('') + '</select>';
-    } else h += '<div class="ped-msg">' + esc(o.estado.nombre) + '</div>';
-    h += '<div class="sub" style="display:flex;align-items:center;gap:8px">Datos' + (E.perm.cargar ?
-      '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none" title="Editar datos" onclick="IMP.editarDatos(\'' + o.id + '\')">✎</button>' : '') + '</div>' +
+    var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;min-width:0;overflow-wrap:anywhere';
+    var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px;display:flex;align-items:center;gap:6px';
+    // recuadro Datos (columna izquierda, ocupa el alto de los otros tres)
+    var cDatos = '<div style="' + rec + ';grid-row:span 3"><div style="' + tit + '">Datos' + (E.perm.cargar ?
+      '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Editar datos" onclick="IMP.editarDatos(\'' + o.id + '\')">✎</button>' : '') + '</div>' +
       fila('Importador', (p.importador || {}).nombre) + fila('Proveedor', (p.proveedor || {}).nombre) +
       fila('Trader', p.trader ? p.trader.nombre + ' (' + (p.trader.comision * 100) + '%)' : '') +
       fila('Despachante', (o.despachante || {}).nombre) + fila('Transporte', o.transporte) + fila('Tracking', o.tracking) + fila('Comentario', o.comentario) +
       fila('ETD', o.etd ? fecha(o.etd) : '') + fila('ETA', o.eta ? fecha(o.eta) : '') +
-      ((o.unif || []).length ? fila('OP unificadas', o.unif.map(function (u) { return u.op_numero; }).join(', ')) : '');
-    h += '<div class="sub">Mail de alta al despachante</div>' + estadoMail(o);
-    if (E.perm.admin || (E.perm.cargar && !o.op_numero)) {
-      h += '<div class="acciones" style="margin-top:8px"><input id="impOp" placeholder="N° de OP" value="' + esc(o.op_numero || '') + '" style="flex:1">' +
-        '<button class="btn sec" onclick="IMP.guardarOp(\'' + o.id + '\')">' + (o.op_numero ? 'Cambiar OP' : 'Asignar OP') + '</button></div>';
+      ((o.unif || []).length ? fila('OP unificadas', o.unif.map(function (u) { return u.op_numero; }).join(', ')) : '') + '</div>';
+    var cEstado = '<div style="' + rec + '"><div style="' + tit + '">Estado</div>' + (E.perm.cargar ?
+      '<select id="impEst" style="width:100%" onchange="IMP.estado(\'' + o.id + '\',this.value)">' +
+        E.estados.filter(function (x) { return x.activo; }).map(function (x) {
+          return '<option value="' + x.id + '"' + (x.id === o.estado_id ? ' selected' : '') + '>' + esc(x.nombre) + '</option>';
+        }).join('') + '</select>' : '<div class="ped-sub" style="margin:0"><b>' + esc(o.estado.nombre) + '</b></div>') + '</div>';
+    var cSaldo = '';
+    if (E.perm.dinero) {
+      var pg = 0; o._pagos.forEach(function (x) { pg += Number(x.monto); });
+      cSaldo = '<div style="' + rec + '"><div style="' + tit + '">Saldo con el proveedor</div><div style="font-size:18px;font-weight:800">' + fmt(tot - pg) + ' ' + esc(p.moneda || 'USD') + '</div>' +
+        '<div class="ped-sub" style="margin:2px 0 0">Total ' + fmt(tot) + '<br>Pagado ' + fmt(pg) + '</div></div>';
     }
+    var cMail = '<div style="' + rec + '"><div style="' + tit + '">Mail de alta al despachante</div>' + estadoMail(o) + '</div>';
+    h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0;align-items:start">' + cDatos + cEstado + cSaldo + cMail + '</div>';
     if (E.perm.dinero) {
       h += '<div class="sub" style="display:flex;align-items:center;gap:8px">Pagos al proveedor' + (E.perm.cargar ?
         '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none" title="Registrar pago" onclick="IMP.editarPago(\'' + o.id + '\',\'\')">＋</button>' : '') + '</div>' + (o._pagos.length ? o._pagos.map(function (x) {
@@ -664,6 +669,7 @@ var IMP = (function () {
         toast('Estado actualizado'); abrir();
       }).catch(function (e) { toast(e.message); });
   }
+  function editarOp() { var f = $('impOp') && $('impOpFila'); if (!f) return; f.style.display = f.style.display === 'none' ? 'flex' : 'none'; if (f.style.display === 'flex') $('impOp').focus(); }
   function guardarOp(id) {
     var v = ($('impOp').value || '').trim();
     if (!v) { toast('Escribí el N° de OP'); return; }
@@ -930,6 +936,6 @@ var IMP = (function () {
   }
 
   return { login: login, iniciar: iniciar, salir: salir, abrir: abrir, filtrar: filtrar, buscar: buscar,
-           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
+           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail };
 })();
