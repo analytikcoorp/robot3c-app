@@ -181,11 +181,12 @@ var IMP = (function () {
     // recuadro Datos (columna izquierda, ocupa el alto de los otros tres)
     var cDatos = '<div style="' + rec + '"><div style="' + tit + '">Datos' + (E.perm.cargar ?
       '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Editar datos" onclick="IMP.editarDatos(\'' + o.id + '\')">✎</button>' : '') + '</div>' +
+      '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px">' +
       fila('Importador', (p.importador || {}).nombre) + fila('Proveedor', (p.proveedor || {}).nombre) +
       fila('Trader', p.trader ? p.trader.nombre + ' (' + (p.trader.comision * 100) + '%)' : '') +
       fila('Despachante', (o.despachante || {}).nombre) + fila('Transporte', o.transporte) + fila('Tracking', o.tracking) + fila('Comentario', o.comentario) +
       fila('ETD', o.etd ? fecha(o.etd) : '') + fila('ETA', o.eta ? fecha(o.eta) : '') +
-      ((o.unif || []).length ? fila('OP unificadas', o.unif.map(function (u) { return u.op_numero; }).join(', ')) : '') + '</div>';
+      ((o.unif || []).length ? fila('OP unificadas', o.unif.map(function (u) { return u.op_numero; }).join(', ')) : '') + '</div></div>';
     var cEstado = '<div style="' + rec + '"><div style="' + tit + '">Estado</div>' + (E.perm.cargar ?
       '<select id="impEst" style="width:100%" onchange="IMP.estado(\'' + o.id + '\',this.value)">' +
         E.estados.filter(function (x) { return x.activo; }).map(function (x) {
@@ -204,9 +205,7 @@ var IMP = (function () {
         }).join('') : '<div class="ped-sub" style="margin:0">Todavía no hay pagos.</div>') + '</div>';
     }
     var cMail = '<div style="' + rec + '"><div style="' + tit + '">Mail de alta al despachante</div>' + estadoMail(o) + '</div>';
-    h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0;align-items:start">' +
-      '<div style="display:flex;flex-direction:column;gap:8px;min-width:0">' + cDatos + cMail + '</div>' +
-      '<div style="display:flex;flex-direction:column;gap:8px;min-width:0">' + cEstado + cSaldo + '</div></div>';
+    h += '<div style="display:flex;flex-direction:column;gap:8px;margin:10px 0">' + cDatos + cMail + cEstado + cSaldo + '</div>';
     if (E.perm.dinero) {
       h += '<div class="sub">Obligaciones por bloque</div>' + (pagos.length ? pagos.map(function (x) {
         return fila((BLOQ[x.bloque] || x.bloque) + ' (' + x.moneda + ')',
