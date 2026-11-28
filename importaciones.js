@@ -122,15 +122,21 @@ var IMP = (function () {
     });
     var chips = [['curso', 'En curso'], ['todas', 'Todas']].concat(
       E.estados.filter(function (x) { return x.activo; }).map(function (x) { return [x.id, x.nombre]; }));
+    var nombreFiltro = (chips.filter(function (c) { return c[0] === E.filtro; })[0] || ['', 'En curso'])[1];
     var h = '<h2 class="vt">Importaciones</h2>' +
       '<div class="acciones" style="margin-bottom:8px">' +
       (E.perm.cargar ? '<button class="btn" onclick="IMP.nueva()">＋ Nueva operación</button>' : '') +
       (E.perm.admin ? '<button class="btn sec" onclick="IMP.despachante()">⚙ Despachante</button><button class="btn sec" onclick="IMP.valoresDefecto()">⚙ Cálculos</button>' : '') + '</div>' +
       '<input class="buscar" id="impQ" placeholder="Buscar OP, producto o proveedor" value="' + esc(E.q) + '" ' +
       'oninput="IMP.buscar(this.value)">' +
-      '<div class="chips">' + chips.map(function (c) {
+      '<div style="background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;margin:8px 0;overflow:hidden">' +
+      '<button style="width:100%;display:flex;align-items:center;gap:8px;padding:10px 12px;background:none;border:0;font:inherit;color:inherit;text-align:left;cursor:pointer" onclick="IMP.verFiltros()">' +
+      '<span style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8">Filtro</span>' +
+      '<span style="font-weight:600">' + esc(nombreFiltro) + '</span>' +
+      '<span style="margin-left:auto;color:#5b7fa8">' + (E.filtrosAbiertos ? '▲' : '▼') + '</span></button>' +
+      (E.filtrosAbiertos ? '<div class="chips" style="padding:0 12px 12px;margin:0">' + chips.map(function (c) {
         return '<button class="chip' + (E.filtro === c[0] ? ' act' : '') + '" onclick="IMP.filtrar(\'' + c[0] + '\')">' + esc(c[1]) + '</button>';
-      }).join('') + '</div>';
+      }).join('') + '</div>' : '') + '</div>';
     h += lista.length ? lista.map(function (o) {
       var p = o.pedido || {};
       return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:pointer">' +
@@ -143,7 +149,8 @@ var IMP = (function () {
     $('vImport').innerHTML = h;
     var i = $('impQ'); if (i && E.q) { i.focus(); i.setSelectionRange(E.q.length, E.q.length); }
   }
-  function filtrar(f) { E.filtro = f; pintar(); }
+  function filtrar(f) { E.filtro = f; E.filtrosAbiertos = false; pintar(); }
+  function verFiltros() { E.filtrosAbiertos = !E.filtrosAbiertos; pintar(); }
   function buscar(v) { E.q = v; pintar(); }
 
   // ------------------------------------------------------------ ficha
@@ -936,6 +943,6 @@ var IMP = (function () {
   }
 
   return { login: login, iniciar: iniciar, salir: salir, abrir: abrir, filtrar: filtrar, buscar: buscar,
-           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
+           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail };
 })();
