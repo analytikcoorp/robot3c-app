@@ -171,7 +171,7 @@ var IMP = (function () {
       .forEach(function (i) { tot += i.cantidad * i.precio_unit; });
     var puedeOp = E.perm.admin || (E.perm.cargar && !o.op_numero);
     var h = '<h2 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno)) + ((p.proveedor || {}).nombre ? ' · ' + esc(p.proveedor.nombre) : '') +
-      (puedeOp ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none" title="' + (o.op_numero ? 'Cambiar OP' : 'Asignar OP') + '" onclick="IMP.editarOp()">✎</button>' : '') + '<button class="chip" style="margin-left:auto;padding:4px 12px;font-size:14px;text-transform:none" onclick="cerrarHoja()">Cerrar</button>' + '</h2>' +
+      (puedeOp ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none" title="' + (o.op_numero ? 'Cambiar OP' : 'Asignar OP') + '" onclick="IMP.editarOp()">✎</button>' : '') + '</h2>' +
       (puedeOp ? '<div class="acciones" id="impOpFila" style="display:none;margin:6px 0"><input id="impOp" placeholder="N° de OP" value="' + esc(o.op_numero || '') + '" style="flex:1">' +
         '<button class="btn sec" onclick="IMP.guardarOp(\'' + o.id + '\')">Guardar OP</button></div>' : '') +
       pestanas(o.id, 'op') +
@@ -332,7 +332,7 @@ var IMP = (function () {
   function pintarCalculos() {
     var c = CA, o = c.o, r = c.r, mon = esc((o.pedido || {}).moneda || 'USD'), id = c.id;
     var vacio = !c.trib.length && !c.obl.length;
-    var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ' · cálculos<button class="chip" style="margin-left:auto;padding:4px 12px;font-size:14px;text-transform:none" onclick="cerrarHoja()">Cerrar</button></h2>' + pestanas(id, 'calc');
+    var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ' · cálculos</h2>' + pestanas(id, 'calc');
     if (vacio) h += '<div class="ped-msg">Todavía no hay costos cargados. Podés empezar con los valores del modelo de tus hojas (derechos 20 %, tasa 3 %, IVA 21 %, honorarios del despachante…) y después cambiar lo que haga falta.</div>' +
       '<div class="acciones"><button class="btn" onclick="IMP.defaults(\'' + id + '\')">Cargar valores por defecto</button></div>';
     h += '<div class="sub">Resumen (' + mon + ')</div>' +
@@ -528,7 +528,7 @@ var IMP = (function () {
   // ------------------------------------------------------------ pestañas y archivos de Drive
   function pestanas(id, act) {
     function t(k, txt, fn) { return '<span class="chip' + (k === act ? ' act' : '') + '"' + (k === act ? '' : ' onclick="IMP.' + fn + '(\'' + id + '\')"') + '>' + txt + '</span>'; }
-    return '<div class="chips">' + t('op', 'Operación', 'ficha') + t('arch', 'Archivos', 'archivos') + (E.perm.dinero ? t('calc', 'Cálculos', 'calculos') : '') + '</div>';
+    return '<div class="chips">' + t('op', 'Operación', 'ficha') + t('arch', 'Archivos', 'archivos') + (E.perm.dinero ? t('calc', 'Cálculos', 'calculos') : '') + '<button class="chip" style="margin-left:auto" onclick="cerrarHoja()">Cerrar</button></div>';
   }
   function icono(m) {
     m = String(m || '');
@@ -541,7 +541,7 @@ var IMP = (function () {
     rest('documentos?operacion_id=eq.' + id + '&select=id,tipo,nombre,drive_url,carpeta,mime,modificado_en,tamano&order=carpeta.asc.nullsfirst,nombre.asc').then(function (l) {
       var grupos = {}, orden = [];
       l.forEach(function (x) { var k = x.carpeta || ''; if (!grupos[k]) { grupos[k] = []; orden.push(k); } grupos[k].push(x); });
-      var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ((o.pedido || {}).proveedor ? ' · ' + esc(o.pedido.proveedor.nombre) : '') + ' · archivos<button class="chip" style="margin-left:auto;padding:4px 12px;font-size:14px;text-transform:none" onclick="cerrarHoja()">Cerrar</button></h2>' + pestanas(id, 'arch');
+      var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ((o.pedido || {}).proveedor ? ' · ' + esc(o.pedido.proveedor.nombre) : '') + ' · archivos</h2>' + pestanas(id, 'arch');
       if (o.drive_folder_url) h += '<div class="acciones"><a class="btn sec" style="text-decoration:none;text-align:center" href="' + esc(o.drive_folder_url) + '" target="_blank" rel="noopener">📁 Abrir la carpeta en Drive</a></div>' +
         '<div class="ped-sub">' + (o.drive_sync_en ? 'Actualizado el ' + esc(new Date(o.drive_sync_en).toLocaleString('es-AR')) + ' · se actualiza solo cada 15 minutos.' : '') + '</div>';
       if (!l.length) h += '<div class="ped-msg">' + (o.drive_folder_url ? 'La carpeta todavía no tiene archivos, o todavía no se actualizó el listado.' :
