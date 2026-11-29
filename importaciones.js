@@ -200,7 +200,7 @@ var IMP = (function () {
         fila('Comentario de la operación', o.comentario) +
         ((o.unif || []).length ? fila('OP unificadas', o.unif.map(function (u) { return u.op_numero; }).join(', ')) : '') : '') + '</div></div>';
     var cEstado = '<div style="' + rec + '"><div style="' + tit + '">Estado</div>' + (E.perm.cargar ?
-      '<select id="impEst" style="width:100%" onchange="IMP.estado(\'' + o.id + '\',this.value)">' +
+      '<select id="impEst" style="width:100%;background-color:transparent;border:0;box-shadow:none;padding:0;color:#5b7fa8;font-weight:600" onchange="IMP.estado(\'' + o.id + '\',this.value)">' +
         E.estados.filter(function (x) { return x.activo; }).map(function (x) {
           return '<option value="' + x.id + '"' + (x.id === o.estado_id ? ' selected' : '') + '>' + esc(x.nombre) + '</option>';
         }).join('') + '</select>' : '<div class="ped-sub" style="margin:0"><b>' + esc(o.estado.nombre) + '</b></div>') + '</div>';
