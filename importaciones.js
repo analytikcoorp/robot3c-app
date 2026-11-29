@@ -152,7 +152,7 @@ var IMP = (function () {
 
   // ------------------------------------------------------------ ficha
   function ficha(id) {
-    EI = null; TE = null; GE = null; FL = false;
+    EI = null; TE = null; GE = null; FL = false; DX = false;
     $('hoja').innerHTML = '<div class="vacio">Cargando…</div>';
     $('velo').style.display = 'block';
     requestAnimationFrame(function () { $('hoja').className = 'hoja abierta'; });
@@ -183,14 +183,16 @@ var IMP = (function () {
     var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;min-width:0;overflow-wrap:anywhere';
     var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px;display:flex;align-items:center;gap:6px';
     // recuadro Datos (columna izquierda, ocupa el alto de los otros tres)
-    var cDatos = '<div style="' + rec + '"><div style="' + tit + '">Datos' + (E.perm.cargar ?
-      '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Editar datos" onclick="IMP.editarDatos(\'' + o.id + '\')">✎</button>' : '') + '</div>' +
+    var cDatos = '<div style="' + rec + '"><div style="' + tit + ';cursor:pointer" onclick="IMP.datosVer()">Datos' + (E.perm.cargar ?
+      '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Editar datos" onclick="event.stopPropagation();IMP.editarDatos(\'' + o.id + '\')">✎</button>' : '') +
+      '<button class="chip" style="padding:1px 9px;font-size:13px;text-transform:none;' + (E.perm.cargar ? '' : 'margin-left:auto') + '" title="' + (DX ? 'Ver menos' : 'Ver más') + '">' + (DX ? '▲' : '▼') + '</button></div>' +
       '<div>' +
-      fila('Importador', (p.importador || {}).nombre) + fila('Proveedor', (p.proveedor || {}).nombre) +
-      fila('Trader', p.trader ? p.trader.nombre + ' (' + (p.trader.comision * 100) + '%)' : '') +
-      fila('Despachante', (o.despachante || {}).nombre) + fila('Transporte', o.transporte) + fila('Tracking', o.tracking) + fila('Comentario', o.comentario) +
-      fila('ETD', o.etd ? fecha(o.etd) : '') + fila('ETA', o.eta ? fecha(o.eta) : '') +
-      ((o.unif || []).length ? fila('OP unificadas', o.unif.map(function (u) { return u.op_numero; }).join(', ')) : '') + '</div></div>';
+      fila('Importador', (p.importador || {}).nombre) + fila('Proveedor', (p.proveedor || {}).nombre) + fila('Despachante', (o.despachante || {}).nombre) +
+      (DX ?
+        fila('Trader', p.trader ? p.trader.nombre + ' (' + (p.trader.comision * 100) + '%)' : '') +
+        fila('Transporte', o.transporte) + fila('Tracking', o.tracking) + fila('Comentario', o.comentario) +
+        fila('ETD', o.etd ? fecha(o.etd) : '') + fila('ETA', o.eta ? fecha(o.eta) : '') +
+        ((o.unif || []).length ? fila('OP unificadas', o.unif.map(function (u) { return u.op_numero; }).join(', ')) : '') : '') + '</div></div>';
     var cEstado = '<div style="' + rec + '"><div style="' + tit + '">Estado</div>' + (E.perm.cargar ?
       '<select id="impEst" style="width:100%" onchange="IMP.estado(\'' + o.id + '\',this.value)">' +
         E.estados.filter(function (x) { return x.activo; }).map(function (x) {
@@ -611,7 +613,8 @@ var IMP = (function () {
   }
 
   /** Cuadro de productos como en el Excel: código, descripción, cantidad, precio, importe y totales. */
-  var FL = false;
+  var FL = false, DX = false;
+  function datosVer() { DX = !DX; repintar(); }
   function pieFlete(t, o, ed) {
     if (o.flete == null) return '';
     var f = Number(o.flete || 0), x = ed ? '<td></td>' : '', hueco = '<td></td><td></td>';
@@ -959,6 +962,6 @@ var IMP = (function () {
   }
 
   return { login: login, iniciar: iniciar, salir: salir, abrir: abrir, filtrar: filtrar, buscar: buscar,
-           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
+           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail };
 })();
