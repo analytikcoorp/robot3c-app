@@ -158,7 +158,7 @@ var IMP = (function () {
     requestAnimationFrame(function () { $('hoja').className = 'hoja abierta'; });
     var pedidos = [rest('operaciones?id=eq.' + id + '&select=*,estado:estados(nombre),' +
       'despachante:despachantes(nombre,envio_activo),unif:operacion_ops_unificadas(op_numero,nota),' +
-      'pedido:pedidos(codigo_interno,producto,moneda,proveedor:proveedores(nombre),trader:traders(nombre,comision),importador:importadores(nombre,cuit)),' +
+      'pedido:pedidos(codigo_interno,producto,moneda,incoterm,forma_pago,puerto_carga,puerto_destino,fecha_proforma,comentario,proveedor:proveedores(nombre),trader:traders(nombre,comision),importador:importadores(nombre,cuit)),' +
       'items:operacion_items(id,linea,codigo,detalle,cantidad,precio_unit,foto_path)')];
     if (E.perm.dinero) { pedidos.push(rest('v_pagos_operacion?operacion_id=eq.' + id)); pedidos.push(rest('pagos_operacion?operacion_id=eq.' + id + '&order=fecha,creado_en')); }
     Promise.all(pedidos).then(function (r) {
@@ -189,9 +189,15 @@ var IMP = (function () {
       '<div>' +
       fila('Importador', (p.importador || {}).nombre) + fila('Proveedor', (p.proveedor || {}).nombre) + fila('Despachante', (o.despachante || {}).nombre) +
       (DX ?
+        fila('Código interno', p.codigo_interno) + fila('Producto', p.producto) +
         fila('Trader', p.trader ? p.trader.nombre + ' (' + (p.trader.comision * 100) + '%)' : '') +
-        fila('Transporte', o.transporte) + fila('Tracking', o.tracking) + fila('Comentario', o.comentario) +
+        fila('Fecha de la proforma', p.fecha_proforma ? fecha(p.fecha_proforma) : '') +
+        fila('Incoterm', p.incoterm) + fila('Forma de pago', p.forma_pago) + fila('Moneda', p.moneda) +
+        fila('Puerto de carga', p.puerto_carga) + fila('Puerto de destino', p.puerto_destino) + fila('Comentario del pedido', p.comentario) +
+        fila('Transporte', o.transporte) + fila('Tracking', o.tracking) +
         fila('ETD', o.etd ? fecha(o.etd) : '') + fila('ETA', o.eta ? fecha(o.eta) : '') +
+        fila('Fecha de arribo', o.fecha_arribo ? fecha(o.fecha_arribo) : '') + fila('Fecha de liberación', o.fecha_liberacion ? fecha(o.fecha_liberacion) : '') +
+        fila('Comentario de la operación', o.comentario) +
         ((o.unif || []).length ? fila('OP unificadas', o.unif.map(function (u) { return u.op_numero; }).join(', ')) : '') : '') + '</div></div>';
     var cEstado = '<div style="' + rec + '"><div style="' + tit + '">Estado</div>' + (E.perm.cargar ?
       '<select id="impEst" style="width:100%" onchange="IMP.estado(\'' + o.id + '\',this.value)">' +
