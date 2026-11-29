@@ -214,10 +214,10 @@ var IMP = (function () {
     var cMail = '<div style="' + rec + '"><div style="' + tit + '">Mail de alta al despachante</div>' + estadoMail(o) + '</div>';
     h += '<div style="display:flex;flex-direction:column;gap:8px;margin:10px 0">' + cDatos + cMail + cEstado + cSaldo + '</div>';
     if (E.perm.dinero) {
-      h += '<div class="sub">Obligaciones por bloque</div>' + (pagos.length ? pagos.map(function (x) {
+      h += '<div style="' + rec + ';margin-bottom:10px"><div style="' + tit + '">Obligaciones por bloque</div>' + (pagos.length ? pagos.map(function (x) {
         return fila((BLOQ[x.bloque] || x.bloque) + ' (' + x.moneda + ')',
           'debe ' + fmt(x.a_pagar) + ' · pagado ' + fmt(x.pagado) + ' · saldo ' + fmt(x.saldo) + ' · ' + x.estado_pago);
-      }).join('') : '<div class="ped-sub">Todavía no hay obligaciones cargadas.</div>');
+      }).join('') : '<div class="ped-sub" style="margin:0">Todavía no hay obligaciones cargadas.</div>') + '</div>';
     }
     h += '<div class="sub">Productos (' + (o.items || []).length + ' líneas · total ' + fmt(tot) + ' ' + esc(p.moneda || 'USD') + ')</div>' +
       (E.perm.cargar && !EI ? '<div class="acciones" style="margin-bottom:6px"><button class="btn sec" onclick="IMP.itemsEditar(\'' + o.id + '\')">✎ Editar tabla</button>' +
