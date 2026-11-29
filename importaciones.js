@@ -225,8 +225,8 @@ var IMP = (function () {
           'debe ' + fmt(x.a_pagar) + ' · pagado ' + fmt(x.pagado) + ' · saldo ' + fmt(x.saldo) + ' · ' + x.estado_pago);
       }).join('') : '<div class="ped-sub" style="margin:0">Todavía no hay obligaciones cargadas.</div>') + '</div>';
     }
-    h += '<div class="sub" style="display:flex;align-items:center;gap:8px">Productos (' + (o.items || []).length + ' líneas · total ' + fmt(tot) + ' ' + esc(p.moneda || 'USD') + ')' +
-      (E.perm.cargar && !EI ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none" title="Editar tabla" onclick="IMP.itemsEditar(\'' + o.id + '\')">✎</button>' : '') + '</div>' +
+    h += '<div class="sub" style="display:flex;align-items:center;gap:8px;font-size:16px"><span style="flex:1;min-width:0">Productos (' + (o.items || []).length + ' líneas · total ' + fmt(tot) + ' ' + esc(p.moneda || 'USD') + ')</span>' +
+      (E.perm.cargar && !EI ? '<button class="chip" style="padding:3px 12px;font-size:17px;text-transform:none;margin-left:auto;flex:none" title="Editar tabla" onclick="IMP.itemsEditar(\'' + o.id + '\')">✎</button>' : '') + '</div>' +
       (E.perm.cargar && !EI && o.proforma_path && /\.xlsx$/i.test(o.proforma_path) && (o.items || []).some(function (i) { return !i.foto_path; }) ?
         '<div class="acciones" style="margin-bottom:6px"><button class="btn sec" id="impFotosBtn" onclick="IMP.traerFotos(\'' + o.id + '\')">📷 Traer fotos de la proforma</button></div>' : '') +
       tablaItems(o.items || [], p.moneda, { src: function (i) { return urls && urls[i.foto_path] || ''; }, editar: E.perm.cargar && !EI ? o.id : '', editando: !!EI, flete: o.flete_interno || 0, fleteId: E.perm.cargar ? o.id : '' }) +
