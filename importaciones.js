@@ -152,7 +152,7 @@ var IMP = (function () {
 
   // ------------------------------------------------------------ ficha
   function ficha(id) {
-    EI = null; TE = null; GE = null;
+    EI = null; TE = null; GE = null; FL = false;
     $('hoja').innerHTML = '<div class="vacio">Cargando…</div>';
     $('velo').style.display = 'block';
     requestAnimationFrame(function () { $('hoja').className = 'hoja abierta'; });
@@ -199,8 +199,9 @@ var IMP = (function () {
     var cSaldo = '';
     if (E.perm.dinero) {
       var pg = 0; o._pagos.forEach(function (x) { pg += Number(x.monto); });
-      cSaldo = '<div style="' + rec + '"><div style="' + tit + '">Saldo con el proveedor</div><div style="font-size:18px;font-weight:800">' + fmt(tot - pg) + ' ' + esc(p.moneda || 'USD') + '</div>' +
-        '<div class="ped-sub" style="margin:2px 0 0">Total ' + fmt(tot) + ' · pagado ' + fmt(pg) + '</div>' +
+      var totF = tot + Number(o.flete_interno || 0);
+      cSaldo = '<div style="' + rec + '"><div style="' + tit + '">Saldo con el proveedor</div><div style="font-size:18px;font-weight:800">' + fmt(totF - pg) + ' ' + esc(p.moneda || 'USD') + '</div>' +
+        '<div class="ped-sub" style="margin:2px 0 0">Total ' + fmt(totF) + ' · pagado ' + fmt(pg) + '</div>' +
         '<div style="' + tit + ';margin-top:10px">Pagos al proveedor' + (E.perm.cargar ?
           '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Registrar pago" onclick="IMP.editarPago(\'' + o.id + '\',\'\')">＋</button>' : '') + '</div>' +
         (o._pagos.length ? o._pagos.map(function (x) {
@@ -220,7 +221,7 @@ var IMP = (function () {
       (E.perm.cargar && !EI ? '<div class="acciones" style="margin-bottom:6px"><button class="btn sec" onclick="IMP.itemsEditar(\'' + o.id + '\')">✎ Editar tabla</button>' +
         (o.proforma_path && /\.xlsx$/i.test(o.proforma_path) && (o.items || []).some(function (i) { return !i.foto_path; }) ?
           '<button class="btn sec" id="impFotosBtn" onclick="IMP.traerFotos(\'' + o.id + '\')">📷 Traer fotos de la proforma</button>' : '') + '</div>' : '') +
-      tablaItems(o.items || [], p.moneda, { src: function (i) { return urls && urls[i.foto_path] || ''; }, editar: E.perm.cargar && !EI ? o.id : '', editando: !!EI }) +
+      tablaItems(o.items || [], p.moneda, { src: function (i) { return urls && urls[i.foto_path] || ''; }, editar: E.perm.cargar && !EI ? o.id : '', editando: !!EI, flete: o.flete_interno || 0, fleteId: E.perm.cargar ? o.id : '' }) +
       (EI ? '<div class="acciones" style="margin-top:8px"><button class="btn" onclick="IMP.itemsGuardar()">Guardar cambios</button><button class="btn sec" onclick="IMP.itemsFila()">＋ Fila</button><button class="btn sec" onclick="IMP.itemsCancelar()">Cancelar</button></div>' : '');
     $('hoja').innerHTML = h;
   }
@@ -610,6 +611,24 @@ var IMP = (function () {
   }
 
   /** Cuadro de productos como en el Excel: código, descripción, cantidad, precio, importe y totales. */
+  var FL = false;
+  function pieFlete(t, o, ed) {
+    if (o.flete == null) return '';
+    var f = Number(o.flete || 0), x = ed ? '<td></td>' : '';
+    var celda = FL
+      ? '<input id="impFlete" type="number" step="any" min="0" value="' + esc(f) + '" class="cel" style="width:90px"> <button class="chip" style="padding:2px 9px" onclick="IMP.fleteGuardar(\'' + o.fleteId + '\')">Guardar</button> <button class="chip" style="padding:2px 9px" onclick="IMP.fleteEditar(false)">Cancelar</button>'
+      : fmt(f);
+    return '<tr><td colspan="6">Flete interno' + (o.fleteId && !FL && !ed ? ' <button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none" title="Editar flete interno" onclick="IMP.fleteEditar(true)">✎</button>' : '') + '</td><td class="n">' + celda + '</td>' + x + '</tr>' +
+      '<tr><td colspan="6"><b>Total final</b></td><td class="n"><b>' + fmt(t + f) + '</b></td>' + x + '</tr>';
+  }
+  function fleteEditar(v) { FL = !!v; repintar(); }
+  function fleteGuardar(id) {
+    var v = Number($('impFlete').value || 0);
+    if (!(v >= 0)) { toast('Importe inválido'); return; }
+    rest('operaciones?id=eq.' + id, { metodo: 'PATCH', cuerpo: { flete_interno: v } })
+      .then(function () { bitacora(id, 'flete_interno', { importe: v }); FL = false; toast('Flete interno guardado'); ficha(id); })
+      .catch(function (e) { toast(e.message || e); });
+  }
   function tablaItems(items, moneda, op) {
     var o = op || {}, ed = !!(o.editando && EI), u = 0, t = 0, filas;
     if (ed) {
@@ -636,7 +655,7 @@ var IMP = (function () {
     }).join('');
     return '<div class="tabla-items"><table><thead><tr><th>#</th><th>Foto</th><th>Código</th><th>Descripción</th><th>Cant.</th><th>Precio ' + esc(moneda || 'USD') +
            '</th><th>Importe</th>' + (ed ? '<th></th>' : '') + '</tr></thead><tbody>' + filas + '</tbody><tfoot><tr><td colspan="4">Total</td><td class="n">' + fmt0(u) +
-           '</td><td></td><td class="n">' + fmt(t) + '</td>' + (ed ? '<td></td>' : '') + '</tr></tfoot></table></div>';
+           '</td><td></td><td class="n">' + fmt(t) + '</td>' + (ed ? '<td></td>' : '') + '</tr>' + pieFlete(t, o, ed) + '</tfoot></table></div>';
   }
   // ---- edición de productos directamente en la tabla
   var EI = null, LAST = null;
@@ -940,6 +959,6 @@ var IMP = (function () {
   }
 
   return { login: login, iniciar: iniciar, salir: salir, abrir: abrir, filtrar: filtrar, buscar: buscar,
-           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
+           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail };
 })();
