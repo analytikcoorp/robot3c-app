@@ -299,13 +299,14 @@ var IMP = (function () {
     var items = c.o.items || [], fob = 0, q = 0, grupo = {}, res = { flete: 0, seguro: 0 }, fleteInt = Number(c.o.flete_interno || 0);
     c.conceptos.forEach(function (k) { grupo[k.concepto] = k.grupo; });
     var mult = {}, gq = Math.max(1, Number(c.o.gastos_cantidad || 1)); c.mult = mult; c.gq = gq;
-    c.conceptos.forEach(function (k) { if (k.multiple) mult[k.concepto] = true; });
+    var usaG = {}; c.usaG = usaG;
+    c.conceptos.forEach(function (k) { if (k.multiple) mult[k.concepto] = true; if (k.usa_global) usaG[k.concepto] = true; });
     c.obl.forEach(function (x) {
       if (!mult[x.concepto]) return;
       x._o = { m: Number(x.monto), c: Number(x.credito_fiscal), mu: x.monto_unit, cu: x.credito_unit };
       if (x.monto_unit == null) { x.monto_unit = Number(x.monto); x.credito_unit = Number(x.credito_fiscal); }
       else if (x.credito_unit == null) x.credito_unit = r2(Number(x.monto_unit) * 0.21);
-      var q = x.cantidad != null ? Number(x.cantidad) : gq;
+      var q = x.cantidad != null ? Number(x.cantidad) : (usaG[x.concepto] ? gq : 1);
       x._q = q; x.monto = r2(Number(x.monto_unit) * q); x.credito_fiscal = r2(Number(x.credito_unit) * q);
     });
     items.forEach(function (i) { fob += i.cantidad * i.precio_unit; q += Number(i.cantidad); });
@@ -393,17 +394,7 @@ var IMP = (function () {
           '</td><td class="n">' + (t.es_credito ? '' : fmt(t._monto)) + '</td><td class="n">' + (t.es_credito ? fmt(t._monto) : '') +
           '</td></tr>'; }).join('') +
       '</tbody><tfoot><tr><td colspan="3">Total</td><td class="n">' + fmt(r.costoT) + '</td><td class="n">' + fmt(r.credT) + '</td></tr></tfoot></table></div>');
-    // gastos
-    var gastos = c.obl.filter(function (x) { return x.concepto !== 'Impuestos' && x.concepto !== 'Flete' && x.concepto !== 'Seguro' && r.grupo[x.concepto] && r.grupo[x.concepto] !== 'proveedor'; });
-    h += '<div class="sub" style="display:flex;align-items:center;gap:8px"><span style="flex:1">Honorarios despachante</span>' +
-      (!GE && E.perm.cargar ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;margin-left:auto" title="Editar honorarios del despachante" onclick="IMP.gastEditar()">✎</button>' : '') + '</div>' +
-      '<div class="ped-sub"><b>Cantidad global:</b> ' + c.gq + ' · se aplica a Digitalización, Gastos operativos, Honorarios por despacho, SEDI y Viáticos y refrigerios en los renglones sin cantidad propia (marcados con *).</div>' +
-      (GE ? tablaGastoEd() : '<div class="tabla-items ajusta"><table><colgroup><col style="width:31%"><col style="width:10%"><col style="width:19%"><col style="width:20%"><col style="width:20%"></colgroup><thead><tr><th>Concepto</th><th>Cant.</th><th>Unitario</th><th>Total</th><th>IVA créd.</th></tr></thead><tbody>' +
-      gastos.map(function (x) {
-        var mu = c.mult[x.concepto];
-        return '<tr><td class="d">' + esc(x.concepto) + (x.vencimiento ? '<div class="ped-sub">vence ' + esc(fecha(x.vencimiento)) + '</div>' : '') + '</td><td class="n">' + (mu ? x._q + (x.cantidad == null ? '*' : '') : '') +
-          '</td><td class="n">' + fmt(mu ? x.monto_unit : x.monto) + '</td><td class="n">' + fmt(x.monto) + '</td><td class="n">' + fmt(x.credito_fiscal) + '</td></tr>'; }).join('') +
-      '</tbody><tfoot><tr><td colspan="3">Total</td><td class="n">' + fmt(gastos.reduce(function (t, x) { return t + Number(x.monto); }, 0)) + '</td><td class="n">' + fmt(gastos.reduce(function (t, x) { return t + Number(x.credito_fiscal); }, 0)) + '</td></tr></tfoot></table></div>');
+    h += tablaGastos('hon') + tablaGastos('log');
     // costo por producto
     h += '<div class="sub">Costo por producto</div><div class="tabla-items"><table><thead><tr><th>#</th><th>Descripción</th><th>Cant.</th><th>Precio</th><th>Financ.</th><th>Flete+seg.</th><th>Impos.</th><th>Adm.</th><th>Costo unit.</th><th>Costo total</th><th>%</th></tr></thead><tbody>' +
       (o.items || []).map(function (i) {
@@ -502,23 +493,43 @@ var IMP = (function () {
     if (mal) { toast('Hay un tributo sin nombre'); return; }
     var n = ps.length; Promise.all(ps).then(function () { if (n) bitacora(CA.id, 'tributos editados', { cambios: n }); TE = null; toast(n ? 'Cambios guardados' : 'Sin cambios'); calculos(CA.id); }).catch(function (e) { toast(e.message || e); });
   }
+  var LOG = ['Flete no imponible', 'Almacenaje y manipuleo', 'Transporte nacional'];
+  var SEC = { hon: 'Honorarios despachante', log: 'Gastos logística y almacenaje local' };
+  function enSec(sec, x) { return (sec === 'log') === (LOG.indexOf(x.concepto) >= 0); }
+  function gastosSec(sec) {
+    return CA.obl.filter(function (x) { return x.concepto !== 'Impuestos' && x.concepto !== 'Flete' && x.concepto !== 'Seguro' && CA.r.grupo[x.concepto] && CA.r.grupo[x.concepto] !== 'proveedor' && enSec(sec, x); });
+  }
+  function tablaGastos(sec) {
+    var c = CA, gastos = gastosSec(sec);
+    var h = '<div class="sub" style="display:flex;align-items:center;gap:8px"><span style="flex:1">' + SEC[sec] + '</span>' +
+      (!GE && E.perm.cargar ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;margin-left:auto" title="Editar ' + SEC[sec].toLowerCase() + '" onclick="IMP.gastEditar(\'' + sec + '\')">✎</button>' : '') + '</div>';
+    if (sec === 'hon') h += '<div class="ped-sub"><b>Cantidad global:</b> ' + c.gq + ' · se aplica a Digitalización, Gastos operativos, Honorarios por despacho, SEDI y Viáticos y refrigerios en los renglones sin cantidad propia (marcados con *).</div>';
+    if (GE && GE.sec === sec) return h + tablaGastoEd();
+    return h + (gastos.length ? '<div class="tabla-items ajusta"><table><colgroup><col style="width:31%"><col style="width:11%"><col style="width:19%"><col style="width:19%"><col style="width:20%"></colgroup><thead><tr><th>Concepto</th><th>' + (sec === 'log' ? 'Cant./días' : 'Cant.') + '</th><th>Unitario</th><th>Total</th><th>IVA créd.</th></tr></thead><tbody>' +
+      gastos.map(function (x) {
+        var mu = c.mult[x.concepto];
+        return '<tr><td class="d">' + esc(x.concepto) + (x.vencimiento ? '<div class="ped-sub">vence ' + esc(fecha(x.vencimiento)) + '</div>' : '') + '</td><td class="n">' + (mu ? x._q + (x.concepto === 'Almacenaje y manipuleo' ? ' d' : '') + (x.cantidad == null && c.usaG[x.concepto] ? '*' : '') : '') +
+          '</td><td class="n">' + fmt(mu ? x.monto_unit : x.monto) + '</td><td class="n">' + fmt(x.monto) + '</td><td class="n">' + fmt(x.credito_fiscal) + '</td></tr>'; }).join('') +
+      '</tbody><tfoot><tr><td colspan="3">Total</td><td class="n">' + fmt(gastos.reduce(function (t, x) { return t + Number(x.monto); }, 0)) + '</td><td class="n">' + fmt(gastos.reduce(function (t, x) { return t + Number(x.credito_fiscal); }, 0)) + '</td></tr></tfoot></table></div>'
+      : '<div class="ped-sub">Todavía no hay conceptos cargados.</div>');
+  }
   function tablaGastoEd() {
-    var op = CA.conceptos.filter(function (k) { return k.concepto !== 'Impuestos' && k.concepto !== 'Flete' && k.concepto !== 'Seguro' && GRUPOS[k.grupo]; });
-    return '<div class="ped-sub" style="display:flex;align-items:center;gap:8px"><b>Cantidad global</b><input id="geGlob" type="number" min="1" step="1" value="' + esc(GE.glob) + '" class="cel" style="width:70px"></div>' +
-      '<div class="tabla-items"><table><thead><tr><th>Concepto</th><th>Cant.</th><th>Monto unitario</th><th>IVA crédito unit.</th><th></th></tr></thead><tbody>' +
+    var op = CA.conceptos.filter(function (k) { return k.concepto !== 'Impuestos' && k.concepto !== 'Flete' && k.concepto !== 'Seguro' && GRUPOS[k.grupo] && enSec(GE.sec, k); });
+    return (GE.sec === 'hon' ? '<div class="ped-sub" style="display:flex;align-items:center;gap:8px"><b>Cantidad global</b><input id="geGlob" type="number" min="1" step="1" value="' + esc(GE.glob) + '" class="cel" style="width:70px"></div>' : '') +
+      '<div class="tabla-items"><table><thead><tr><th>Concepto</th><th>' + (GE.sec === 'log' ? 'Cant. / días' : 'Cant.') + '</th><th>Monto unitario</th><th>IVA crédito unit.</th><th></th></tr></thead><tbody>' +
       GE.rows.map(function (x, k) {
         if (x._del) return '';
         var mu = !!CA.mult[x.concepto];
         return '<tr><td><select id="ge' + k + 'k" class="cel" onchange="IMP.gastCambia()">' + op.map(function (c) { return '<option' + (c.concepto === x.concepto ? ' selected' : '') + '>' + esc(c.concepto) + '</option>'; }).join('') + '</select></td>' +
-          '<td class="n">' + (mu ? '<input id="ge' + k + 'q" type="number" min="1" step="1" placeholder="global" value="' + esc(x.cantidad == null ? '' : x.cantidad) + '" class="cel" style="width:64px">' : '<span class="ped-sub">1</span>') + '</td>' +
+          '<td class="n">' + (mu ? '<input id="ge' + k + 'q" type="number" min="1" step="1" placeholder="' + (CA.usaG[x.concepto] ? 'global' : '1') + '" value="' + esc(x.cantidad == null ? '' : x.cantidad) + '" class="cel" style="width:64px">' : '<span class="ped-sub">1</span>') + '</td>' +
           '<td class="n"><input id="ge' + k + 'm" type="number" step="any" value="' + esc(x.monto) + '" class="cel" style="width:90px"></td>' +
           '<td class="n"><input id="ge' + k + 'c" type="number" step="any" placeholder="21 %" value="' + esc(x.credito_fiscal) + '" class="cel" style="width:80px"></td>' +
           '<td><button class="chip" style="padding:2px 9px;color:#e5484d" onclick="IMP.gastQuitar(' + k + ')">✕</button></td></tr>'; }).join('') +
-      '</tbody></table></div><div class="ped-sub">Cantidad vacía = se usa la global. El monto y el IVA son por unidad; si dejás el IVA vacío se calcula el 21 %.</div>' +
+      '</tbody></table></div><div class="ped-sub">Cantidad vacía = se usa la global (en almacenaje, 1 día). El monto y el IVA son por unidad; si dejás el IVA vacío se calcula el 21 %.</div>' +
       '<div class="acciones" style="margin-top:8px"><button class="btn" onclick="IMP.gastGuardar()">Guardar cambios</button><button class="btn sec" onclick="IMP.gastFila()">＋ Fila</button><button class="btn sec" onclick="IMP.gastCancelar()">Cancelar</button></div>';
   }
-  function gastEditar() {
-    GE = { glob: CA.gq, rows: cp(CA.obl.filter(function (x) { return x.concepto !== 'Impuestos' && x.concepto !== 'Flete' && x.concepto !== 'Seguro' && CA.r.grupo[x.concepto] && CA.r.grupo[x.concepto] !== 'proveedor'; })) };
+  function gastEditar(sec) {
+    GE = { sec: sec || 'hon', glob: CA.gq, rows: cp(gastosSec(sec || 'hon')) };
     GE.rows.forEach(function (x) { if (CA.mult[x.concepto]) { x.monto = x.monto_unit; x.credito_fiscal = x.credito_unit; } });
     pintarCalculos();
   }
@@ -527,12 +538,12 @@ var IMP = (function () {
     GE.rows.forEach(function (x, k) { if (x._del) return; x.concepto = $('ge' + k + 'k').value; var q = $('ge' + k + 'q'); if (q) x.cantidad = q.value; x.monto = $('ge' + k + 'm').value; x.credito_fiscal = $('ge' + k + 'c').value; });
   }
   function gastCambia() { leerGE(); pintarCalculos(); }
-  function gastFila() { leerGE(); GE.rows.push({ concepto: 'SEDI', cantidad: null, monto: '', credito_fiscal: '' }); pintarCalculos(); }
+  function gastFila() { leerGE(); GE.rows.push({ concepto: GE.sec === 'log' ? 'Flete no imponible' : 'SEDI', cantidad: null, monto: '', credito_fiscal: '' }); pintarCalculos(); }
   function gastQuitar(k) { leerGE(); if (GE.rows[k].id) GE.rows[k]._del = true; else GE.rows.splice(k, 1); pintarCalculos(); }
   function gastCancelar() { GE = null; pintarCalculos(); }
   function gastGuardar() {
     leerGE(); var ps = [], mal = false, orig = {}; CA.obl.forEach(function (x) { orig[x.id] = x; });
-    var glob = Math.round(Number(GE.glob || 1));
+    var glob = GE.sec === 'hon' ? Math.round(Number(GE.glob || 1)) : CA.gq;
     if (!(glob >= 1)) { toast('La cantidad global tiene que ser 1 o más'); return; }
     var nul0 = function (v) { return v == null ? null : Number(v); };
     GE.rows.forEach(function (x) {
@@ -542,7 +553,7 @@ var IMP = (function () {
       if (CA.mult[x.concepto]) {
         var q = x.cantidad === '' || x.cantidad == null ? null : Math.round(Number(x.cantidad));
         if (q != null && !(q >= 1)) { mal = true; return; }
-        var eq = q != null ? q : glob;
+        var eq = q != null ? q : (CA.usaG[x.concepto] ? glob : 1);
         c = { concepto: x.concepto, cantidad: q, monto_unit: mu, credito_unit: cu, monto: r2(mu * eq), credito_fiscal: r2(cu * eq) };
       } else c = { concepto: x.concepto, cantidad: null, monto_unit: null, credito_unit: null, monto: mu, credito_fiscal: cu };
       if (!x.id) { c.operacion_id = CA.id; c.moneda = (CA.o.pedido || {}).moneda || 'USD'; ps.push(rest('obligaciones', { metodo: 'POST', cuerpo: c })); return; }
@@ -551,8 +562,8 @@ var IMP = (function () {
         ps.push(rest('obligaciones?id=eq.' + x.id, { metodo: 'PATCH', cuerpo: c }));
     });
     if (mal) { toast('Revisá los montos y las cantidades'); return; }
-    if (glob !== CA.gq) ps.push(rest('operaciones?id=eq.' + CA.id, { metodo: 'PATCH', cuerpo: { gastos_cantidad: glob } }));
-    var n = ps.length; Promise.all(ps).then(function () { FI.gastos_cantidad = glob; if (n) bitacora(CA.id, 'honorarios editados', { cambios: n, cantidad_global: glob }); GE = null; toast(n ? 'Cambios guardados' : 'Sin cambios'); calculos(CA.id); })
+    if (GE.sec === 'hon' && glob !== CA.gq) ps.push(rest('operaciones?id=eq.' + CA.id, { metodo: 'PATCH', cuerpo: { gastos_cantidad: glob } }));
+    var n = ps.length; Promise.all(ps).then(function () { FI.gastos_cantidad = glob; if (n) bitacora(CA.id, SEC[GE.sec].toLowerCase() + ' editados', { cambios: n, cantidad_global: glob }); GE = null; toast(n ? 'Cambios guardados' : 'Sin cambios'); calculos(CA.id); })
       .catch(function (e) { toast(/foreign|aplicaciones/i.test(e.message) ? 'Un gasto tiene pagos aplicados: no se puede sacar' : (e.message || e)); });
   }
 
