@@ -415,16 +415,16 @@ var IMP = (function () {
     h += '<div style="' + box + '"><div style="' + tit + '">Variables' + lap + '</div>';
     if (PV) {
       var inp = function (k, lab, val, ph) { return '<div style="margin-bottom:8px"><div class="ped-sub" style="margin:0 0 2px"><b>' + lab + '</b></div><input id="' + k + '" type="number" step="any" min="0" placeholder="' + ph + '" value="' + (val == null ? '' : esc(val)) + '" class="cel" style="width:100%;box-sizing:border-box"></div>'; };
-      h += inp('pvPct', '% (incremento sobre el precio U$S)', o.precio_pct, 'vacío = recargo sobre el FOB (' + pct(v.rec / 100) + ')') +
+      h += inp('pvPct', 'Costos de nacionalización (% sobre el precio U$S)', o.precio_pct, 'vacío = recargo sobre el FOB (' + pct(v.rec / 100) + ')') +
         inp('pvCot', 'Cotización ($ por U$S)', o.precio_cotizacion, 'vacío = 1650') +
         inp('pvInc', 'Incremento para el precio en efectivo (%)', o.precio_incremento, 'vacío = 5') +
         '<div style="display:flex;gap:8px"><button class="btn" onclick="IMP.precioGuardar()">Guardar</button><button class="btn sec" onclick="IMP.precioEditar(false)">Cancelar</button></div>';
     } else {
-      h += fila('%', pct(v.pct / 100) + (v.pctPropio ? '' : ' (recargo sobre el FOB)')) + fila('Cotización', fmt(v.cot)) + fila('Incremento', pct(v.inc / 100));
+      h += fila('Costos de nacionalización', pct(v.pct / 100) + (v.pctPropio ? '' : ' (recargo sobre el FOB)')) + fila('Cotización', fmt(v.cot)) + fila('Incremento', pct(v.inc / 100));
     }
     h += '</div>';
     h += '<div class="tabla-items ajusta precio"><table><colgroup><col style="width:5%"><col style="width:11%"><col style="width:15%"><col style="width:9%"><col style="width:9%"><col style="width:11%"><col style="width:9%"><col style="width:15%"><col style="width:16%"></colgroup>' +
-      '<thead><tr><th>#</th><th>Foto</th><th>Código</th><th>Q</th><th>U$S</th><th>%</th><th>Costo U$S</th><th>Costo $</th><th>Precio en efectivo</th></tr></thead><tbody>' +
+      '<thead><tr><th>#</th><th>Foto</th><th>Código</th><th>Q</th><th>U$S</th><th>Costos nac.</th><th>Costo U$S</th><th>Costo $</th><th>Precio en efectivo</th></tr></thead><tbody>' +
       (o.items || []).map(function (i) {
         var cu = Number(i.precio_unit) * (1 + v.pct / 100), cp = cu * v.cot, pe = cp * (1 + v.inc / 100);
         return '<tr><td class="c">' + esc(i.linea) + '</td><td class="f">' + (urls[i.foto_path] ? '<img src="' + urls[i.foto_path] + '" class="mini" onclick="IMP.ver(this.src)">' : '') + '</td><td>' + esc(i.codigo || '') + '</td><td class="n">' + fmt0(i.cantidad) + '</td><td class="n">' + fmt(i.precio_unit) + '</td><td class="n">' + pct(v.pct / 100) +
