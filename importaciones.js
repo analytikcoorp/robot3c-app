@@ -301,6 +301,13 @@ var IMP = (function () {
     items.forEach(function (i) { fob += i.cantidad * i.precio_unit; q += Number(i.cantidad); });
     fob = r2(fob + fleteInt);
     var fobImp = c.o.fob_imponible != null ? Number(c.o.fob_imponible) : fob;
+    c.segInfo = null;
+    if (c.o.seguro_pct != null || c.o.seguro_minimo != null) {
+      var pS = Number(c.o.seguro_pct || 0), mS = Number(c.o.seguro_minimo || 0), porPct = r2(fobImp * pS / 100), seg = Math.max(porPct, mS), exS = c.obl.filter(function (x) { return x.concepto === 'Seguro'; });
+      c.segInfo = { pct: pS, min: mS, porMin: mS > porPct };
+      exS.forEach(function (x, k) { if (x._orig == null) x._orig = Number(x.monto); x.monto = k === 0 ? seg : 0; });
+      if (!exS.length && seg > 0) c.obl.push({ concepto: 'Seguro', monto: seg, credito_fiscal: 0, _virtual: true, _orig: 0 });
+    }
     c.obl.forEach(function (x) { if (x.concepto === 'Flete') res.flete += Number(x.monto); if (x.concepto === 'Seguro') res.seguro += Number(x.monto); });
     var cif = fobImp + res.flete + res.seguro, derechos = 0;
     c.trib.forEach(function (t) { if (t.base_tipo === 'cif') { t._base = cif; t._monto = r2(cif * t.alicuota); derechos += t._monto; } });
@@ -324,6 +331,11 @@ var IMP = (function () {
     var p = [];
     c.trib.forEach(function (t) {
       if (t.base_tipo !== 'manual' && Math.abs(Number(t.base_imponible) - t._base) > 0.004) p.push(rest('tributos_operacion?id=eq.' + t.id, { metodo: 'PATCH', cuerpo: { base_imponible: r2(t._base) } }));
+    });
+    c.obl.forEach(function (x) {
+      if (x.concepto !== 'Seguro' || !c.segInfo) return;
+      if (x._virtual) p.push(rest('obligaciones', { metodo: 'POST', cuerpo: { operacion_id: c.o.id, concepto: 'Seguro', moneda: (c.o.pedido || {}).moneda || 'USD', monto: r2(x.monto), credito_fiscal: 0 } }));
+      else if (x._orig != null && Math.abs(x._orig - x.monto) > 0.004) p.push(rest('obligaciones?id=eq.' + x.id, { metodo: 'PATCH', cuerpo: { monto: r2(x.monto) } }));
     });
     if (c.trib.length) {
       var im = c.obl.filter(function (x) { return x.concepto === 'Impuestos'; })[0];
@@ -352,7 +364,7 @@ var IMP = (function () {
     h += '<div class="sub">Resumen (' + mon + ')</div>' +
       fila('Total FOB (de la operación)', fmt(r.fob)) +
       filaCE('fob', 'FOB imponible', r.fobImp, o.fob_imponible == null ? ' (igual al Total FOB)' : '') +
-      filaCE('flete', 'Flete', r.flete, '') + filaCE('seguro', 'Seguro', r.seguro, '') +
+      filaCE('flete', 'Flete', r.flete, '') + filaSeguro() +
       fila('CIF imponible', fmt(r.cif)) +
       fila('Total gastos (sin IVA/créditos)', fmt(r.gastos)) + fila('Costo total', fmt(r.total)) +
       fila('Costo unitario promedio', fmt(r.unit)) + fila('Recargo sobre FOB', r.fob ? pct(r.total / r.fob - 1) : '') +
@@ -401,8 +413,29 @@ var IMP = (function () {
     return '<div class="ped-sub" style="display:flex;align-items:center;gap:8px"><span style="flex:1"><b>' + tit + ':</b> ' + fmt(val) + esc(nota || '') + '</span>' +
       (E.perm.cargar ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none" title="Editar ' + tit.toLowerCase() + '" onclick="IMP.ceEditar(\'' + k + '\')">✎</button>' : '') + '</div>';
   }
-  function ceEditar(k) { CE = k; pintarCalculos(); if (k) { var i = $('ceVal'); if (i) i.focus(); } }
+  function filaSeguro() {
+    var r = CA.r, o = CA.o, inf = CA.segInfo, mon = esc((o.pedido || {}).moneda || 'USD');
+    if (CE === 'seguro') return '<div class="ped-sub"><b>Seguro:</b><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0">' +
+      '<input id="ceSegPct" type="number" step="any" min="0" placeholder="% del FOB imponible" value="' + (o.seguro_pct == null ? '' : esc(o.seguro_pct)) + '" class="cel" style="width:150px">' +
+      '<input id="ceSegMin" type="number" step="any" min="0" placeholder="Mínimo (' + mon + ')" value="' + (o.seguro_minimo == null ? '' : esc(o.seguro_minimo)) + '" class="cel" style="width:130px"></div>' +
+      '<div style="display:flex;gap:6px"><button class="chip" style="padding:2px 9px" onclick="IMP.ceGuardar(\'seguro\')">Guardar</button><button class="chip" style="padding:2px 9px" onclick="IMP.ceEditar(null)">Cancelar</button></div>' +
+      '<div class="ped-sub" style="margin:4px 0 0">El seguro es ese % del FOB imponible, o el mínimo si el % da menos. Vacío en los dos = sin seguro.</div></div>';
+    var nota = inf ? ' (' + (inf.porMin ? 'mínimo' : pct(inf.pct / 100) + ' del FOB imponible') + (inf.pct && inf.min ? ' · ' + (inf.porMin ? pct(inf.pct / 100) + ' daba menos' : 'mínimo ' + fmt(inf.min)) : '') + ')' : '';
+    return '<div class="ped-sub" style="display:flex;align-items:center;gap:8px"><span style="flex:1"><b>Seguro:</b> ' + fmt(r.seguro) + esc(nota) + '</span>' +
+      (E.perm.cargar ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none" title="Editar seguro" onclick="IMP.ceEditar(\'seguro\')">✎</button>' : '') + '</div>';
+  }
+  function seguroGuardar() {
+    var a = ($('ceSegPct').value || '').trim(), b = ($('ceSegMin').value || '').trim(), c = CA;
+    var pc = a === '' ? null : Number(a), mn = b === '' ? null : Number(b);
+    if ((pc != null && !(pc >= 0)) || (mn != null && !(mn >= 0))) { toast('Importe inválido'); return; }
+    var ps = [rest('operaciones?id=eq.' + c.id, { metodo: 'PATCH', cuerpo: { seguro_pct: pc, seguro_minimo: mn } })];
+    if (pc == null && mn == null) c.obl.filter(function (x) { return x.concepto === 'Seguro' && x.id; }).forEach(function (x) { ps.push(rest('obligaciones?id=eq.' + x.id, { metodo: 'PATCH', cuerpo: { monto: 0 } })); });
+    Promise.all(ps).then(function () { FI.seguro_pct = pc; FI.seguro_minimo = mn; bitacora(c.id, 'cálculo: seguro', { pct: pc, minimo: mn }); CE = null; toast('Guardado'); calculos(c.id); })
+      .catch(function (e) { toast(e.message || e); });
+  }
+  function ceEditar(k) { CE = k; pintarCalculos(); if (k) { var i = $('ceVal') || $('ceSegPct'); if (i) i.focus(); } }
   function ceGuardar(k) {
+    if (k === 'seguro') return seguroGuardar();
     var raw = ($('ceVal').value || '').trim(), v = raw === '' ? null : Number(raw);
     if (v != null && !(v >= 0)) { toast('Importe inválido'); return; }
     var c = CA, mon = (c.o.pedido || {}).moneda || 'USD', pr;
