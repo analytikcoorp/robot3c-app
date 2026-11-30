@@ -411,8 +411,6 @@ var IMP = (function () {
       cuadroTotales() +
       cuadroResumen() +
       cuadroCE();
-    var pg = 0; (o._pagos || []).forEach(function (x) { pg += Number(x.monto); });
-    h += fila('Pagado al proveedor', fmt(pg)) + fila('Saldo con el proveedor', fmt(r.fob - pg));
     // tributos
     h += '<div class="sub" style="display:flex;align-items:center;gap:8px"><span style="flex:1">Tributos de importación</span>' +
       (!TE && E.perm.cargar ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;margin-left:auto" title="Editar tributos" onclick="IMP.tribEditar()">✎</button>' : '') + '</div>' +
