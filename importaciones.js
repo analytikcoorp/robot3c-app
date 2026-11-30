@@ -380,7 +380,8 @@ var IMP = (function () {
       '</tbody><tfoot><tr><td colspan="3">Total</td><td class="n">' + fmt(r.costoT) + '</td><td class="n">' + fmt(r.credT) + '</td></tr></tfoot></table></div>');
     // gastos
     var gastos = c.obl.filter(function (x) { return x.concepto !== 'Impuestos' && x.concepto !== 'Flete' && x.concepto !== 'Seguro' && r.grupo[x.concepto] && r.grupo[x.concepto] !== 'proveedor'; });
-    h += '<div class="sub">Gastos</div>' + (GE ? '' : '<div class="acciones" style="margin-bottom:6px"><button class="btn sec" onclick="IMP.gastEditar()">✎ Editar tabla</button></div>') +
+    h += '<div class="sub" style="display:flex;align-items:center;gap:8px"><span style="flex:1">Honorarios despachante</span>' +
+      (!GE && E.perm.cargar ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;margin-left:auto" title="Editar honorarios del despachante" onclick="IMP.gastEditar()">✎</button>' : '') + '</div>' +
       (GE ? tablaGastoEd() : '<div class="tabla-items"><table><thead><tr><th>Concepto</th><th>Grupo</th><th>Monto</th><th>IVA crédito</th><th></th></tr></thead><tbody>' +
       gastos.map(function (x) {
         return '<tr><td class="d">' + esc(x.concepto) + (x.vencimiento ? '<div class="ped-sub">vence ' + esc(fecha(x.vencimiento)) + '</div>' : '') + '</td><td>' + esc(GRUPOS[r.grupo[x.concepto]] || '') +
