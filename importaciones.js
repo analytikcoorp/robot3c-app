@@ -158,7 +158,7 @@ var IMP = (function () {
     requestAnimationFrame(function () { $('hoja').className = 'hoja abierta'; });
     var pedidos = [rest('operaciones?id=eq.' + id + '&select=*,estado:estados(nombre),' +
       'despachante:despachantes(nombre,envio_activo),unif:operacion_ops_unificadas(op_numero,nota),' +
-      'pedido:pedidos(codigo_interno,producto,moneda,incoterm,forma_pago,puerto_carga,puerto_destino,fecha_proforma,comentario,proveedor:proveedores(nombre),trader:traders(nombre,comision),importador:importadores(nombre,cuit)),' +
+      'pedido:pedidos(codigo_interno,producto,moneda,incoterm,forma_pago,puerto_carga,puerto_destino,fecha_proforma,comentario,proveedor:proveedores(id,nombre,contacto),trader:traders(nombre,comision),importador:importadores(nombre,cuit)),' +
       'items:operacion_items(id,linea,codigo,detalle,cantidad,precio_unit,foto_path)')];
     if (E.perm.dinero) { pedidos.push(rest('v_pagos_operacion?operacion_id=eq.' + id)); pedidos.push(rest('pagos_operacion?operacion_id=eq.' + id + '&order=fecha,creado_en')); }
     Promise.all(pedidos).then(function (r) {
@@ -175,7 +175,7 @@ var IMP = (function () {
       .forEach(function (i) { tot += i.cantidad * i.precio_unit; });
     var puedeOp = E.perm.admin || (E.perm.cargar && !o.op_numero);
     var h = '<h2 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno)) + ((p.proveedor || {}).nombre ? ' · ' + esc(p.proveedor.nombre) : '') +
-      (puedeOp ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none" title="' + (o.op_numero ? 'Cambiar OP' : 'Asignar OP') + '" onclick="IMP.editarOp()">✎</button>' : '') + '</h2>' +
+      (puedeOp ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none" title="' + (o.op_numero ? 'Cambiar OP' : 'Asignar OP') + '" onclick="IMP.editarOp()">✎</button>' : '') + CRUZ + '</h2>' +
       (puedeOp ? '<div class="acciones" id="impOpFila" style="display:none;margin:6px 0"><input id="impOp" placeholder="N° de OP" value="' + esc(o.op_numero || '') + '" style="flex:1">' +
         '<button class="btn sec" onclick="IMP.guardarOp(\'' + o.id + '\')">Guardar OP</button></div>' : '') +
       pestanas(o.id, 'op') +
@@ -187,7 +187,7 @@ var IMP = (function () {
       '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Editar datos" onclick="event.stopPropagation();IMP.editarDatos(\'' + o.id + '\')">✎</button>' : '') +
       '<button class="chip" style="padding:1px 9px;font-size:13px;text-transform:none;' + (E.perm.cargar ? '' : 'margin-left:auto') + '" title="' + (DX ? 'Ver menos' : 'Ver más') + '">' + (DX ? '▲' : '▼') + '</button></div>' +
       '<div>' +
-      fila('Importador', (p.importador || {}).nombre) + fila('Proveedor', (p.proveedor || {}).nombre) + fila('Despachante', (o.despachante || {}).nombre) +
+      fila('Importador', (p.importador || {}).nombre) + fila('Proveedor', (p.proveedor || {}).nombre) + fila('Contacto', (p.proveedor || {}).contacto) + fila('Despachante', (o.despachante || {}).nombre) +
       (DX ?
         fila('Código interno', p.codigo_interno) + fila('Producto', p.producto) +
         fila('Trader', p.trader ? p.trader.nombre + ' (' + (p.trader.comision * 100) + '%)' : '') +
@@ -245,6 +245,7 @@ var IMP = (function () {
       dato('edProd', 'Producto', p.producto) + dato('edInc', 'Incoterm', p.incoterm) + dato('edPago', 'Forma de pago', p.forma_pago) +
       dato('edMon', 'Moneda', p.moneda) + dato('edPc', 'Puerto de carga', p.puerto_carga) + dato('edPd', 'Puerto de destino', p.puerto_destino) +
       dato('edCom', 'Comentario del pedido', p.comentario) +
+      (p.proveedor ? '<div class="sub" style="margin-top:14px">Proveedor: ' + esc(p.proveedor.nombre) + '</div>' + dato('edCont', 'Contacto (nombre, mail, teléfono)', p.proveedor.contacto) : '') +
       '<div class="sub" style="margin-top:14px">Operación</div>' +
       dato('edTr', 'Transporte (marítimo, aéreo…)', o.transporte) + dato('edTk', 'Tracking', o.tracking) +
       dato('edEtd', 'ETD (salida)', o.etd, 'date') + dato('edEta', 'ETA (llegada estimada)', o.eta, 'date') +
@@ -260,8 +261,9 @@ var IMP = (function () {
       moneda: vv('edMon') || (o.pedido || {}).moneda || 'USD', puerto_carga: nul(vv('edPc')), puerto_destino: nul(vv('edPd')), comentario: nul(vv('edCom')) };
     var op = { transporte: nul(vv('edTr')), tracking: nul(vv('edTk')), etd: nul(vv('edEtd')), eta: nul(vv('edEta')),
       fecha_arribo: nul(vv('edArr')), fecha_liberacion: nul(vv('edLib')), comentario: nul(vv('edOc')) };
-    Promise.all([rest('pedidos?id=eq.' + o.pedido_id, { metodo: 'PATCH', cuerpo: ped }), rest('operaciones?id=eq.' + id, { metodo: 'PATCH', cuerpo: op })])
-      .then(function () { bitacora(id, 'datos editados', { pedido: ped, operacion: op }); toast('Datos guardados'); abrir(); ficha(id); })
+    var pv = (o.pedido || {}).proveedor, cont = $('edCont') ? nul(vv('edCont')) : undefined, cambioC = pv && cont !== undefined && (cont || null) !== (pv.contacto || null);
+    Promise.all([rest('pedidos?id=eq.' + o.pedido_id, { metodo: 'PATCH', cuerpo: ped }), rest('operaciones?id=eq.' + id, { metodo: 'PATCH', cuerpo: op })].concat(cambioC ? [rest('proveedores?id=eq.' + pv.id, { metodo: 'PATCH', cuerpo: { contacto: cont } })] : []))
+      .then(function () { bitacora(id, 'datos editados', { pedido: ped, operacion: op, contacto_proveedor: cambioC ? cont : undefined }); toast('Datos guardados'); abrir(); ficha(id); })
       .catch(function (e) { toast(e.message || e); });
   }
   function editarItem(opId, itemId) {
@@ -389,7 +391,7 @@ var IMP = (function () {
   }
   function pintarPrecio() {
     var c = CA, o = c.o, r = c.r, id = c.id;
-    var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ' · precio</h2>' + pestanas(id, 'precio');
+    var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ' · precio' + CRUZ + '</h2>' + pestanas(id, 'precio');
     h += '<div class="sub">Costo por producto</div><div class="tabla-items"><table><thead><tr><th>#</th><th>Descripción</th><th>Cant.</th><th>Precio</th><th>Financ.</th><th>Flete+seg.</th><th>Impos.</th><th>Adm.</th><th>Costo unit.</th><th>Costo total</th><th>%</th></tr></thead><tbody>' +
       (o.items || []).map(function (i) {
         var q = r.q || 1, f = r.g.financiero / q, fl = (r.g.flete_seguro + r.fleteInt) / q, im = r.g.impositivo / q, ad = r.g.administrativo / q, u = Number(i.precio_unit) + f + fl + im + ad;
@@ -402,7 +404,7 @@ var IMP = (function () {
   function pintarCalculos() {
     var c = CA, o = c.o, r = c.r, mon = esc((o.pedido || {}).moneda || 'USD'), id = c.id;
     var vacio = !c.trib.length && !c.obl.length;
-    var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ' · cálculos</h2>' + pestanas(id, 'calc');
+    var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ' · cálculos' + CRUZ + '</h2>' + pestanas(id, 'calc');
     if (vacio) h += '<div class="ped-msg">Todavía no hay costos cargados. Podés empezar con los valores del modelo de tus hojas (derechos 20 %, tasa 3 %, IVA 21 %, honorarios del despachante…) y después cambiar lo que haga falta.</div>' +
       '<div class="acciones"><button class="btn" onclick="IMP.defaults(\'' + id + '\')">Cargar valores por defecto</button></div>';
     h += '<div class="sub">Resumen (' + mon + ')</div>' +
@@ -710,9 +712,11 @@ var IMP = (function () {
   }
 
   // ------------------------------------------------------------ pestañas y archivos de Drive
+  var CRUZ = '<button class="chip" style="margin-left:auto;padding:2px 11px;font-size:16px;text-transform:none" title="Cerrar" onclick="cerrarHoja()">✕</button>';
+  var CARPETA = '<svg width="22" height="18" viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="vertical-align:middle"><path d="M2 4a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/></svg>';
   function pestanas(id, act) {
-    function t(k, txt, fn) { return '<span class="chip' + (k === act ? ' act' : '') + '"' + (k === act ? '' : ' onclick="IMP.' + fn + '(\'' + id + '\')"') + '>' + txt + '</span>'; }
-    return '<div class="chips">' + t('op', 'Operación', 'ficha') + t('arch', 'Archivos', 'archivos') + (E.perm.dinero ? t('calc', 'Cálculos', 'calculos') + t('precio', 'Precio', 'precio') : '') + '<button class="chip" style="margin-left:auto" onclick="cerrarHoja()">Cerrar</button></div>';
+    function t(k, txt, fn, extra) { return '<span class="chip' + (k === act ? ' act' : '') + '"' + (extra ? ' style="' + extra + '" title="Archivos"' : '') + (k === act ? '' : ' onclick="IMP.' + fn + '(\'' + id + '\')"') + '>' + txt + '</span>'; }
+    return '<div class="chips">' + t('op', 'Operación', 'ficha') + (E.perm.dinero ? t('calc', 'Cálculos', 'calculos') + t('precio', 'Precio', 'precio') : '') + t('arch', CARPETA, 'archivos', 'margin-left:auto') + '</div>';
   }
   function icono(m) {
     m = String(m || '');
@@ -725,7 +729,7 @@ var IMP = (function () {
     rest('documentos?operacion_id=eq.' + id + '&select=id,tipo,nombre,drive_url,carpeta,mime,modificado_en,tamano&order=carpeta.asc.nullsfirst,nombre.asc').then(function (l) {
       var grupos = {}, orden = [];
       l.forEach(function (x) { var k = x.carpeta || ''; if (!grupos[k]) { grupos[k] = []; orden.push(k); } grupos[k].push(x); });
-      var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ((o.pedido || {}).proveedor ? ' · ' + esc(o.pedido.proveedor.nombre) : '') + ' · archivos</h2>' + pestanas(id, 'arch');
+      var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ((o.pedido || {}).proveedor ? ' · ' + esc(o.pedido.proveedor.nombre) : '') + ' · archivos' + CRUZ + '</h2>' + pestanas(id, 'arch');
       if (o.drive_folder_url) h += '<div class="acciones"><a class="btn sec" style="text-decoration:none;text-align:center" href="' + esc(o.drive_folder_url) + '" target="_blank" rel="noopener">📁 Abrir la carpeta en Drive</a></div>' +
         '<div class="ped-sub">' + (o.drive_sync_en ? 'Actualizado el ' + esc(new Date(o.drive_sync_en).toLocaleString('es-AR')) + ' · se actualiza solo cada 15 minutos.' : '') + '</div>';
       if (!l.length) h += '<div class="ped-msg">' + (o.drive_folder_url ? 'La carpeta todavía no tiene archivos, o todavía no se actualizó el listado.' :
