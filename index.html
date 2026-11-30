@@ -704,7 +704,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-01 · 17';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-01 · 18';   // se muestra en la pantalla de la cuenta
 var AUTOS = null, USU = null, EDIT = null, PREGS = [], timerPreg = null;
 var HILO = '';        // la charla que sigue lo que se escriba; vacío = empieza una nueva
 var ADENTRO = false;  // la app ya está abierta: no volver a elegir pantalla de arranque
@@ -3208,12 +3208,21 @@ function abrir(clave) {
   }
   if (e === 'fechas' || e === 'cliente_fechas') {
     var d0 = e === 'fechas' ? ayer : ini, d1 = e === 'fechas' ? ayer : hoy;
+    if (i.defecto === 'mesant') {           // sueldos: por defecto, el mes anterior completo
+      d0 = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1); d1 = new Date(hoy.getFullYear(), hoy.getMonth(), 0);
+    }
     h += '<div class="fila2"><div><label>Desde</label><input type="date" id="fDesde" value="' + iso(d0) + '"></div>' +
          '<div><label>Hasta</label><input type="date" id="fHasta" value="' + iso(d1) + '"></div></div>' +
          '<div class="chips"><span class="chip" onclick="rango(\'hoy\')">Hoy</span>' +
          '<span class="chip" onclick="rango(\'ayer\')">Ayer</span>' +
          '<span class="chip" onclick="rango(\'mes\')">Este mes</span><span class="chip" onclick="rango(\'mesant\')">Mes anterior</span>' +
          '<span class="chip" onclick="rango(\'anio\')">Este año</span></div>';
+  }
+  if (e === 'mes') {                        // un mes entero (sueldos: Importes bancos / pendientes)
+    var mAnt = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
+    h += '<label>' + esc(i.etiqueta || 'Mes') + '</label>' +
+         '<input type="month" id="fMes" value="' + iso(mAnt).slice(0, 7) + '" max="' + iso(hoy).slice(0, 7) + '">' +
+         (i.ayuda ? '<div class="ped-sub" style="margin-top:6px">' + esc(i.ayuda) + '</div>' : '');
   }
   if (e === 'texto' || e === 'texto_opcional') {
     h += '<label>' + esc(i.etiqueta || 'Detalle') + (e === 'texto_opcional' ? ' (opcional)' : '') + '</label>' +
@@ -3292,6 +3301,13 @@ function datosDe(i) {
     if (!a || !b) throw new Error('Completá las fechas.');
     if (a > b) throw new Error('La fecha "desde" es posterior a "hasta".');
     partes.push(deIso(a), deIso(b));
+  }
+  if (e === 'mes') {
+    var m = ($('fMes').value || '').split('-');
+    if (m.length !== 2) throw new Error('Elegí el mes.');
+    // va como texto ("octubre 2026"): una fecha suelta la planilla la convierte sola
+    partes.push(['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre',
+                 'octubre', 'noviembre', 'diciembre'][Number(m[1]) - 1] + ' ' + m[0]);
   }
   if (e === 'texto' || e === 'texto_opcional') {
     var t = $('fTxt').value.trim();
