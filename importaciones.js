@@ -510,19 +510,18 @@ var IMP = (function () {
     var c = CA, gastos = gastosSec(sec);
     var h = '<div class="sub" style="display:flex;align-items:center;gap:8px"><span style="flex:1">' + SEC[sec] + '</span>' +
       (!GE && E.perm.cargar ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;margin-left:auto" title="Editar ' + SEC[sec].toLowerCase() + '" onclick="IMP.gastEditar(\'' + sec + '\')">✎</button>' : '') + '</div>';
-    if (sec === 'hon') h += '<div class="ped-sub"><b>Cantidad global:</b> ' + c.gq + ' · se aplica a Digitalización, Gastos operativos, Honorarios por despacho, SEDI y Viáticos y refrigerios en los renglones sin cantidad propia (marcados con *).</div>';
     if (GE && GE.sec === sec) return h + tablaGastoEd();
     return h + (gastos.length ? '<div class="tabla-items ajusta"><table><colgroup><col style="width:31%"><col style="width:11%"><col style="width:19%"><col style="width:19%"><col style="width:20%"></colgroup><thead><tr><th>Concepto</th><th>' + (sec === 'log' ? 'Cant./días' : 'Cant.') + '</th><th>Unitario</th><th>Total</th><th>IVA créd.</th></tr></thead><tbody>' +
       gastos.map(function (x) {
         var mu = c.mult[x.concepto];
-        return '<tr><td class="d">' + esc(x.concepto) + (x.vencimiento ? '<div class="ped-sub">vence ' + esc(fecha(x.vencimiento)) + '</div>' : '') + '</td><td class="n">' + (mu ? x._q + (x.concepto === 'Almacenaje y manipuleo' ? ' d' : '') + (x.cantidad == null && c.usaG[x.concepto] ? '*' : '') : '') +
+        return '<tr><td class="d">' + esc(x.concepto) + (x.vencimiento ? '<div class="ped-sub">vence ' + esc(fecha(x.vencimiento)) + '</div>' : '') + '</td><td class="n">' + (mu ? x._q + (x.concepto === 'Almacenaje y manipuleo' ? ' d' : '') : '') +
           '</td><td class="n">' + fmt(mu ? x.monto_unit : x.monto) + '</td><td class="n">' + fmt(x.monto) + '</td><td class="n">' + fmt(x.credito_fiscal) + '</td></tr>'; }).join('') +
       '</tbody><tfoot><tr><td colspan="3">Total</td><td class="n">' + fmt(gastos.reduce(function (t, x) { return t + Number(x.monto); }, 0)) + '</td><td class="n">' + fmt(gastos.reduce(function (t, x) { return t + Number(x.credito_fiscal); }, 0)) + '</td></tr></tfoot></table></div>'
       : '<div class="ped-sub">Todavía no hay conceptos cargados.</div>');
   }
   function tablaGastoEd() {
     var op = CA.conceptos.filter(function (k) { return k.concepto !== 'Impuestos' && k.concepto !== 'Flete' && k.concepto !== 'Seguro' && GRUPOS[k.grupo] && enSec(GE.sec, k); });
-    return (GE.sec === 'hon' ? '<div class="ped-sub" style="display:flex;align-items:center;gap:8px"><b>Cantidad global</b><input id="geGlob" type="number" min="1" step="1" value="' + esc(GE.glob) + '" class="cel" style="width:70px"></div>' : '') +
+    return (GE.sec === 'hon' ? '<div class="ped-sub" style="display:flex;align-items:center;gap:8px"><b>Cantidad global</b><input id="geGlob" type="number" min="1" step="1" value="' + esc(GE.glob) + '" class="cel" style="width:70px"></div><div class="ped-sub">Se aplica a Digitalización, Gastos operativos, Honorarios por despacho, SEDI y Viáticos y refrigerios en los renglones que no tengan cantidad propia.</div>' : '') +
       '<div class="tabla-items"><table><thead><tr><th>Concepto</th><th>' + (GE.sec === 'log' ? 'Cant. / días' : 'Cant.') + '</th><th>Monto unitario</th><th>IVA crédito unit.</th><th></th></tr></thead><tbody>' +
       GE.rows.map(function (x, k) {
         if (x._del) return '';
