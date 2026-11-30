@@ -347,7 +347,7 @@ var IMP = (function () {
   }
   function calculos(id) {
     $('hoja').innerHTML = '<div class="vacio">Calculando…</div>';
-    var o = FI; CE = null;
+    var o = FI; CE = false;
     Promise.all([rest('obligaciones?operacion_id=eq.' + id + '&anulada=is.false&order=concepto'), rest('tributos_operacion?operacion_id=eq.' + id + '&order=orden'),
                  rest('costos_conceptos?order=concepto')]).then(function (r) {
       CA = { id: id, o: o, obl: r[0], trib: r[1], conceptos: r[2] };
@@ -363,9 +363,7 @@ var IMP = (function () {
       '<div class="acciones"><button class="btn" onclick="IMP.defaults(\'' + id + '\')">Cargar valores por defecto</button></div>';
     h += '<div class="sub">Resumen (' + mon + ')</div>' +
       fila('Total FOB (de la operación)', fmt(r.fob)) +
-      filaCE('fob', 'FOB imponible', r.fobImp, o.fob_imponible == null ? ' (igual al Total FOB)' : '') +
-      filaCE('flete', 'Flete', r.flete, '') + filaSeguro() +
-      fila('CIF imponible', fmt(r.cif)) +
+      cuadroCE() +
       fila('Total gastos (sin IVA/créditos)', fmt(r.gastos)) + fila('Costo total', fmt(r.total)) +
       fila('Costo unitario promedio', fmt(r.unit)) + fila('Recargo sobre FOB', r.fob ? pct(r.total / r.fob - 1) : '') +
       fila('Créditos fiscales', fmt(r.cred));
@@ -405,51 +403,48 @@ var IMP = (function () {
     $('hoja').innerHTML = h;
   }
   // ---- FOB imponible, flete y seguro: cada uno con su lápiz
-  var CE = null;
-  function filaCE(k, tit, val, nota) {
-    if (CE === k) return '<div class="ped-sub" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>' + tit + ':</b>' +
-      '<input id="ceVal" type="number" step="any" min="0" ' + (k === 'fob' ? 'placeholder="vacío = igual al Total FOB" ' : '') + 'value="' + (k === 'fob' && CA.o.fob_imponible == null ? '' : esc(val)) + '" class="cel" style="width:120px">' +
-      '<button class="chip" style="padding:2px 9px" onclick="IMP.ceGuardar(\'' + k + '\')">Guardar</button><button class="chip" style="padding:2px 9px" onclick="IMP.ceEditar(null)">Cancelar</button></div>';
-    return '<div class="ped-sub" style="display:flex;align-items:center;gap:8px"><span style="flex:1"><b>' + tit + ':</b> ' + fmt(val) + esc(nota || '') + '</span>' +
-      (E.perm.cargar ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none" title="Editar ' + tit.toLowerCase() + '" onclick="IMP.ceEditar(\'' + k + '\')">✎</button>' : '') + '</div>';
-  }
-  function filaSeguro() {
+  var CE = false;
+  function cuadroCE() {
     var r = CA.r, o = CA.o, inf = CA.segInfo, mon = esc((o.pedido || {}).moneda || 'USD');
-    if (CE === 'seguro') return '<div class="ped-sub"><b>Seguro:</b><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0">' +
-      '<input id="ceSegPct" type="number" step="any" min="0" placeholder="% del FOB imponible" value="' + (o.seguro_pct == null ? '' : esc(o.seguro_pct)) + '" class="cel" style="width:150px">' +
-      '<input id="ceSegMin" type="number" step="any" min="0" placeholder="Mínimo (' + mon + ')" value="' + (o.seguro_minimo == null ? '' : esc(o.seguro_minimo)) + '" class="cel" style="width:130px"></div>' +
-      '<div style="display:flex;gap:6px"><button class="chip" style="padding:2px 9px" onclick="IMP.ceGuardar(\'seguro\')">Guardar</button><button class="chip" style="padding:2px 9px" onclick="IMP.ceEditar(null)">Cancelar</button></div>' +
-      '<div class="ped-sub" style="margin:4px 0 0">El seguro es ese % del FOB imponible, o el mínimo si el % da menos. Vacío en los dos = sin seguro.</div></div>';
-    var nota = inf ? ' (' + (inf.porMin ? 'mínimo' : pct(inf.pct / 100) + ' del FOB imponible') + (inf.pct && inf.min ? ' · ' + (inf.porMin ? pct(inf.pct / 100) + ' daba menos' : 'mínimo ' + fmt(inf.min)) : '') + ')' : '';
-    return '<div class="ped-sub" style="display:flex;align-items:center;gap:8px"><span style="flex:1"><b>Seguro:</b> ' + fmt(r.seguro) + esc(nota) + '</span>' +
-      (E.perm.cargar ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none" title="Editar seguro" onclick="IMP.ceEditar(\'seguro\')">✎</button>' : '') + '</div>';
-  }
-  function seguroGuardar() {
-    var a = ($('ceSegPct').value || '').trim(), b = ($('ceSegMin').value || '').trim(), c = CA;
-    var pc = a === '' ? null : Number(a), mn = b === '' ? null : Number(b);
-    if ((pc != null && !(pc >= 0)) || (mn != null && !(mn >= 0))) { toast('Importe inválido'); return; }
-    var ps = [rest('operaciones?id=eq.' + c.id, { metodo: 'PATCH', cuerpo: { seguro_pct: pc, seguro_minimo: mn } })];
-    if (pc == null && mn == null) c.obl.filter(function (x) { return x.concepto === 'Seguro' && x.id; }).forEach(function (x) { ps.push(rest('obligaciones?id=eq.' + x.id, { metodo: 'PATCH', cuerpo: { monto: 0 } })); });
-    Promise.all(ps).then(function () { FI.seguro_pct = pc; FI.seguro_minimo = mn; bitacora(c.id, 'cálculo: seguro', { pct: pc, minimo: mn }); CE = null; toast('Guardado'); calculos(c.id); })
-      .catch(function (e) { toast(e.message || e); });
-  }
-  function ceEditar(k) { CE = k; pintarCalculos(); if (k) { var i = $('ceVal') || $('ceSegPct'); if (i) i.focus(); } }
-  function ceGuardar(k) {
-    if (k === 'seguro') return seguroGuardar();
-    var raw = ($('ceVal').value || '').trim(), v = raw === '' ? null : Number(raw);
-    if (v != null && !(v >= 0)) { toast('Importe inválido'); return; }
-    var c = CA, mon = (c.o.pedido || {}).moneda || 'USD', pr;
-    if (k === 'fob') {
-      pr = rest('operaciones?id=eq.' + c.id, { metodo: 'PATCH', cuerpo: { fob_imponible: v } }).then(function () { FI.fob_imponible = v; });
+    var box = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0';
+    var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px;display:flex;align-items:center;gap:6px';
+    var lapiz = (E.perm.cargar && !CE) ? '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Editar FOB imponible, flete y seguro" onclick="IMP.ceEditar(true)">✎</button>' : '';
+    var h = '<div style="' + box + '"><div style="' + tit + '">Base del CIF' + lapiz + '</div>';
+    if (CE) {
+      var inp = function (id, lab, val, ph) { return '<div style="margin-bottom:8px"><div class="ped-sub" style="margin:0 0 2px"><b>' + lab + '</b></div><input id="' + id + '" type="number" step="any" min="0" placeholder="' + ph + '" value="' + (val == null ? '' : esc(val)) + '" class="cel" style="width:100%;box-sizing:border-box"></div>'; };
+      h += inp('ceFob', 'FOB imponible (' + mon + ')', o.fob_imponible, 'vacío = igual al Total FOB (' + fmt(r.fob) + ')') +
+        inp('ceFlete', 'Flete (' + mon + ')', r.flete || '', '0,00') +
+        inp('ceSegPct', 'Seguro: % del FOB imponible', o.seguro_pct, 'ej. 0,5') +
+        inp('ceSegMin', 'Seguro: monto mínimo (' + mon + ')', o.seguro_minimo, 'ej. 50') +
+        '<div class="ped-sub" style="margin:0 0 8px">El seguro es ese % del FOB imponible, o el mínimo si el % da menos. Vacío en los dos = sin seguro.</div>' +
+        '<div style="display:flex;gap:8px"><button class="btn" onclick="IMP.ceGuardar()">Guardar</button><button class="btn sec" onclick="IMP.ceEditar(false)">Cancelar</button></div>';
     } else {
-      var con = k === 'flete' ? 'Flete' : 'Seguro', ex = c.obl.filter(function (x) { return x.concepto === con; }), otros = 0;
-      ex.slice(1).forEach(function (x) { otros += Number(x.monto); });
-      var m = r2((v || 0) - otros);
-      if (m < 0) { toast('Hay otros cargos de ' + con.toLowerCase() + ' que suman más que ese importe'); return; }
-      pr = ex.length ? rest('obligaciones?id=eq.' + ex[0].id, { metodo: 'PATCH', cuerpo: { monto: m } })
-                     : rest('obligaciones', { metodo: 'POST', cuerpo: { operacion_id: c.id, concepto: con, moneda: mon, monto: m, credito_fiscal: 0 } });
+      var nSeg = inf ? ' (' + (inf.porMin ? 'mínimo' : pct(inf.pct / 100) + ' del FOB imponible') + (inf.pct && inf.min ? ' · ' + (inf.porMin ? pct(inf.pct / 100) + ' daba menos' : 'mínimo ' + fmt(inf.min)) : '') + ')' : '';
+      h += fila('FOB imponible', fmt(r.fobImp) + (o.fob_imponible == null ? ' (igual al Total FOB)' : '')) + fila('Flete', fmt(r.flete)) + fila('Seguro', fmt(r.seguro) + nSeg) +
+        '<div class="ped-sub" style="border-top:1px solid var(--line,#d5deea);padding-top:4px;margin-top:4px"><b>CIF imponible:</b> <b>' + fmt(r.cif) + '</b></div>';
     }
-    pr.then(function () { bitacora(c.id, 'cálculo: ' + k, { importe: v }); CE = null; toast('Guardado'); calculos(c.id); }).catch(function (e) { toast(e.message || e); });
+    return h + '</div>';
+  }
+  function ceEditar(v) { CE = !!v; pintarCalculos(); }
+  function ceGuardar() {
+    var c = CA, mon = (c.o.pedido || {}).moneda || 'USD';
+    var num = function (id) { var t = ($(id).value || '').trim(); return t === '' ? null : Number(t); };
+    var fb = num('ceFob'), fl = num('ceFlete'), pc = num('ceSegPct'), mn = num('ceSegMin');
+    if ([fb, fl, pc, mn].some(function (x) { return x != null && !(x >= 0); })) { toast('Hay un importe inválido'); return; }
+    var ps = [rest('operaciones?id=eq.' + c.id, { metodo: 'PATCH', cuerpo: { fob_imponible: fb, seguro_pct: pc, seguro_minimo: mn } })];
+    // flete: una sola obligación «Flete»
+    var ex = c.obl.filter(function (x) { return x.concepto === 'Flete'; }), otros = 0;
+    ex.slice(1).forEach(function (x) { otros += Number(x.monto); });
+    var m = r2((fl || 0) - otros);
+    if (m < 0) { toast('Hay otros cargos de flete que suman más que ese importe'); return; }
+    if (ex.length) { if (Math.abs(Number(ex[0].monto) - m) > 0.004) ps.push(rest('obligaciones?id=eq.' + ex[0].id, { metodo: 'PATCH', cuerpo: { monto: m } })); }
+    else if (m > 0) ps.push(rest('obligaciones', { metodo: 'POST', cuerpo: { operacion_id: c.id, concepto: 'Flete', moneda: mon, monto: m, credito_fiscal: 0 } }));
+    if (pc == null && mn == null && c.segInfo) c.obl.filter(function (x) { return x.concepto === 'Seguro' && x.id; }).forEach(function (x) { ps.push(rest('obligaciones?id=eq.' + x.id, { metodo: 'PATCH', cuerpo: { monto: 0 } })); });
+    Promise.all(ps).then(function () {
+      FI.fob_imponible = fb; FI.seguro_pct = pc; FI.seguro_minimo = mn;
+      bitacora(c.id, 'cálculo: base del CIF', { fob_imponible: fb, flete: fl, seguro_pct: pc, seguro_minimo: mn });
+      CE = false; toast('Guardado'); calculos(c.id);
+    }).catch(function (e) { toast(e.message || e); });
   }
   // ---- edición de tributos y gastos directamente en la tabla
   var TE = null, GE = null;
