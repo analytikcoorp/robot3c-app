@@ -423,7 +423,7 @@ var IMP = (function () {
       h += fila('%', pct(v.pct / 100) + (v.pctPropio ? '' : ' (recargo sobre el FOB)')) + fila('Cotización', fmt(v.cot)) + fila('Incremento', pct(v.inc / 100));
     }
     h += '</div>';
-    h += '<div class="tabla-items ajusta"><table><colgroup><col style="width:4%"><col style="width:14%"><col style="width:17%"><col style="width:7%"><col style="width:8%"><col style="width:9%"><col style="width:9%"><col style="width:15%"><col style="width:17%"></colgroup>' +
+    h += '<div class="tabla-items ajusta precio"><table><colgroup><col style="width:5%"><col style="width:11%"><col style="width:15%"><col style="width:9%"><col style="width:9%"><col style="width:11%"><col style="width:9%"><col style="width:15%"><col style="width:16%"></colgroup>' +
       '<thead><tr><th>#</th><th>Foto</th><th>Código</th><th>Q</th><th>U$S</th><th>%</th><th>Costo U$S</th><th>Costo $</th><th>Precio en efectivo</th></tr></thead><tbody>' +
       (o.items || []).map(function (i) {
         var cu = Number(i.precio_unit) * (1 + v.pct / 100), cp = cu * v.cot, pe = cp * (1 + v.inc / 100);
