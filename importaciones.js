@@ -381,7 +381,7 @@ var IMP = (function () {
   function calculos(id, vista) {
     VISTA = vista || 'calc';
     $('hoja').innerHTML = '<div class="vacio">Calculando…</div>';
-    var o = FI; CE = false; TR = false;
+    var o = FI; CE = false; TR = false; VC = false;
     Promise.all([rest('obligaciones?operacion_id=eq.' + id + '&anulada=is.false&order=concepto'), rest('tributos_operacion?operacion_id=eq.' + id + '&order=orden'),
                  rest('costos_conceptos?order=concepto')]).then(function (r) {
       CA = { id: id, o: o, obl: r[0], trib: r[1], conceptos: r[2] };
@@ -423,10 +423,12 @@ var IMP = (function () {
     h += tablaGastos('hon') + tablaGastos('log');
     // valor criterio
     var ref = Number(o.valor_criterio_unit || 0) * r.q, gar = ref ? ref - r.fobImp : 0;
-    h += '<div class="sub">Valor criterio y caución</div>' + dato('cvCrit', 'Valor criterio por unidad (' + mon + ')', o.valor_criterio_unit, 'number') +
-      dato('cvCau', 'Caución (' + mon + ')', o.caucion, 'number') +
-      fila('Valor de referencia', ref ? fmt(ref) : '') + fila('Valor a garantizar', ref ? fmt(gar) : '') +
-      '<div class="acciones" style="margin-top:8px"><button class="btn sec" onclick="IMP.guardarCriterio(\'' + id + '\')">Guardar criterio</button></div>' +
+    h += '<div class="sub" style="display:flex;align-items:center;gap:8px"><span style="flex:1">Valor criterio y caución</span>' +
+      (!VC && E.perm.cargar ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;margin-left:auto" title="Editar valor criterio y caución" onclick="IMP.vcEditar(true)">✎</button>' : '') + '</div>' +
+      (VC ? dato('cvCrit', 'Valor criterio por unidad (' + mon + ')', o.valor_criterio_unit, 'number') + dato('cvCau', 'Caución (' + mon + ')', o.caucion, 'number') +
+        '<div class="acciones" style="margin-top:8px"><button class="btn" onclick="IMP.guardarCriterio(\'' + id + '\')">Guardar</button><button class="btn sec" onclick="IMP.vcEditar(false)">Cancelar</button></div>'
+       : fila('Valor criterio por unidad (' + mon + ')', o.valor_criterio_unit != null ? fmt(o.valor_criterio_unit) : '–') + fila('Caución (' + mon + ')', o.caucion != null ? fmt(o.caucion) : '–') +
+         fila('Valor de referencia', ref ? fmt(ref) : '–') + fila('Valor a garantizar', ref ? fmt(gar) : '–')) +
       '<div class="acciones" style="margin-top:14px"><button class="btn sec" onclick="cerrarHoja()">Cerrar</button></div>';
     $('hoja').innerHTML = h;
   }
@@ -632,10 +634,12 @@ var IMP = (function () {
     rest('rpc/cargar_defaults_calculo', { metodo: 'POST', cuerpo: { p_op: id } }).then(function () { bitacora(id, 'valores por defecto cargados'); toast('Valores cargados'); calculos(id); })
       .catch(function (e) { toast(e.message || e); });
   }
+  var VC = false;
+  function vcEditar(v) { VC = !!v; pintarCalculos(); }
   function guardarCriterio(id) {
     var v = vv('cvCrit'), cau = vv('cvCau'), ref = Number(v || 0) * CA.r.q;
     rest('operaciones?id=eq.' + id, { metodo: 'PATCH', cuerpo: { valor_criterio_unit: v === '' ? null : Number(v), caucion: cau === '' ? null : Number(cau), valor_garantizar: v === '' ? null : r2(ref - CA.r.fobImp) } })
-      .then(function () { FI.valor_criterio_unit = v === '' ? null : Number(v); FI.caucion = cau === '' ? null : Number(cau); toast('Guardado'); calculos(id); })
+      .then(function () { FI.valor_criterio_unit = v === '' ? null : Number(v); FI.caucion = cau === '' ? null : Number(cau); VC = false; toast('Guardado'); calculos(id); })
       .catch(function (e) { toast(e.message || e); });
   }
   function editarTributo(tid) {
@@ -1142,6 +1146,6 @@ var IMP = (function () {
   }
 
   return { login: login, iniciar: iniciar, salir: salir, abrir: abrir, filtrar: filtrar, buscar: buscar,
-           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
+           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail };
 })();
