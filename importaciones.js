@@ -393,7 +393,7 @@ var IMP = (function () {
     if (vacio) h += '<div class="ped-msg">Todavía no hay costos cargados. Podés empezar con los valores del modelo de tus hojas (derechos 20 %, tasa 3 %, IVA 21 %, honorarios del despachante…) y después cambiar lo que haga falta.</div>' +
       '<div class="acciones"><button class="btn" onclick="IMP.defaults(\'' + id + '\')">Cargar valores por defecto</button></div>';
     h += '<div class="sub">Resumen (' + mon + ')</div>' +
-      fila('Total FOB (de la operación)', fmt(r.fob)) +
+      cuadroResumen() +
       cuadroCE() +
       fila('Total gastos (sin IVA/créditos)', fmt(r.gastos)) + fila('Costo total', fmt(r.total)) +
       fila('Costo unitario promedio', fmt(r.unit)) + fila('Recargo sobre FOB', r.fob ? pct(r.total / r.fob - 1) : '') +
@@ -418,6 +418,29 @@ var IMP = (function () {
       '<div class="acciones" style="margin-top:8px"><button class="btn sec" onclick="IMP.guardarCriterio(\'' + id + '\')">Guardar criterio</button></div>' +
       '<div class="acciones" style="margin-top:14px"><button class="btn sec" onclick="cerrarHoja()">Cerrar</button></div>';
     $('hoja').innerHTML = h;
+  }
+  // ---- Resumen de costos: costo y crédito fiscal por rubro
+  function cuadroResumen() {
+    var c = CA, r = c.r, o = c.o;
+    var box = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0';
+    var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px';
+    var sum = function (arr, k) { return arr.reduce(function (t, x) { return t + Number(x[k] || 0); }, 0); };
+    var fs = c.obl.filter(function (x) { return x.concepto === 'Flete' || x.concepto === 'Seguro'; });
+    var filas = [
+      ['Total FOB', r.fob, 0],
+      ['Flete + Seg. internacional', r.flete + r.seguro, sum(fs, 'credito_fiscal')],
+      ['Impuestos', r.costoT, r.credT],
+      ['Despachante', sum(gastosSec('hon'), 'monto'), sum(gastosSec('hon'), 'credito_fiscal')],
+      ['Logística y Depósito Nacional', sum(gastosSec('log'), 'monto'), sum(gastosSec('log'), 'credito_fiscal')]
+    ];
+    var tc = 0, tcr = 0;
+    var cuerpo = filas.map(function (f) {
+      tc += f[1]; tcr += f[2];
+      return '<tr><td class="d">' + esc(f[0]) + '</td><td class="n">' + fmt(f[1]) + '</td><td class="n">' + (f[2] ? fmt(f[2]) : '–') + '</td></tr>';
+    }).join('');
+    return '<div style="' + box + '"><div style="' + tit + '">Resumen de costos</div>' +
+      '<div class="tabla-items ajusta"><table><colgroup><col style="width:44%"><col style="width:28%"><col style="width:28%"></colgroup><thead><tr><th>Concepto</th><th>Costo</th><th>Crédito fiscal</th></tr></thead><tbody>' + cuerpo +
+      '</tbody><tfoot><tr><td>Total</td><td class="n">' + fmt(tc) + '</td><td class="n">' + fmt(tcr) + '</td></tr></tfoot></table></div></div>';
   }
   // ---- FOB imponible, flete y seguro: cada uno con su lápiz
   var CE = false;
