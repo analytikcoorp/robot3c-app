@@ -461,13 +461,13 @@ var IMP = (function () {
     var tc = 0, tcr = 0;
     var cuerpo = filas.map(function (f) {
       tc += f[1]; tcr += f[2];
-      return '<tr><td class="d">' + (f[3] ? f[0] : esc(f[0])) + '</td><td class="n">' + fmt(f[1]) + '</td><td class="n">' + (f[2] ? fmt(f[2]) : '–') + '</td></tr>';
+      return '<tr><td class="d">' + (f[3] ? f[0] : esc(f[0])) + '</td><td class="n">' + fmt(f[1]) + '</td><td class="n">' + (f[2] ? fmt(f[2]) : '–') + '</td><td class="n">' + (r.fob ? pct(f[1] / r.fob) : '') + '</td></tr>';
     }).join('');
     var lap = (E.perm.cargar && !TR) ? '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Editar % de costo de transferencia" onclick="IMP.trEditar(true)">✎</button>' : '';
     var edTr = TR ? '<div style="margin-top:8px"><div class="ped-sub" style="margin:0 0 2px"><b>Costo de transferencia: % sobre los pagos al proveedor</b></div><input id="trPct" type="number" step="any" min="0" placeholder="vacío = carga manual" value="' + (o.transferencia_pct == null ? '' : esc(o.transferencia_pct)) + '" class="cel" style="width:100%;box-sizing:border-box;margin-bottom:8px"><div style="display:flex;gap:8px"><button class="btn" onclick="IMP.trGuardar()">Guardar</button><button class="btn sec" onclick="IMP.trEditar(false)">Cancelar</button></div></div>' : '';
     return '<div style="' + box + '"><div style="' + tit + ';display:flex;align-items:center;gap:6px">Resumen de costos' + lap + '</div>' +
-      '<div class="tabla-items ajusta"><table><colgroup><col style="width:44%"><col style="width:28%"><col style="width:28%"></colgroup><thead><tr><th>Concepto</th><th>Costo</th><th>Crédito fiscal</th></tr></thead><tbody>' + cuerpo +
-      '</tbody><tfoot><tr><td>Total</td><td class="n">' + fmt(tc) + '</td><td class="n">' + fmt(tcr) + '</td></tr></tfoot></table></div>' + edTr + '</div>';
+      '<div class="tabla-items ajusta"><table><colgroup><col style="width:34%"><col style="width:22%"><col style="width:22%"><col style="width:22%"></colgroup><thead><tr><th>Concepto</th><th>Costo</th><th>Créd. fiscal</th><th>% s/FOB</th></tr></thead><tbody>' + cuerpo +
+      '</tbody><tfoot><tr><td>Total</td><td class="n">' + fmt(tc) + '</td><td class="n">' + fmt(tcr) + '</td><td class="n">' + (r.fob ? pct(tc / r.fob) : '') + '</td></tr></tfoot></table></div>' + edTr + '</div>';
   }
   // ---- FOB imponible, flete y seguro: cada uno con su lápiz
   var CE = false;
