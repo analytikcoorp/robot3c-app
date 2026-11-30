@@ -841,7 +841,7 @@ var IMP = (function () {
              '</td><td class="n">' + fmt0(i.cantidad) + '</td><td class="n">' + fmt(i.precio_unit) + '</td><td class="n">' + fmt(imp) + '</td></tr>';
     }).join('');
     return '<div class="tabla-items"><table><thead><tr><th>#</th><th>Foto</th><th>Código</th><th>Descripción</th><th>Cant.</th><th>Precio ' + esc(moneda || 'USD') +
-           '</th><th>Importe</th>' + (ed ? '<th></th>' : '') + '</tr></thead><tbody>' + filas + '</tbody><tfoot><tr><td colspan="4">Total</td><td class="n">' + fmt0(u) +
+           '</th><th>Importe</th>' + (ed ? '<th></th>' : '') + '</tr></thead><tbody>' + filas + '</tbody><tfoot><tr style="color:#5b7fa8"><td colspan="4">Total</td><td class="n">' + fmt0(u) +
            '</td><td></td><td class="n">' + fmt(t) + '</td>' + (ed ? '<td></td>' : '') + '</tr>' + pieFlete(t, o, ed) + '</tfoot></table></div>';
   }
   // ---- edición de productos directamente en la tabla
