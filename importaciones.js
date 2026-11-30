@@ -361,7 +361,10 @@ var IMP = (function () {
     }
     return Promise.all(p).catch(function () {});
   }
-  function calculos(id) {
+  var VISTA = 'calc';
+  function precio(id) { calculos(id, 'precio'); }
+  function calculos(id, vista) {
+    VISTA = vista || 'calc';
     $('hoja').innerHTML = '<div class="vacio">Calculando…</div>';
     var o = FI; CE = false;
     Promise.all([rest('obligaciones?operacion_id=eq.' + id + '&anulada=is.false&order=concepto'), rest('tributos_operacion?operacion_id=eq.' + id + '&order=orden'),
@@ -369,7 +372,19 @@ var IMP = (function () {
       CA = { id: id, o: o, obl: r[0], trib: r[1], conceptos: r[2] };
       calcular(CA);
       return sincronizar(CA);
-    }).then(pintarCalculos).catch(function (e) { $('hoja').innerHTML = '<div class="vacio">' + esc(e.message || e) + '</div>'; });
+    }).then(function () { if (VISTA === 'precio') pintarPrecio(); else pintarCalculos(); }).catch(function (e) { $('hoja').innerHTML = '<div class="vacio">' + esc(e.message || e) + '</div>'; });
+  }
+  function pintarPrecio() {
+    var c = CA, o = c.o, r = c.r, id = c.id;
+    var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ' · precio</h2>' + pestanas(id, 'precio');
+    h += '<div class="sub">Costo por producto</div><div class="tabla-items"><table><thead><tr><th>#</th><th>Descripción</th><th>Cant.</th><th>Precio</th><th>Financ.</th><th>Flete+seg.</th><th>Impos.</th><th>Adm.</th><th>Costo unit.</th><th>Costo total</th><th>%</th></tr></thead><tbody>' +
+      (o.items || []).map(function (i) {
+        var q = r.q || 1, f = r.g.financiero / q, fl = (r.g.flete_seguro + r.fleteInt) / q, im = r.g.impositivo / q, ad = r.g.administrativo / q, u = Number(i.precio_unit) + f + fl + im + ad;
+        return '<tr><td class="c">' + esc(i.linea) + '</td><td class="d">' + esc(i.detalle) + '</td><td class="n">' + fmt0(i.cantidad) + '</td><td class="n">' + fmt(i.precio_unit) + '</td><td class="n">' + fmt(f) +
+          '</td><td class="n">' + fmt(fl) + '</td><td class="n">' + fmt(im) + '</td><td class="n">' + fmt(ad) + '</td><td class="n"><b>' + fmt(u) + '</b></td><td class="n">' + fmt(u * i.cantidad) +
+          '</td><td class="n">' + (i.precio_unit > 0 ? pct(u / i.precio_unit - 1) : '') + '</td></tr>'; }).join('') +
+      '</tbody></table></div>';
+    $('hoja').innerHTML = h;
   }
   function pintarCalculos() {
     var c = CA, o = c.o, r = c.r, mon = esc((o.pedido || {}).moneda || 'USD'), id = c.id;
@@ -395,14 +410,6 @@ var IMP = (function () {
           '</td></tr>'; }).join('') +
       '</tbody><tfoot><tr><td colspan="3">Total</td><td class="n">' + fmt(r.costoT) + '</td><td class="n">' + fmt(r.credT) + '</td></tr></tfoot></table></div>');
     h += tablaGastos('hon') + tablaGastos('log');
-    // costo por producto
-    h += '<div class="sub">Costo por producto</div><div class="tabla-items"><table><thead><tr><th>#</th><th>Descripción</th><th>Cant.</th><th>Precio</th><th>Financ.</th><th>Flete+seg.</th><th>Impos.</th><th>Adm.</th><th>Costo unit.</th><th>Costo total</th><th>%</th></tr></thead><tbody>' +
-      (o.items || []).map(function (i) {
-        var q = r.q || 1, f = r.g.financiero / q, fl = (r.g.flete_seguro + r.fleteInt) / q, im = r.g.impositivo / q, ad = r.g.administrativo / q, u = Number(i.precio_unit) + f + fl + im + ad;
-        return '<tr><td class="c">' + esc(i.linea) + '</td><td class="d">' + esc(i.detalle) + '</td><td class="n">' + fmt0(i.cantidad) + '</td><td class="n">' + fmt(i.precio_unit) + '</td><td class="n">' + fmt(f) +
-          '</td><td class="n">' + fmt(fl) + '</td><td class="n">' + fmt(im) + '</td><td class="n">' + fmt(ad) + '</td><td class="n"><b>' + fmt(u) + '</b></td><td class="n">' + fmt(u * i.cantidad) +
-          '</td><td class="n">' + (i.precio_unit > 0 ? pct(u / i.precio_unit - 1) : '') + '</td></tr>'; }).join('') +
-      '</tbody></table></div>';
     // valor criterio
     var ref = Number(o.valor_criterio_unit || 0) * r.q, gar = ref ? ref - r.fobImp : 0;
     h += '<div class="sub">Valor criterio y caución</div>' + dato('cvCrit', 'Valor criterio por unidad (' + mon + ')', o.valor_criterio_unit, 'number') +
@@ -651,7 +658,7 @@ var IMP = (function () {
   // ------------------------------------------------------------ pestañas y archivos de Drive
   function pestanas(id, act) {
     function t(k, txt, fn) { return '<span class="chip' + (k === act ? ' act' : '') + '"' + (k === act ? '' : ' onclick="IMP.' + fn + '(\'' + id + '\')"') + '>' + txt + '</span>'; }
-    return '<div class="chips">' + t('op', 'Operación', 'ficha') + t('arch', 'Archivos', 'archivos') + (E.perm.dinero ? t('calc', 'Cálculos', 'calculos') : '') + '<button class="chip" style="margin-left:auto" onclick="cerrarHoja()">Cerrar</button></div>';
+    return '<div class="chips">' + t('op', 'Operación', 'ficha') + t('arch', 'Archivos', 'archivos') + (E.perm.dinero ? t('calc', 'Cálculos', 'calculos') + t('precio', 'Precio', 'precio') : '') + '<button class="chip" style="margin-left:auto" onclick="cerrarHoja()">Cerrar</button></div>';
   }
   function icono(m) {
     m = String(m || '');
@@ -1079,6 +1086,6 @@ var IMP = (function () {
   }
 
   return { login: login, iniciar: iniciar, salir: salir, abrir: abrir, filtrar: filtrar, buscar: buscar,
-           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, gastCambia: gastCambia, ceEditar: ceEditar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
+           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail };
 })();
