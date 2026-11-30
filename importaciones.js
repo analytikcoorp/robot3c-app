@@ -123,10 +123,15 @@ var IMP = (function () {
     var chips = [['curso', 'En curso'], ['todas', 'Todas']].concat(
       E.estados.filter(function (x) { return x.activo; }).map(function (x) { return [x.id, x.nombre]; }));
     var nombreFiltro = (chips.filter(function (c) { return c[0] === E.filtro; })[0] || ['', 'En curso'])[1];
-    var h = '<h2 class="vt">Importaciones</h2>' +
+    var opcM = 'display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 14px;border:0;border-top:1px solid var(--line,#d5deea);background:transparent;font-size:15px;font-weight:700;color:var(--accent,#3f5a80);cursor:pointer';
+    var h = '<h2 class="vt" style="display:flex;align-items:center;gap:8px">Importaciones' +
+      (E.perm.admin ? '<button class="chip' + (E.menu ? ' act' : '') + '" style="margin-left:auto;padding:2px 11px;font-size:19px;line-height:1.2;text-transform:none" title="Configuración" onclick="IMP.menu()">⚙</button>' : '') + '</h2>' +
+      (E.perm.admin && E.menu ? '<div style="background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;overflow:hidden;margin:0 0 10px">' +
+        '<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;padding:10px 14px 8px">Configuración</div>' +
+        '<button style="' + opcM + '" onclick="IMP.menuIr(\'mail\')"><span style="font-size:18px">✉</span><span style="flex:1">Mailing<div class="ped-sub" style="font-weight:400;margin:0">Despachante, destinatarios y texto del mail</div></span><span style="color:#8aa0bd">›</span></button>' +
+        '<button style="' + opcM + '" onclick="IMP.menuIr(\'par\')"><span style="font-size:18px">☰</span><span style="flex:1">Parámetros<div class="ped-sub" style="font-weight:400;margin:0">Tributos y gastos por defecto de los cálculos</div></span><span style="color:#8aa0bd">›</span></button></div>' : '') +
       '<div class="acciones" style="margin-bottom:8px">' +
-      (E.perm.cargar ? '<button class="btn" onclick="IMP.nueva()">＋ Nueva operación</button>' : '') +
-      (E.perm.admin ? '<button class="btn sec" onclick="IMP.despachante()">⚙ Despachante</button><button class="btn sec" onclick="IMP.valoresDefecto()">⚙ Cálculos</button>' : '') + '</div>' +
+      (E.perm.cargar ? '<button class="btn" onclick="IMP.nueva()">＋ Nueva operación</button>' : '') + '</div>' +
       '<input class="buscar" id="impQ" placeholder="Buscar OP, producto o proveedor" value="' + esc(E.q) + '" ' +
       'oninput="IMP.buscar(this.value)">' +
       '<div style="background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0">' +
@@ -928,7 +933,7 @@ var IMP = (function () {
     if (o.mail_alta_enviado_en) return '<div class="ped-sub">Enviado el ' + esc(new Date(o.mail_alta_enviado_en).toLocaleString('es-AR')) + '</div>';
     if (o.mail_alta_solicitado_en) return '<div class="ped-sub">En cola: sale en los próximos minutos.</div>';
     if (!o.proforma_liviana_path) return '<div class="ped-sub">Esta operación no tiene proforma cargada desde la app.</div>';
-    if (!(o.despachante && o.despachante.envio_activo)) return '<div class="ped-sub">No enviado. El envío está desactivado (⚙ Despachante).</div>';
+    if (!(o.despachante && o.despachante.envio_activo)) return '<div class="ped-sub">No enviado. El envío está desactivado (⚙ Configuración › Mailing).</div>';
     return '<div class="ped-sub">No enviado.</div>' + (E.perm.cargar ?
       '<div class="acciones"><button class="btn sec" onclick="IMP.pedirMail(\'' + o.id + '\')">Enviar mail de alta</button></div>' : '');
   }
@@ -1105,28 +1110,36 @@ var IMP = (function () {
     }).catch(function (e) { toast(e.message || e); });
   }
   function leerDef() {
-    DEF.t.forEach(function (t, i) { t.tributo = $('dt' + i + 'n').value; t.base_tipo = $('dt' + i + 'b').value; t.base_fija = $('dt' + i + 'f').value === '' ? null : Number($('dt' + i + 'f').value);
+    DEF.t.forEach(function (t, i) { t.tributo = $('dt' + i + 'n').value; t.base_tipo = $('dt' + i + 'b').value; if ($('dt' + i + 'f')) t.base_fija = $('dt' + i + 'f').value === '' ? null : Number($('dt' + i + 'f').value);
       t.alicuota = Number($('dt' + i + 'p').value || 0) / 100; t.es_credito = $('dt' + i + 'c').value === '1'; });
     DEF.g.forEach(function (g, i) { g.concepto = $('dg' + i + 'k').value; g.monto = Number($('dg' + i + 'm').value || 0); g.credito_pct = Number($('dg' + i + 'c').value || 0) / 100; });
   }
   function pintarDef() {
-    var h = '<h2 class="vt">Valores por defecto de cálculos</h2><div class="ped-msg">Se usan al tocar «Cargar valores por defecto» en una operación nueva. Las operaciones que ya los cargaron no cambian.</div><div class="sub">Tributos</div>' +
+    var caja = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:10px 0';
+    var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:8px;display:flex;align-items:center;gap:6px';
+    var item = 'background:var(--card-2,#f3f6fa);border-radius:10px;padding:10px;margin-bottom:8px';
+    var lab = function (t) { return '<div class="ped-sub" style="margin:6px 0 2px"><b>' + t + '</b></div>'; };
+    var x = function (tipo, i) { return '<button class="chip" style="margin-left:auto;padding:1px 9px;color:#e5484d;text-transform:none" title="Sacar" onclick="IMP.quitarDef(\'' + tipo + '\',' + i + ')">✕</button>'; };
+    var h = '<h2 style="display:flex;align-items:center;gap:8px">Parámetros' + CRUZ + '</h2>' +
+      '<div class="ped-sub">Tributos y gastos que se cargan al tocar «Cargar valores por defecto» en una operación nueva. Las operaciones que ya los cargaron no cambian.</div>' +
+      '<div style="' + caja + '"><div style="' + tit + '">Tributos</div>' +
       DEF.t.map(function (t, i) {
-        return '<div style="border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:8px"><input id="dt' + i + 'n" value="' + esc(t.tributo) + '" style="width:100%">' +
-          '<select id="dt' + i + 'b" style="width:100%;margin-top:4px">' + Object.keys(BASES).map(function (k) { return '<option value="' + k + '"' + (k === t.base_tipo ? ' selected' : '') + '>' + esc(BASES[k]) + '</option>'; }).join('') + '</select>' +
-          '<div style="display:flex;gap:6px;margin-top:4px"><input id="dt' + i + 'f" type="number" placeholder="monto base" value="' + (t.base_fija == null ? '' : t.base_fija) + '" style="flex:1;min-width:0">' +
-          '<input id="dt' + i + 'p" type="number" placeholder="%" value="' + Math.round(t.alicuota * 10000) / 100 + '" style="flex:1;min-width:0"></div>' +
-          '<select id="dt' + i + 'c" style="width:100%;margin-top:4px"><option value="0"' + (t.es_credito ? '' : ' selected') + '>Costo</option><option value="1"' + (t.es_credito ? ' selected' : '') + '>Crédito fiscal</option></select>' +
-          '<button class="chip" style="margin-top:6px;color:#e5484d" onclick="IMP.quitarDef(\'t\',' + i + ')">Sacar</button></div>'; }).join('') +
-      '<div class="acciones"><button class="btn sec" onclick="IMP.agregarDef(\'t\')">＋ Tributo</button></div><div class="sub">Gastos</div>' +
+        var bases = ['cif', 'base_iva'].concat(['cif', 'base_iva'].indexOf(t.base_tipo) < 0 ? [t.base_tipo] : []);
+        return '<div style="' + item + '"><div style="display:flex;align-items:center;gap:6px">' + lab('Tributo').replace('margin:6px 0 2px', 'margin:0;flex:1') + x('t', i) + '</div>' +
+          '<input id="dt' + i + 'n" value="' + esc(t.tributo) + '" style="width:100%;box-sizing:border-box">' +
+          lab('Se calcula sobre') + '<select id="dt' + i + 'b" style="width:100%">' + bases.map(function (k) { return '<option value="' + k + '"' + (k === t.base_tipo ? ' selected' : '') + '>' + esc(BASES[k] || k) + '</option>'; }).join('') + '</select>' +
+          '<div style="display:flex;gap:8px"><div style="flex:1;min-width:0">' + lab('Porcentaje') + '<input id="dt' + i + 'p" type="number" step="any" placeholder="%" value="' + Math.round(t.alicuota * 10000) / 100 + '" style="width:100%;box-sizing:border-box"></div>' +
+          '<div style="flex:1;min-width:0">' + lab('Tipo') + '<select id="dt' + i + 'c" style="width:100%"><option value="0"' + (t.es_credito ? '' : ' selected') + '>Costo</option><option value="1"' + (t.es_credito ? ' selected' : '') + '>Crédito fiscal</option></select></div></div>' +
+          (t.base_tipo === 'manual' ? lab('Monto base') + '<input id="dt' + i + 'f" type="number" step="any" placeholder="monto base" value="' + (t.base_fija == null ? '' : t.base_fija) + '" style="width:100%;box-sizing:border-box">' : '') + '</div>'; }).join('') +
+      '<div class="acciones"><button class="btn sec" onclick="IMP.agregarDef(\'t\')">＋ Tributo</button></div></div>' +
+      '<div style="' + caja + '"><div style="' + tit + '">Gastos</div>' +
       DEF.g.map(function (g, i) {
-        return '<div style="border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:8px"><select id="dg' + i + 'k" style="width:100%">' +
-          DEF.c.map(function (k) { return '<option' + (k.concepto === g.concepto ? ' selected' : '') + '>' + esc(k.concepto) + '</option>'; }).join('') + '</select>' +
-          '<div style="display:flex;gap:6px;margin-top:4px"><input id="dg' + i + 'm" type="number" placeholder="monto" value="' + g.monto + '" style="flex:1;min-width:0">' +
-          '<input id="dg' + i + 'c" type="number" placeholder="% IVA" value="' + Math.round(g.credito_pct * 10000) / 100 + '" style="flex:1;min-width:0"></div>' +
-          '<button class="chip" style="margin-top:6px;color:#e5484d" onclick="IMP.quitarDef(\'g\',' + i + ')">Sacar</button></div>'; }).join('') +
-      '<div class="acciones"><button class="btn sec" onclick="IMP.agregarDef(\'g\')">＋ Gasto</button></div>' +
-      '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="IMP.guardarDef()">Guardar</button><button class="btn sec" onclick="cerrarHoja()">Cerrar</button></div>';
+        return '<div style="' + item + '"><div style="display:flex;align-items:center;gap:6px">' + lab('Concepto').replace('margin:6px 0 2px', 'margin:0;flex:1') + x('g', i) + '</div>' +
+          '<select id="dg' + i + 'k" style="width:100%">' + DEF.c.map(function (k) { return '<option' + (k.concepto === g.concepto ? ' selected' : '') + '>' + esc(k.concepto) + '</option>'; }).join('') + '</select>' +
+          '<div style="display:flex;gap:8px"><div style="flex:1;min-width:0">' + lab('Monto') + '<input id="dg' + i + 'm" type="number" step="any" placeholder="monto" value="' + g.monto + '" style="width:100%;box-sizing:border-box"></div>' +
+          '<div style="flex:1;min-width:0">' + lab('IVA crédito (%)') + '<input id="dg' + i + 'c" type="number" step="any" placeholder="% IVA" value="' + Math.round(g.credito_pct * 10000) / 100 + '" style="width:100%;box-sizing:border-box"></div></div></div>'; }).join('') +
+      '<div class="acciones"><button class="btn sec" onclick="IMP.agregarDef(\'g\')">＋ Gasto</button></div></div>' +
+      '<div class="acciones" style="margin-top:6px"><button class="btn" style="flex:1" onclick="IMP.guardarDef()">Guardar</button></div>';
     $('hoja').innerHTML = h;
   }
   function agregarDef(k) {
@@ -1149,10 +1162,12 @@ var IMP = (function () {
   }
 
   // ------------------------------------------------------------ despachante (admin)
+  function menu() { E.menu = !E.menu; pintar(); }
+  function menuIr(k) { E.menu = false; pintar(); if (k === 'mail') despachante(); else valoresDefecto(); }
   function despachante() {
     rest('despachantes?select=*&order=nombre').then(function (l) {
       var x = l[0]; if (!x) { toast('No hay despachante'); return; }
-      $('hoja').innerHTML = '<h2>' + esc(x.nombre) + '</h2>' +
+      $('hoja').innerHTML = '<h2 style="display:flex;align-items:center;gap:8px">Mailing' + CRUZ + '</h2><div class="ped-sub">Despachante: ' + esc(x.nombre) + '</div>' +
         '<div class="sub">Para (uno por línea)</div><textarea id="dsPara" rows="3" style="width:100%">' + esc((x.destinatarios || []).join('\n')) + '</textarea>' +
         '<div class="sub">CC (uno por línea)</div><textarea id="dsCc" rows="3" style="width:100%">' + esc((x.copia || []).join('\n')) + '</textarea>' +
         '<div class="sub">Asunto</div><input id="dsAsu" value="' + esc(x.asunto_plantilla || '') + '" style="width:100%">' +
@@ -1178,5 +1193,5 @@ var IMP = (function () {
 
   return { login: login, iniciar: iniciar, salir: salir, abrir: abrir, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
-           confirmar: confirmar, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail };
+           confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail };
 })();
