@@ -407,7 +407,7 @@ var IMP = (function () {
     }).catch(function (e) { toast(e.message || e); });
   }
   function pintarPrecio() {
-    var c = CA, o = c.o, id = c.id, v = precioVars();
+    var c = CA, o = c.o, id = c.id, v = precioVars(), urls = (LAST && LAST[2]) || {};
     var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ' · precio' + CRUZ + '</h2>' + pestanas(id, 'precio');
     var box = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0';
     var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px;display:flex;align-items:center;gap:6px';
@@ -423,11 +423,11 @@ var IMP = (function () {
       h += fila('%', pct(v.pct / 100) + (v.pctPropio ? '' : ' (recargo sobre el FOB)')) + fila('Cotización', fmt(v.cot)) + fila('Incremento', pct(v.inc / 100));
     }
     h += '</div>';
-    h += '<div class="tabla-items ajusta"><table><colgroup><col style="width:4%"><col style="width:20%"><col style="width:8%"><col style="width:11%"><col style="width:9%"><col style="width:13%"><col style="width:16%"><col style="width:19%"></colgroup>' +
-      '<thead><tr><th>#</th><th>Descripción</th><th>Q</th><th>U$S</th><th>%</th><th>Costo U$S</th><th>Costo $</th><th>Precio en efectivo</th></tr></thead><tbody>' +
+    h += '<div class="tabla-items ajusta"><table><colgroup><col style="width:4%"><col style="width:14%"><col style="width:17%"><col style="width:7%"><col style="width:8%"><col style="width:9%"><col style="width:9%"><col style="width:15%"><col style="width:17%"></colgroup>' +
+      '<thead><tr><th>#</th><th>Foto</th><th>Código</th><th>Q</th><th>U$S</th><th>%</th><th>Costo U$S</th><th>Costo $</th><th>Precio en efectivo</th></tr></thead><tbody>' +
       (o.items || []).map(function (i) {
         var cu = Number(i.precio_unit) * (1 + v.pct / 100), cp = cu * v.cot, pe = cp * (1 + v.inc / 100);
-        return '<tr><td class="c">' + esc(i.linea) + '</td><td class="d">' + esc(i.detalle) + '</td><td class="n">' + fmt0(i.cantidad) + '</td><td class="n">' + fmt(i.precio_unit) + '</td><td class="n">' + pct(v.pct / 100) +
+        return '<tr><td class="c">' + esc(i.linea) + '</td><td class="f">' + (urls[i.foto_path] ? '<img src="' + urls[i.foto_path] + '" class="mini" onclick="IMP.ver(this.src)">' : '') + '</td><td>' + esc(i.codigo || '') + '</td><td class="n">' + fmt0(i.cantidad) + '</td><td class="n">' + fmt(i.precio_unit) + '</td><td class="n">' + pct(v.pct / 100) +
           '</td><td class="n">' + fmt(cu) + '</td><td class="n">' + fmt(cp) + '</td><td class="n"><b>' + fmt(pe) + '</b></td></tr>'; }).join('') +
       '</tbody></table></div>';
     $('hoja').innerHTML = h;
