@@ -381,7 +381,7 @@ var IMP = (function () {
   function calculos(id, vista) {
     VISTA = vista || 'calc';
     $('hoja').innerHTML = '<div class="vacio">Calculando…</div>';
-    var o = FI; CE = false; TR = false; VC = false;
+    var o = FI; CE = false; TR = false; VC = false; PV = false;
     Promise.all([rest('obligaciones?operacion_id=eq.' + id + '&anulada=is.false&order=concepto'), rest('tributos_operacion?operacion_id=eq.' + id + '&order=orden'),
                  rest('costos_conceptos?order=concepto')]).then(function (r) {
       CA = { id: id, o: o, obl: r[0], trib: r[1], conceptos: r[2] };
@@ -389,15 +389,46 @@ var IMP = (function () {
       return sincronizar(CA);
     }).then(function () { if (VISTA === 'precio') pintarPrecio(); else pintarCalculos(); }).catch(function (e) { $('hoja').innerHTML = '<div class="vacio">' + esc(e.message || e) + '</div>'; });
   }
+  var PV = false;
+  function precioVars() {
+    var o = CA.o, r = CA.r, rec = r.fob ? (r.total / r.fob - 1) * 100 : 0;
+    return { pct: o.precio_pct != null ? Number(o.precio_pct) : rec, rec: rec, pctPropio: o.precio_pct != null,
+             cot: o.precio_cotizacion != null ? Number(o.precio_cotizacion) : 1650, inc: o.precio_incremento != null ? Number(o.precio_incremento) : 5 };
+  }
+  function precioEditar(v) { PV = !!v; pintarPrecio(); }
+  function precioGuardar() {
+    var num = function (id) { var t = ($(id).value || '').trim().replace(',', '.'); return t === '' ? null : Number(t); };
+    var pc = num('pvPct'), ct = num('pvCot'), ic = num('pvInc');
+    if ([pc, ct, ic].some(function (x) { return x != null && !(x >= 0); })) { toast('Hay un valor inválido'); return; }
+    var cuerpo = { precio_pct: pc, precio_cotizacion: ct, precio_incremento: ic };
+    rest('operaciones?id=eq.' + CA.id, { metodo: 'PATCH', cuerpo: cuerpo }).then(function () {
+      FI.precio_pct = pc; FI.precio_cotizacion = ct; FI.precio_incremento = ic;
+      bitacora(CA.id, 'precio: variables', cuerpo); PV = false; toast('Guardado'); calculos(CA.id, 'precio');
+    }).catch(function (e) { toast(e.message || e); });
+  }
   function pintarPrecio() {
-    var c = CA, o = c.o, r = c.r, id = c.id;
+    var c = CA, o = c.o, id = c.id, v = precioVars();
     var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ' · precio' + CRUZ + '</h2>' + pestanas(id, 'precio');
-    h += '<div class="sub">Costo por producto</div><div class="tabla-items"><table><thead><tr><th>#</th><th>Descripción</th><th>Cant.</th><th>Precio</th><th>Financ.</th><th>Flete+seg.</th><th>Impos.</th><th>Adm.</th><th>Costo unit.</th><th>Costo total</th><th>%</th></tr></thead><tbody>' +
+    var box = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0';
+    var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px;display:flex;align-items:center;gap:6px';
+    var lap = (E.perm.cargar && !PV) ? '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Editar variables" onclick="IMP.precioEditar(true)">✎</button>' : '';
+    h += '<div style="' + box + '"><div style="' + tit + '">Variables' + lap + '</div>';
+    if (PV) {
+      var inp = function (k, lab, val, ph) { return '<div style="margin-bottom:8px"><div class="ped-sub" style="margin:0 0 2px"><b>' + lab + '</b></div><input id="' + k + '" type="number" step="any" min="0" placeholder="' + ph + '" value="' + (val == null ? '' : esc(val)) + '" class="cel" style="width:100%;box-sizing:border-box"></div>'; };
+      h += inp('pvPct', '% (incremento sobre el precio U$S)', o.precio_pct, 'vacío = recargo sobre el FOB (' + pct(v.rec / 100) + ')') +
+        inp('pvCot', 'Cotización ($ por U$S)', o.precio_cotizacion, 'vacío = 1650') +
+        inp('pvInc', 'Incremento para el precio en efectivo (%)', o.precio_incremento, 'vacío = 5') +
+        '<div style="display:flex;gap:8px"><button class="btn" onclick="IMP.precioGuardar()">Guardar</button><button class="btn sec" onclick="IMP.precioEditar(false)">Cancelar</button></div>';
+    } else {
+      h += fila('%', pct(v.pct / 100) + (v.pctPropio ? '' : ' (recargo sobre el FOB)')) + fila('Cotización', fmt(v.cot)) + fila('Incremento', pct(v.inc / 100));
+    }
+    h += '</div>';
+    h += '<div class="tabla-items ajusta"><table><colgroup><col style="width:4%"><col style="width:20%"><col style="width:8%"><col style="width:11%"><col style="width:9%"><col style="width:13%"><col style="width:16%"><col style="width:19%"></colgroup>' +
+      '<thead><tr><th>#</th><th>Descripción</th><th>Q</th><th>U$S</th><th>%</th><th>Costo U$S</th><th>Costo $</th><th>Precio en efectivo</th></tr></thead><tbody>' +
       (o.items || []).map(function (i) {
-        var q = r.q || 1, f = r.g.financiero / q, fl = (r.g.flete_seguro + r.fleteInt) / q, im = r.g.impositivo / q, ad = r.g.administrativo / q, u = Number(i.precio_unit) + f + fl + im + ad;
-        return '<tr><td class="c">' + esc(i.linea) + '</td><td class="d">' + esc(i.detalle) + '</td><td class="n">' + fmt0(i.cantidad) + '</td><td class="n">' + fmt(i.precio_unit) + '</td><td class="n">' + fmt(f) +
-          '</td><td class="n">' + fmt(fl) + '</td><td class="n">' + fmt(im) + '</td><td class="n">' + fmt(ad) + '</td><td class="n"><b>' + fmt(u) + '</b></td><td class="n">' + fmt(u * i.cantidad) +
-          '</td><td class="n">' + (i.precio_unit > 0 ? pct(u / i.precio_unit - 1) : '') + '</td></tr>'; }).join('') +
+        var cu = Number(i.precio_unit) * (1 + v.pct / 100), cp = cu * v.cot, pe = cp * (1 + v.inc / 100);
+        return '<tr><td class="c">' + esc(i.linea) + '</td><td class="d">' + esc(i.detalle) + '</td><td class="n">' + fmt0(i.cantidad) + '</td><td class="n">' + fmt(i.precio_unit) + '</td><td class="n">' + pct(v.pct / 100) +
+          '</td><td class="n">' + fmt(cu) + '</td><td class="n">' + fmt(cp) + '</td><td class="n"><b>' + fmt(pe) + '</b></td></tr>'; }).join('') +
       '</tbody></table></div>';
     $('hoja').innerHTML = h;
   }
@@ -1146,6 +1177,6 @@ var IMP = (function () {
   }
 
   return { login: login, iniciar: iniciar, salir: salir, abrir: abrir, filtrar: filtrar, buscar: buscar,
-           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
+           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail };
 })();
