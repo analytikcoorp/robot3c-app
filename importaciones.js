@@ -370,7 +370,8 @@ var IMP = (function () {
     var pg = 0; (o._pagos || []).forEach(function (x) { pg += Number(x.monto); });
     h += fila('Pagado al proveedor', fmt(pg)) + fila('Saldo con el proveedor', fmt(r.fob - pg));
     // tributos
-    h += '<div class="sub">Tributos de importación</div>' + (TE ? '' : '<div class="acciones" style="margin-bottom:6px"><button class="btn sec" onclick="IMP.tribEditar()">✎ Editar tabla</button></div>') +
+    h += '<div class="sub" style="display:flex;align-items:center;gap:8px"><span style="flex:1">Tributos de importación</span>' +
+      (!TE && E.perm.cargar ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;margin-left:auto" title="Editar tributos" onclick="IMP.tribEditar()">✎</button>' : '') + '</div>' +
       (TE ? tablaTribEd() : '<div class="tabla-items"><table><thead><tr><th>Tributo</th><th>Base</th><th>%</th><th>Costo</th><th>Crédito</th><th></th></tr></thead><tbody>' +
       c.trib.map(function (t) {
         return '<tr><td class="d">' + esc(t.tributo) + '<div class="ped-sub">' + esc(BASES[t.base_tipo]) + '</div></td><td class="n">' + fmt(t._base) + '</td><td class="n">' + pct(t.alicuota) +
