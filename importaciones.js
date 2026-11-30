@@ -871,7 +871,7 @@ var IMP = (function () {
       return '<tr><td class="c">' + esc(i.linea) + '</td><td class="f">' + foto + '</td><td>' + esc(i.codigo || '') + '</td><td class="d">' + esc(i.detalle) +
              '</td><td class="n">' + fmt0(i.cantidad) + '</td><td class="n">' + fmt(i.precio_unit) + '</td><td class="n">' + fmt(imp) + '</td></tr>';
     }).join('');
-    return '<div class="tabla-items"><table><thead><tr><th>#</th><th>Foto</th><th>Código</th><th>Descripción</th><th>Cant.</th><th>Precio ' + esc(moneda || 'USD') +
+    return '<div class="tabla-items' + (ed ? '' : ' ajusta') + '"><table>' + (ed ? '' : '<colgroup><col style="width:4%"><col style="width:14%"><col style="width:16%"><col style="width:25%"><col style="width:9%"><col style="width:15%"><col style="width:17%"></colgroup>') + '<thead><tr><th>#</th><th>Foto</th><th>Código</th><th style="text-align:left">Descripción</th><th>Cant.</th><th>Precio ' + esc(moneda || 'USD') +
            '</th><th>Importe</th>' + (ed ? '<th></th>' : '') + '</tr></thead><tbody>' + filas + '</tbody><tfoot><tr style="color:#5b7fa8"><td colspan="4">Total</td><td class="n">' + fmt0(u) +
            '</td><td></td><td class="n">' + fmt(t) + '</td>' + (ed ? '<td></td>' : '') + '</tr>' + pieFlete(t, o, ed) + '</tfoot></table></div>';
   }
