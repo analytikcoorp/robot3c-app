@@ -291,7 +291,7 @@ var IMP = (function () {
   }
 
   // ------------------------------------------------------------ cálculos (como las hojas de OP del Excel)
-  var CA = null, BASES = { cif: 'CIF (FOB imponible + flete + seguro)', fob: 'FOB imponible', base_iva: 'CIF + derechos y tasas', manual: 'Monto fijo' };
+  var CA = null, BASES = { cif: 'CIF', base_iva: 'CIF + impuestos', fob: 'FOB imponible', manual: 'Monto fijo' };
   var GRUPOS = { financiero: 'Financiero', flete_seguro: 'Flete y seguro', impositivo: 'Impositivo', administrativo: 'Administrativo' };
   function r2(n) { return Math.round(n * 100) / 100; }
   function pct(n) { return (Math.round(n * 10000) / 100).toLocaleString('es-AR') + ' %'; }
@@ -464,12 +464,12 @@ var IMP = (function () {
       TE.rows.map(function (t, k) {
         if (t._del) return '';
         return '<tr><td><input id="te' + k + 'n" value="' + esc(t.tributo) + '" class="cel" style="width:150px"></td><td><select id="te' + k + 'b" class="cel">' +
-          Object.keys(BASES).map(function (b) { return '<option value="' + b + '"' + (b === t.base_tipo ? ' selected' : '') + '>' + esc(BASES[b]) + '</option>'; }).join('') + '</select></td>' +
+          ['cif', 'base_iva'].concat(t.base_tipo === 'fob' || t.base_tipo === 'manual' ? [t.base_tipo] : []).map(function (b) { return '<option value="' + b + '"' + (b === t.base_tipo ? ' selected' : '') + '>' + esc(BASES[b]) + '</option>'; }).join('') + '</select></td>' +
           '<td class="n"><input id="te' + k + 'f" type="number" step="any" value="' + esc(t.base_imponible) + '" class="cel" style="width:80px"></td>' +
           '<td class="n"><input id="te' + k + 'p" type="number" step="any" value="' + Math.round(t.alicuota * 10000) / 100 + '" class="cel" style="width:64px"></td>' +
           '<td><select id="te' + k + 'c" class="cel"><option value="0"' + (t.es_credito ? '' : ' selected') + '>Costo</option><option value="1"' + (t.es_credito ? ' selected' : '') + '>Crédito</option></select></td>' +
           '<td><button class="chip" style="padding:2px 9px;color:#e5484d" onclick="IMP.tribQuitar(' + k + ')">✕</button></td></tr>'; }).join('') +
-      '</tbody></table></div><div class="ped-sub">En «Monto fijo» poné el monto base y 100 de %. El monto base solo se usa en «Monto fijo».</div>' +
+      '</tbody></table></div>' + (TE.rows.some(function (t) { return !t._del && t.base_tipo === 'manual'; }) ? '<div class="ped-sub">En «Monto fijo» poné el monto base y 100 de %. El monto base solo se usa en «Monto fijo».</div>' : '') +
       '<div class="acciones" style="margin-top:8px"><button class="btn" onclick="IMP.tribGuardar()">Guardar cambios</button><button class="btn sec" onclick="IMP.tribFila()">＋ Fila</button><button class="btn sec" onclick="IMP.tribCancelar()">Cancelar</button></div>';
   }
   function tribEditar() { TE = { rows: cp(CA.trib) }; pintarCalculos(); }
