@@ -406,11 +406,9 @@ var IMP = (function () {
     if (vacio) h += '<div class="ped-msg">Todavía no hay costos cargados. Podés empezar con los valores del modelo de tus hojas (derechos 20 %, tasa 3 %, IVA 21 %, honorarios del despachante…) y después cambiar lo que haga falta.</div>' +
       '<div class="acciones"><button class="btn" onclick="IMP.defaults(\'' + id + '\')">Cargar valores por defecto</button></div>';
     h += '<div class="sub">Resumen (' + mon + ')</div>' +
+      cuadroTotales() +
       cuadroResumen() +
-      cuadroCE() +
-      fila('Total gastos (sin IVA/créditos)', fmt(r.gastos)) + fila('Costo total', fmt(r.total)) +
-      fila('Costo unitario promedio', fmt(r.unit)) + fila('Recargo sobre FOB', r.fob ? pct(r.total / r.fob - 1) : '') +
-      fila('Créditos fiscales', fmt(r.cred));
+      cuadroCE();
     var pg = 0; (o._pagos || []).forEach(function (x) { pg += Number(x.monto); });
     h += fila('Pagado al proveedor', fmt(pg)) + fila('Saldo con el proveedor', fmt(r.fob - pg));
     // tributos
@@ -433,6 +431,13 @@ var IMP = (function () {
     $('hoja').innerHTML = h;
   }
   // ---- Resumen de costos: costo y crédito fiscal por rubro
+  function cuadroTotales() {
+    var r = CA.r;
+    var box = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0';
+    var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px';
+    return '<div style="' + box + '"><div style="' + tit + '">Totales</div>' + fila('Total FOB', fmt(r.fob)) + fila('Total Costos', fmt(r.total)) + fila('Total Créditos Fiscales', fmt(r.cred)) +
+      fila('Costo Unitario Promedio', fmt(r.unit)) + fila('Recargo sobre el FOB', r.fob ? pct(r.total / r.fob - 1) : '') + '</div>';
+  }
   var TR = false;
   function trEditar(v) { TR = !!v; pintarCalculos(); }
   function trGuardar() {
@@ -465,7 +470,7 @@ var IMP = (function () {
     }).join('');
     var lap = (E.perm.cargar && !TR) ? '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Editar % de costo de transferencia" onclick="IMP.trEditar(true)">✎</button>' : '';
     var edTr = TR ? '<div style="margin-top:8px"><div class="ped-sub" style="margin:0 0 2px"><b>Costo de transferencia: % sobre los pagos al proveedor</b></div><input id="trPct" type="number" step="any" min="0" placeholder="vacío = carga manual" value="' + (o.transferencia_pct == null ? '' : esc(o.transferencia_pct)) + '" class="cel" style="width:100%;box-sizing:border-box;margin-bottom:8px"><div style="display:flex;gap:8px"><button class="btn" onclick="IMP.trGuardar()">Guardar</button><button class="btn sec" onclick="IMP.trEditar(false)">Cancelar</button></div></div>' : '';
-    return '<div style="' + box + '"><div style="' + tit + ';display:flex;align-items:center;gap:6px">Resumen de costos' + lap + '</div>' +
+    return '<div style="' + box + '"><div style="' + tit + ';display:flex;align-items:center;gap:6px">Detalle de costos' + lap + '</div>' +
       '<div class="tabla-items ajusta"><table><colgroup><col style="width:34%"><col style="width:22%"><col style="width:22%"><col style="width:22%"></colgroup><thead><tr><th>Concepto</th><th>Costo</th><th>Créd. fiscal</th><th>% s/FOB</th></tr></thead><tbody>' + cuerpo +
       '</tbody><tfoot><tr><td>Total</td><td class="n">' + fmt(tc) + '</td><td class="n">' + fmt(tcr) + '</td><td class="n">' + (r.fob ? pct(tc / r.fob) : '') + '</td></tr></tfoot></table></div>' + edTr + '</div>';
   }
