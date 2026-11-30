@@ -298,6 +298,16 @@ var IMP = (function () {
   function calcular(c) {
     var items = c.o.items || [], fob = 0, q = 0, grupo = {}, res = { flete: 0, seguro: 0 }, fleteInt = Number(c.o.flete_interno || 0);
     c.conceptos.forEach(function (k) { grupo[k.concepto] = k.grupo; });
+    var mult = {}, gq = Math.max(1, Number(c.o.gastos_cantidad || 1)); c.mult = mult; c.gq = gq;
+    c.conceptos.forEach(function (k) { if (k.multiple) mult[k.concepto] = true; });
+    c.obl.forEach(function (x) {
+      if (!mult[x.concepto]) return;
+      x._o = { m: Number(x.monto), c: Number(x.credito_fiscal), mu: x.monto_unit, cu: x.credito_unit };
+      if (x.monto_unit == null) { x.monto_unit = Number(x.monto); x.credito_unit = Number(x.credito_fiscal); }
+      else if (x.credito_unit == null) x.credito_unit = r2(Number(x.monto_unit) * 0.21);
+      var q = x.cantidad != null ? Number(x.cantidad) : gq;
+      x._q = q; x.monto = r2(Number(x.monto_unit) * q); x.credito_fiscal = r2(Number(x.credito_unit) * q);
+    });
     items.forEach(function (i) { fob += i.cantidad * i.precio_unit; q += Number(i.cantidad); });
     fob = r2(fob + fleteInt);
     var fobImp = c.o.fob_imponible != null ? Number(c.o.fob_imponible) : fob;
@@ -331,6 +341,11 @@ var IMP = (function () {
     var p = [];
     c.trib.forEach(function (t) {
       if (t.base_tipo !== 'manual' && Math.abs(Number(t.base_imponible) - t._base) > 0.004) p.push(rest('tributos_operacion?id=eq.' + t.id, { metodo: 'PATCH', cuerpo: { base_imponible: r2(t._base) } }));
+    });
+    c.obl.forEach(function (x) {
+      if (!x._o || !x.id) return;
+      if (Math.abs(x._o.m - x.monto) > 0.004 || Math.abs(x._o.c - x.credito_fiscal) > 0.004 || x._o.mu == null || x._o.cu == null)
+        p.push(rest('obligaciones?id=eq.' + x.id, { metodo: 'PATCH', cuerpo: { monto: x.monto, credito_fiscal: x.credito_fiscal, monto_unit: x.monto_unit, credito_unit: x.credito_unit } }));
     });
     c.obl.forEach(function (x) {
       if (x.concepto !== 'Seguro' || !c.segInfo) return;
@@ -382,11 +397,13 @@ var IMP = (function () {
     var gastos = c.obl.filter(function (x) { return x.concepto !== 'Impuestos' && x.concepto !== 'Flete' && x.concepto !== 'Seguro' && r.grupo[x.concepto] && r.grupo[x.concepto] !== 'proveedor'; });
     h += '<div class="sub" style="display:flex;align-items:center;gap:8px"><span style="flex:1">Honorarios despachante</span>' +
       (!GE && E.perm.cargar ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;margin-left:auto" title="Editar honorarios del despachante" onclick="IMP.gastEditar()">✎</button>' : '') + '</div>' +
-      (GE ? tablaGastoEd() : '<div class="tabla-items"><table><thead><tr><th>Concepto</th><th>Grupo</th><th>Monto</th><th>IVA crédito</th><th></th></tr></thead><tbody>' +
+      '<div class="ped-sub"><b>Cantidad global:</b> ' + c.gq + ' · se aplica a Digitalización, Gastos operativos, Honorarios por despacho, SEDI y Viáticos y refrigerios en los renglones sin cantidad propia (marcados con *).</div>' +
+      (GE ? tablaGastoEd() : '<div class="tabla-items ajusta"><table><colgroup><col style="width:31%"><col style="width:10%"><col style="width:19%"><col style="width:20%"><col style="width:20%"></colgroup><thead><tr><th>Concepto</th><th>Cant.</th><th>Unitario</th><th>Total</th><th>IVA créd.</th></tr></thead><tbody>' +
       gastos.map(function (x) {
-        return '<tr><td class="d">' + esc(x.concepto) + (x.vencimiento ? '<div class="ped-sub">vence ' + esc(fecha(x.vencimiento)) + '</div>' : '') + '</td><td>' + esc(GRUPOS[r.grupo[x.concepto]] || '') +
-          '</td><td class="n">' + fmt(x.monto) + '</td><td class="n">' + fmt(x.credito_fiscal) + '</td><td></td></tr>'; }).join('') +
-      '</tbody></table></div>');
+        var mu = c.mult[x.concepto];
+        return '<tr><td class="d">' + esc(x.concepto) + (x.vencimiento ? '<div class="ped-sub">vence ' + esc(fecha(x.vencimiento)) + '</div>' : '') + '</td><td class="n">' + (mu ? x._q + (x.cantidad == null ? '*' : '') : '') +
+          '</td><td class="n">' + fmt(mu ? x.monto_unit : x.monto) + '</td><td class="n">' + fmt(x.monto) + '</td><td class="n">' + fmt(x.credito_fiscal) + '</td></tr>'; }).join('') +
+      '</tbody><tfoot><tr><td colspan="3">Total</td><td class="n">' + fmt(gastos.reduce(function (t, x) { return t + Number(x.monto); }, 0)) + '</td><td class="n">' + fmt(gastos.reduce(function (t, x) { return t + Number(x.credito_fiscal); }, 0)) + '</td></tr></tfoot></table></div>');
     // costo por producto
     h += '<div class="sub">Costo por producto</div><div class="tabla-items"><table><thead><tr><th>#</th><th>Descripción</th><th>Cant.</th><th>Precio</th><th>Financ.</th><th>Flete+seg.</th><th>Impos.</th><th>Adm.</th><th>Costo unit.</th><th>Costo total</th><th>%</th></tr></thead><tbody>' +
       (o.items || []).map(function (i) {
@@ -487,33 +504,55 @@ var IMP = (function () {
   }
   function tablaGastoEd() {
     var op = CA.conceptos.filter(function (k) { return k.concepto !== 'Impuestos' && k.concepto !== 'Flete' && k.concepto !== 'Seguro' && GRUPOS[k.grupo]; });
-    return '<div class="tabla-items"><table><thead><tr><th>Concepto</th><th>Monto</th><th>IVA crédito</th><th></th></tr></thead><tbody>' +
+    return '<div class="ped-sub" style="display:flex;align-items:center;gap:8px"><b>Cantidad global</b><input id="geGlob" type="number" min="1" step="1" value="' + esc(GE.glob) + '" class="cel" style="width:70px"></div>' +
+      '<div class="tabla-items"><table><thead><tr><th>Concepto</th><th>Cant.</th><th>Monto unitario</th><th>IVA crédito unit.</th><th></th></tr></thead><tbody>' +
       GE.rows.map(function (x, k) {
         if (x._del) return '';
-        return '<tr><td><select id="ge' + k + 'k" class="cel">' + op.map(function (c) { return '<option' + (c.concepto === x.concepto ? ' selected' : '') + '>' + esc(c.concepto) + '</option>'; }).join('') + '</select></td>' +
+        var mu = !!CA.mult[x.concepto];
+        return '<tr><td><select id="ge' + k + 'k" class="cel" onchange="IMP.gastCambia()">' + op.map(function (c) { return '<option' + (c.concepto === x.concepto ? ' selected' : '') + '>' + esc(c.concepto) + '</option>'; }).join('') + '</select></td>' +
+          '<td class="n">' + (mu ? '<input id="ge' + k + 'q" type="number" min="1" step="1" placeholder="global" value="' + esc(x.cantidad == null ? '' : x.cantidad) + '" class="cel" style="width:64px">' : '<span class="ped-sub">1</span>') + '</td>' +
           '<td class="n"><input id="ge' + k + 'm" type="number" step="any" value="' + esc(x.monto) + '" class="cel" style="width:90px"></td>' +
           '<td class="n"><input id="ge' + k + 'c" type="number" step="any" placeholder="21 %" value="' + esc(x.credito_fiscal) + '" class="cel" style="width:80px"></td>' +
           '<td><button class="chip" style="padding:2px 9px;color:#e5484d" onclick="IMP.gastQuitar(' + k + ')">✕</button></td></tr>'; }).join('') +
-      '</tbody></table></div><div class="ped-sub">Si dejás el IVA crédito vacío se calcula el 21 % del monto.</div>' +
+      '</tbody></table></div><div class="ped-sub">Cantidad vacía = se usa la global. El monto y el IVA son por unidad; si dejás el IVA vacío se calcula el 21 %.</div>' +
       '<div class="acciones" style="margin-top:8px"><button class="btn" onclick="IMP.gastGuardar()">Guardar cambios</button><button class="btn sec" onclick="IMP.gastFila()">＋ Fila</button><button class="btn sec" onclick="IMP.gastCancelar()">Cancelar</button></div>';
   }
-  function gastEditar() { GE = { rows: cp(CA.obl.filter(function (x) { return x.concepto !== 'Impuestos' && x.concepto !== 'Flete' && x.concepto !== 'Seguro' && CA.r.grupo[x.concepto] && CA.r.grupo[x.concepto] !== 'proveedor'; })) }; pintarCalculos(); }
-  function leerGE() { GE.rows.forEach(function (x, k) { if (x._del) return; x.concepto = $('ge' + k + 'k').value; x.monto = $('ge' + k + 'm').value; x.credito_fiscal = $('ge' + k + 'c').value; }); }
-  function gastFila() { leerGE(); GE.rows.push({ concepto: 'SEDI', monto: '', credito_fiscal: '' }); pintarCalculos(); }
+  function gastEditar() {
+    GE = { glob: CA.gq, rows: cp(CA.obl.filter(function (x) { return x.concepto !== 'Impuestos' && x.concepto !== 'Flete' && x.concepto !== 'Seguro' && CA.r.grupo[x.concepto] && CA.r.grupo[x.concepto] !== 'proveedor'; })) };
+    GE.rows.forEach(function (x) { if (CA.mult[x.concepto]) { x.monto = x.monto_unit; x.credito_fiscal = x.credito_unit; } });
+    pintarCalculos();
+  }
+  function leerGE() {
+    var g = $('geGlob'); if (g) GE.glob = g.value;
+    GE.rows.forEach(function (x, k) { if (x._del) return; x.concepto = $('ge' + k + 'k').value; var q = $('ge' + k + 'q'); if (q) x.cantidad = q.value; x.monto = $('ge' + k + 'm').value; x.credito_fiscal = $('ge' + k + 'c').value; });
+  }
+  function gastCambia() { leerGE(); pintarCalculos(); }
+  function gastFila() { leerGE(); GE.rows.push({ concepto: 'SEDI', cantidad: null, monto: '', credito_fiscal: '' }); pintarCalculos(); }
   function gastQuitar(k) { leerGE(); if (GE.rows[k].id) GE.rows[k]._del = true; else GE.rows.splice(k, 1); pintarCalculos(); }
   function gastCancelar() { GE = null; pintarCalculos(); }
   function gastGuardar() {
     leerGE(); var ps = [], mal = false, orig = {}; CA.obl.forEach(function (x) { orig[x.id] = x; });
+    var glob = Math.round(Number(GE.glob || 1));
+    if (!(glob >= 1)) { toast('La cantidad global tiene que ser 1 o más'); return; }
+    var nul0 = function (v) { return v == null ? null : Number(v); };
     GE.rows.forEach(function (x) {
       if (x._del) { ps.push(rest('obligaciones?id=eq.' + x.id, { metodo: 'DELETE' })); return; }
       if (x.monto === '' || isNaN(Number(x.monto))) { mal = true; return; }
-      var m = Number(x.monto), c = { concepto: x.concepto, monto: m, credito_fiscal: x.credito_fiscal === '' || x.credito_fiscal == null ? r2(m * 0.21) : Number(x.credito_fiscal) };
+      var mu = Number(x.monto), cu = x.credito_fiscal === '' || x.credito_fiscal == null ? r2(mu * 0.21) : Number(x.credito_fiscal), c;
+      if (CA.mult[x.concepto]) {
+        var q = x.cantidad === '' || x.cantidad == null ? null : Math.round(Number(x.cantidad));
+        if (q != null && !(q >= 1)) { mal = true; return; }
+        var eq = q != null ? q : glob;
+        c = { concepto: x.concepto, cantidad: q, monto_unit: mu, credito_unit: cu, monto: r2(mu * eq), credito_fiscal: r2(cu * eq) };
+      } else c = { concepto: x.concepto, cantidad: null, monto_unit: null, credito_unit: null, monto: mu, credito_fiscal: cu };
       if (!x.id) { c.operacion_id = CA.id; c.moneda = (CA.o.pedido || {}).moneda || 'USD'; ps.push(rest('obligaciones', { metodo: 'POST', cuerpo: c })); return; }
       var y = orig[x.id];
-      if (y.concepto !== c.concepto || Number(y.monto) !== c.monto || Number(y.credito_fiscal) !== c.credito_fiscal) ps.push(rest('obligaciones?id=eq.' + x.id, { metodo: 'PATCH', cuerpo: c }));
+      if (y.concepto !== c.concepto || nul0(y.cantidad) !== c.cantidad || nul0(y.monto_unit) !== c.monto_unit || nul0(y.credito_unit) !== c.credito_unit || Number(y.monto) !== c.monto || Number(y.credito_fiscal) !== c.credito_fiscal)
+        ps.push(rest('obligaciones?id=eq.' + x.id, { metodo: 'PATCH', cuerpo: c }));
     });
-    if (mal) { toast('Cada gasto necesita un monto'); return; }
-    var n = ps.length; Promise.all(ps).then(function () { if (n) bitacora(CA.id, 'gastos editados', { cambios: n }); GE = null; toast(n ? 'Cambios guardados' : 'Sin cambios'); calculos(CA.id); })
+    if (mal) { toast('Revisá los montos y las cantidades'); return; }
+    if (glob !== CA.gq) ps.push(rest('operaciones?id=eq.' + CA.id, { metodo: 'PATCH', cuerpo: { gastos_cantidad: glob } }));
+    var n = ps.length; Promise.all(ps).then(function () { FI.gastos_cantidad = glob; if (n) bitacora(CA.id, 'honorarios editados', { cambios: n, cantidad_global: glob }); GE = null; toast(n ? 'Cambios guardados' : 'Sin cambios'); calculos(CA.id); })
       .catch(function (e) { toast(/foreign|aplicaciones/i.test(e.message) ? 'Un gasto tiene pagos aplicados: no se puede sacar' : (e.message || e)); });
   }
 
@@ -1029,6 +1068,6 @@ var IMP = (function () {
   }
 
   return { login: login, iniciar: iniciar, salir: salir, abrir: abrir, filtrar: filtrar, buscar: buscar,
-           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, ceEditar: ceEditar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
+           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, gastCambia: gastCambia, ceEditar: ceEditar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail };
 })();
