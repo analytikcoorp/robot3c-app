@@ -686,6 +686,7 @@
     <button class="sub" id="sVentas"    hidden onclick="verGrupo('ventas')">Ventas</button>
     <button class="sub" id="sFinanzas"  hidden onclick="verGrupo('finanzas')">Finanzas</button>
     <button class="sub" id="sCtaCte"    hidden onclick="verGrupo('ctacte')">Cta Cte</button>
+    <button class="sub" id="sLaboral"   hidden onclick="verGrupo('laboral')">Laboral</button>
   </div>
   <button id="tAuto" hidden onclick="ver('auto')"><span class="i">🗓️</span><span class="t">Automáticos</span></button>
   <button id="tImport" hidden onclick="ver('import')"><span class="i">🚢</span><span class="t">Importaciones</span></button>
@@ -707,7 +708,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-01 · 36';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-01 · 37';   // se muestra en la pantalla de la cuenta
 var AUTOS = null, USU = null, EDIT = null, PREGS = [], timerPreg = null;
 var HILO = '';        // la charla que sigue lo que se escriba; vacío = empieza una nueva
 var ADENTRO = false;  // la app ya está abierta: no volver a elegir pantalla de arranque
@@ -1183,7 +1184,13 @@ function acomodarTableros(d) {
   if ($('sPrincipal')) $('sPrincipal').hidden = !hayCat;
   GRUPOS_TAB.forEach(function (g) {
     var sb = $(g.sub), b = $(g.boton);
-    if (sb && b) { sb.hidden = b.hidden; if (!b.hidden) hayCat = true; }
+    if (!sb) return;
+    // Una categoría puede no tener botón abajo (Laboral): entonces se decide igual que
+    // los de abajo, con los tableros que tenga la persona.
+    var oculto = b ? b.hidden
+                   : (!d.hay_tablero || !tabs.some(function (v) { return g.vistas.indexOf(v) >= 0; }));
+    sb.hidden = oculto;
+    if (!oculto) hayCat = true;
   });
   $('tTableroMas').hidden = !hayCat;
   if ($('tTableroMas').hidden) desplegarTableros(false);
@@ -1697,7 +1704,10 @@ var PANEL = null, TAB_VISTA = 'hoy';           // arranca en 'hoy' (ventas de ho
 var GRUPOS_TAB = [
   { clave: 'ventas',   boton: 'tVentas',   sub: 'sVentas',   vistas: ['hoy', 'dia', 'proy', 'mes'] },
   { clave: 'finanzas', boton: 'tFinanzas', sub: 'sFinanzas', vistas: ['bancos', 'mp', 'cheques', 'emitidos'] },
-  { clave: 'ctacte',   boton: 'tCtaCte',   sub: 'sCtaCte',   vistas: ['clientes', 'proveedores'] }
+  { clave: 'ctacte',   boton: 'tCtaCte',   sub: 'sCtaCte',   vistas: ['clientes', 'proveedores'] },
+  // Laboral vive solo en el cajón: abajo ya hay cinco accesos y no entra un sexto.
+  // Por eso no tiene "boton" (01/12/2026).
+  { clave: 'laboral',  boton: '',          sub: 'sLaboral',  vistas: ['sueldos'] }
 ];
 var TAB_GRUPO = 'ventas';            // por qué puerta se entró: 'ventas', 'finanzas' o 'mas'
 
@@ -1772,7 +1782,8 @@ function rearmarAhora(cual) {
 var VISTAS_TAB = [['hoy', 'Hoy'], ['dia', 'Resumen de vta'], ['proy', 'Proyección'], ['mes', 'Por local'],
                   ['bancos', 'Bancos'], ['mp', 'MP'], ['cheques', 'Cheques a ingresar'],
                   ['emitidos', 'Cheques emitidos'],
-                  ['clientes', 'Clientes'], ['proveedores', 'Proveedores']];
+                  ['clientes', 'Clientes'], ['proveedores', 'Proveedores'],
+                  ['sueldos', 'Detalle de sueldos']];
 /** Los tableros que esta persona puede ver (los decide el servidor; un servidor viejo no manda la lista). */
 /** Las sub-pestañas que le tocan a esta persona Y entran por la puerta que usó: Ventas
  *  muestra Hoy y Resumen de vta; Finanzas, Bancos, MP y los dos de cheques; "Tableros"
@@ -2098,6 +2109,7 @@ function cargarTablero() {
   if (TAB_VISTA === 'emitidos') return cargarTabEmitidos();
   if (TAB_VISTA === 'clientes') return cargarTabClientes();
   if (TAB_VISTA === 'proveedores') return cargarTabProveedores();
+  if (TAB_VISTA === 'sueldos') return cargarTabSueldos();
   if (!TAB) {
     try {
       var g = localStorage.getItem('tablero_' + ((DATA.usuario && DATA.usuario.email) || ''));
@@ -2404,7 +2416,8 @@ var CON_BOTON = {
   emitidos:    { pesado: true, espera: 'Bajando el Libro Banco y rearmando, tarda varios minutos', minutos: 25 },
   clientes:    { pesado: true, espera: 'Pidiéndole los saldos a 3C', minutos: 10 },
   proveedores: { pesado: true, espera: 'Bajando el Excel de Acreedores de 3C, tarda unos minutos', minutos: 20 },
-  cheques:     { pesado: false, espera: 'Rearmando con el último PDF', minutos: 8 }
+  cheques:     { pesado: false, espera: 'Rearmando con el último PDF', minutos: 8 },
+  sueldos:     { pesado: false, espera: 'Releyendo la planilla del mes', minutos: 5 }
 };
 
 /** ¿Esta persona puede apretar el Actualizar de este tablero? */
@@ -2517,6 +2530,12 @@ function cargarTabEmitidos() {
   cargarTableroHtml('emitidos', 'Cheques emitidos',
     'Lo arma la notebook con el Informe de Bancos de la mañana.');
 }
+
+function cargarTabSueldos() {
+  cargarTableroHtml('sueldos', 'Detalle de sueldos',
+    'Lo arma la notebook con la planilla del cierre del mes.');
+}
+
 
 function cargarTabProveedores() {
   cargarTableroHtml('proveedores', 'Deuda con proveedores',
