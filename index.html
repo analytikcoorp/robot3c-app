@@ -675,6 +675,7 @@
   <button id="tVentas" hidden onclick="verGrupo('ventas')"><span class="i">📈</span><span class="t">Ventas</span></button>
   <button id="tFinanzas" hidden onclick="verGrupo('finanzas')"><span class="i">🏦</span><span class="t">Finanzas</span></button>
   <button id="tCtaCte" hidden onclick="verGrupo('ctacte')"><span class="i">🧾</span><span class="t">Cta Cte</span></button>
+  <button id="tLaboral" hidden onclick="verGrupo('laboral')"><span class="i">👔</span><span class="t">Laboral</span></button>
   <button id="tPreguntar" hidden onclick="ver('preguntar')"><span class="i">💬</span><span class="t">Preguntar</span></button>
 </nav>
 
@@ -712,7 +713,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-01 · 38';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-01 · 39';   // se muestra en la pantalla de la cuenta
 var AUTOS = null, USU = null, EDIT = null, PREGS = [], timerPreg = null;
 var HILO = '';        // la charla que sigue lo que se escriba; vacío = empieza una nueva
 var ADENTRO = false;  // la app ya está abierta: no volver a elegir pantalla de arranque
@@ -1203,7 +1204,7 @@ function acomodarTableros(d) {
 /** Si a esta persona no le toca ninguna de las pantallas de abajo, la barra se saca
  *  entera: una franja vacía al pie se ve como un error. Todo sigue a mano en el cajón. */
 function acomodarBarra() {
-  var hay = ['tPrincipal', 'tVentas', 'tFinanzas', 'tCtaCte', 'tPreguntar']
+  var hay = ['tPrincipal', 'tVentas', 'tFinanzas', 'tCtaCte', 'tLaboral', 'tPreguntar']
     .some(function (b) { return $(b) && !$(b).hidden; });
   $('barra').hidden = !hay;
   document.body.classList.toggle('sin-barra', !hay);
@@ -1709,9 +1710,7 @@ var GRUPOS_TAB = [
   { clave: 'ventas',   boton: 'tVentas',   sub: 'sVentas',   vistas: ['hoy', 'dia', 'proy', 'mes'] },
   { clave: 'finanzas', boton: 'tFinanzas', sub: 'sFinanzas', vistas: ['bancos', 'mp', 'cheques', 'emitidos'] },
   { clave: 'ctacte',   boton: 'tCtaCte',   sub: 'sCtaCte',   vistas: ['clientes', 'proveedores'] },
-  // Laboral vive solo en el cajón: abajo ya hay cinco accesos y no entra un sexto.
-  // Por eso no tiene "boton" (01/12/2026).
-  { clave: 'laboral',  boton: '',          sub: 'sLaboral',  vistas: ['sueldos'] }
+  { clave: 'laboral',  boton: 'tLaboral',  sub: 'sLaboral',  vistas: ['sueldos'] }
 ];
 var TAB_GRUPO = 'ventas';            // por qué puerta se entró: 'ventas', 'finanzas' o 'mas'
 
