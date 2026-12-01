@@ -1162,8 +1162,10 @@ var IMP = (function () {
             filas += '<tr><td class="d" style="padding-left:24px"><span class="ped-sub" style="margin:0">FOB ' + fmt(d.fob_usd) + ' · aduana ' + fmt(d.valor_aduana_usd) + ' · cotiz. ' + esc(String(d.cotizacion || '–')) + (d.canal ? ' · canal ' + esc(d.canal) : '') + '</span></td><td></td><td></td><td></td><td></td></tr>';
           }
         });
-        var dif = real - debe;
-        filas += '<tr><td class="d" style="padding-left:12px"><span class="ped-sub" style="margin:0">Real vs. estimado</span></td><td class="n" style="color:' + (dif > 0.005 ? '#e5484d' : '#2e9d5b') + '">' + (dif > 0 ? '+' : '') + fmt(dif) + '</td><td colspan="3"></td></tr>';
+        var fobNac = 0; ds.forEach(function (d) { fobNac += Number(d.fob_usd || 0); });
+        var cob = tot > 0 ? Math.min(1, fobNac / tot) : 1, dif = real - debe * cob;
+        if (cob < 0.995) filas += '<tr><td class="d" style="padding-left:12px"><span class="ped-sub" style="margin:0">Nacionalizado: FOB ' + fmt(fobNac) + ' de ' + fmt(tot) + ' (' + Math.round(cob * 100) + '%) · parcial</span></td><td></td><td colspan="3"></td></tr>';
+        filas += '<tr><td class="d" style="padding-left:12px"><span class="ped-sub" style="margin:0">Real vs. estimado' + (cob < 0.995 ? ' (proporcional)' : '') + '</span></td><td class="n" style="color:' + (dif > 0.005 ? '#e5484d' : '#2e9d5b') + '">' + (dif > 0 ? '+' : '') + fmt(dif) + '</td><td colspan="3"></td></tr>';
       }
       if (NACX[g[0]]) fs.forEach(function (f) {
         filas += '<tr><td class="d" style="padding-left:12px"><span class="ped-sub" style="margin:0">' + esc(f.descripcion || 'Factura') + (f.fecha_pago ? ' · ' + esc(fecha(f.fecha_pago)) : '') + '</span>' +
