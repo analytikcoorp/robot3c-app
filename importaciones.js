@@ -1145,15 +1145,14 @@ var IMP = (function () {
       ds.forEach(function (d) { real += Number(d.total_usd || 0); realArs += Number(d.total_usd || 0) * Number(d.cotizacion || 0); });
       var sal = debe - pag; NACST.debe[g[0]] = debe;
       td += debe; tu += ars; tsal += sal;
-      filas += '<tr style="background:var(--card-2)"><td class="d"><b>' + esc(g[1]) + '</b>' + (ed ? ' <button class="chip" style="padding:0 6px;font-size:12px;text-transform:none" title="Agregar factura" onclick="IMP.nacFactura(\'' + o.id + '\',\'' + g[0] + '\',\'\')">＋</button>' : '') +
-          ((fs.length + ds.length) ? ' <button class="chip" style="padding:0 6px;font-size:11px;text-transform:none" title="' + (NACX[g[0]] ? 'Plegar' : 'Desplegar') + ' detalle (' + (fs.length + ds.length) + ')" onclick="IMP.nacVer(\'' + g[0] + '\')">' + (NACX[g[0]] ? '▲' : '▼ ' + (fs.length + ds.length)) + '</button>' : '') + '</td>' +
+      filas += '<tr style="background:var(--card-2)"><td class="d">' + ((fs.length + ds.length) ? ' <button class="chip" style="float:right;margin:0 0 0 6px;padding:0 6px;font-size:11px;text-transform:none" title="' + (NACX[g[0]] ? 'Plegar' : 'Desplegar') + ' detalle (' + (fs.length + ds.length) + ')" onclick="IMP.nacVer(\'' + g[0] + '\')">' + (NACX[g[0]] ? '▲' : '▼ ' + (fs.length + ds.length)) + '</button>' : '') + '<b>' + esc(g[1]) + '</b>' + (ed ? ' <button class="chip" style="padding:0 6px;font-size:12px;text-transform:none" title="Agregar factura" onclick="IMP.nacFactura(\'' + o.id + '\',\'' + g[0] + '\',\'\')">＋</button>' : '') + '</td>' +
         '<td class="n"><b>' + (debe ? fmt(debe) : '–') + '</b></td><td class="n">' + (ars ? fmtP(ars) : '–') + '</td><td class="n"><b>' + (debe ? fmt(sal) : '–') + '</b></td>' +
         '<td style="text-align:center">' + (debe ? chk(sal <= 0.01 && debe > 0, "IMP.nacTildar(\'" + g[0] + "\',this.checked)") : '') + '</td></tr>';
       if (NACX[g[0]] && ds.length) {
         ds.forEach(function (d) {
           var ab = NACX['d' + d.id];
-          filas += '<tr style="background:#f3f8ff"><td class="d" style="padding-left:12px"><span class="ped-sub" style="margin:0"><b>Despacho real</b> ' + esc(String(d.numero).slice(-9)) + (d.fecha ? ' · ' + esc(fecha(d.fecha)) : '') + '</span> ' +
-            '<button class="chip" style="padding:0 6px;font-size:11px;text-transform:none" onclick="IMP.nacVer(\'d' + d.id + '\')">' + (ab ? '▲' : '▼') + '</button></td>' +
+          filas += '<tr style="background:#f3f8ff"><td class="d" style="padding-left:12px">' +
+            '<button class="chip" style="float:right;margin:0 0 0 6px;padding:0 6px;font-size:11px;text-transform:none" onclick="IMP.nacVer(\'d' + d.id + '\')">' + (ab ? '▲' : '▼') + '</button><span class="ped-sub" style="margin:0"><b>Despacho real</b> ' + esc(String(d.numero).slice(-9)) + (d.fecha ? ' · ' + esc(fecha(d.fecha)) : '') + '</span></td>' +
             '<td class="n">' + fmt(d.total_usd) + '</td><td class="n">' + (d.cotizacion ? fmtP(Number(d.total_usd) * Number(d.cotizacion)) : '–') + '</td><td class="n">–</td><td></td></tr>';
           if (ab) {
             (d.tributos || []).forEach(function (t) {
