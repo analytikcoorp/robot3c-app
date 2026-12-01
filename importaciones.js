@@ -1143,11 +1143,11 @@ var IMP = (function () {
       fs.forEach(function (f) { ars += Number(f.importe_ars || 0); if (f.pagado) pag += Number(f.importe_usd || 0); });
       var ds = g[0] === 'impuestos' ? (o._desp || []) : [], real = 0, realArs = 0;
       ds.forEach(function (d) { real += Number(d.total_usd || 0); realArs += Number(d.total_usd || 0) * Number(d.cotizacion || 0); });
-      var sal = debe - pag; NACST.debe[g[0]] = debe;
+      var sal = fs.length ? Math.max(0, fs.reduce(function (a, f) { return a + (f.pagado ? 0 : Number(f.importe_usd || 0)); }, 0)) : debe - pag; NACST.debe[g[0]] = debe;   // con facturas: saldo = lo que falta pagar de ellas
       td += debe; tu += ars; tsal += sal;
       filas += '<tr style="background:var(--card-2)"><td class="d">' + '<b>' + esc(g[1]) + '</b>' + (ed ? ' <button class="chip" style="padding:0 6px;font-size:12px;text-transform:none" title="Agregar factura" onclick="IMP.nacFactura(\'' + o.id + '\',\'' + g[0] + '\',\'\')">＋</button>' : '') + '</td>' +
-        '<td class="n"><b>' + (debe ? fmt(debe) : '–') + '</b></td><td class="n">' + (ars ? fmtP(ars) : '–') + '</td><td class="n"><b>' + (debe ? fmt(sal) : '–') + '</b></td>' +
-        '<td style="text-align:center;white-space:nowrap">' + (debe ? chk(sal <= 0.01 && debe > 0, "IMP.nacTildar(\'" + g[0] + "\',this.checked)") : '') + ((fs.length + ds.length) ? '<button class="chip" style="margin:0 0 0 4px;padding:0 6px;font-size:11px;text-transform:none" title="' + (NACX[g[0]] ? 'Plegar' : 'Desplegar') + ' detalle (' + (fs.length + ds.length) + ')" onclick="IMP.nacVer(\'' + g[0] + '\')">' + (NACX[g[0]] ? '▲' : '▼ ' + (fs.length + ds.length)) + '</button>' : '') + '</td></tr>';
+        '<td class="n"><b>' + (debe ? fmt(debe) : '–') + '</b></td><td class="n">' + (ars ? fmtP(ars) : '–') + '</td><td class="n"><b>' + ((debe || fs.length) ? fmt(sal) : '–') + '</b></td>' +
+        '<td style="text-align:center;white-space:nowrap">' + ((debe || fs.length) ? chk(sal <= 0.01 && (debe > 0 || fs.length > 0), "IMP.nacTildar(\'" + g[0] + "\',this.checked)") : '') + ((fs.length + ds.length) ? '<button class="chip" style="margin:0 0 0 4px;padding:0 6px;font-size:11px;text-transform:none" title="' + (NACX[g[0]] ? 'Plegar' : 'Desplegar') + ' detalle (' + (fs.length + ds.length) + ')" onclick="IMP.nacVer(\'' + g[0] + '\')">' + (NACX[g[0]] ? '▲' : '▼ ' + (fs.length + ds.length)) + '</button>' : '') + '</td></tr>';
       if (NACX[g[0]] && ds.length) {
         ds.forEach(function (d) {
           var ab = NACX['d' + d.id];
