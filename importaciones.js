@@ -164,7 +164,7 @@ var IMP = (function () {
     var pedidos = [rest('operaciones?id=eq.' + id + '&select=*,estado:estados(nombre),' +
       'despachante:despachantes(nombre,envio_activo),unif:operacion_ops_unificadas(op_numero,nota),' +
       'pedido:pedidos(codigo_interno,producto,moneda,incoterm,forma_pago,puerto_carga,puerto_destino,fecha_proforma,comentario,proveedor:proveedores(id,nombre,contacto),trader:traders(nombre,comision),importador:importadores(id,nombre,cuit)),' +
-      'items:operacion_items(id,linea,codigo,detalle,cantidad,precio_unit,foto_path)')];
+      'items:operacion_items(id,linea,codigo,detalle,cantidad,precio_unit,foto_path,precio_final)')];
     if (E.perm.dinero) { pedidos.push(rest('v_pagos_operacion?operacion_id=eq.' + id)); pedidos.push(rest('pagos_operacion?operacion_id=eq.' + id + '&order=fecha,creado_en')); }
     Promise.all(pedidos).then(function (r) {
       return firmar((r[0][0].items || []).map(function (i) { return i.foto_path; })).then(function (urls) { pintarFicha(r[0][0], r[1] || [], urls, r[2] || []); });
@@ -407,6 +407,15 @@ var IMP = (function () {
       bitacora(CA.id, 'precio: variables', cuerpo); PV = false; toast('Guardado'); calculos(CA.id, 'precio');
     }).catch(function (e) { toast(e.message || e); });
   }
+  // Precio final por ítem: por defecto replica el estimado; si se edita, se guarda el valor propio (vacío = vuelve a replicar)
+  function precioFinal(itemId, txt) {
+    var t = String(txt || '').trim().replace(/\s/g, ''), v = null;
+    if (t !== '') { if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.'); v = Number(t); if (!(v >= 0)) { toast('Importe inválido'); pintarPrecio(); return; } }
+    var it = (CA.o.items || []).filter(function (x) { return x.id === itemId; })[0];
+    rest('operacion_items?id=eq.' + itemId, { metodo: 'PATCH', cuerpo: { precio_final: v } }).then(function () {
+      if (it) it.precio_final = v; bitacora(CA.id, 'precio final', { item: itemId, precio_final: v }); toast('Guardado'); pintarPrecio();
+    }).catch(function (e) { toast(e.message || e); });
+  }
   function pintarPrecio() {
     var c = CA, o = c.o, id = c.id, v = precioVars(), urls = (LAST && LAST[2]) || {};
     var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ' · precio' + CRUZ + '</h2>' + pestanas(id, 'precio');
@@ -424,12 +433,13 @@ var IMP = (function () {
       h += fila('Costos de nacionalización', pct(v.pct / 100) + (v.pctPropio ? '' : ' (recargo sobre el FOB)')) + fila('Cotización', fmt(v.cot)) + fila('Incremento', String(v.inc));
     }
     h += '</div>';
-    h += '<div class="tabla-items ajusta precio"><table><colgroup><col style="width:5%"><col style="width:11%"><col style="width:15%"><col style="width:9%"><col style="width:9%"><col style="width:11%"><col style="width:9%"><col style="width:15%"><col style="width:16%"></colgroup>' +
-      '<thead><tr><th>#</th><th>Foto</th><th>Código</th><th>Q</th><th>U$S</th><th>Costos nac.</th><th>Costo U$S</th><th>Costo $</th><th>Precio en efectivo</th></tr></thead><tbody>' +
+    h += '<div class="tabla-items ajusta precio"><table><colgroup><col style="width:4%"><col style="width:9%"><col style="width:13%"><col style="width:8%"><col style="width:8%"><col style="width:9%"><col style="width:8%"><col style="width:12%"><col style="width:14%"><col style="width:15%"></colgroup>' +
+      '<thead><tr><th>#</th><th>Foto</th><th>Código</th><th>Q</th><th>U$S</th><th>Costos nac.</th><th>Costo U$S</th><th>Costo $</th><th>Precio estimado</th><th>Precio final</th></tr></thead><tbody>' +
       (o.items || []).map(function (i) {
         var cu = Number(i.precio_unit) * (1 + v.pct / 100), cp = cu * v.cot, pe = cp * v.inc;
         return '<tr><td class="c">' + esc(i.linea) + '</td><td class="f">' + (urls[i.foto_path] ? '<img src="' + urls[i.foto_path] + '" class="mini" onclick="IMP.ver(this.src)">' : '') + '</td><td>' + esc(i.codigo || '') + '</td><td class="n">' + fmt0(i.cantidad) + '</td><td class="n">' + fmt(i.precio_unit) + '</td><td class="n">' + pct(v.pct / 100) +
-          '</td><td class="n">' + fmt(cu) + '</td><td class="n">' + fmt(cp) + '</td><td class="n"><b>' + fmt(pe) + '</b></td></tr>'; }).join('') +
+          '</td><td class="n">' + fmt(cu) + '</td><td class="n">' + fmt(cp) + '</td><td class="n"><b>' + fmt(pe) + '</b></td><td class="n">' +
+          (E.perm.cargar ? '<input class="cel" inputmode="decimal" style="width:100%;box-sizing:border-box;text-align:right;padding:3px 2px;font-size:inherit;' + (i.precio_final == null ? 'color:#7a8aa0' : 'font-weight:700') + '" value="' + esc(fmt(i.precio_final != null ? i.precio_final : pe)) + '" onchange="IMP.precioFinal(\'' + i.id + '\',this.value)">' : '<b>' + fmt(i.precio_final != null ? i.precio_final : pe) + '</b>') + '</td></tr>'; }).join('') +
       '</tbody></table></div>';
     $('hoja').innerHTML = h;
   }
@@ -1236,6 +1246,6 @@ var IMP = (function () {
   }
 
   return { login: login, iniciar: iniciar, salir: salir, abrir: abrir, filtrar: filtrar, buscar: buscar,
-           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
+           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, precioFinal: precioFinal, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail };
 })();
