@@ -1100,23 +1100,23 @@ var IMP = (function () {
   function pagos(id) { calculos(id, 'pagos'); }
   // Obligaciones para nacionalizar: 5 renglones, cada uno suma los conceptos que le corresponden
   var NAC = [
-    ['Derechos, tasas e impuestos', ['Impuestos']],
-    ['Honorarios despachante', ['Despachante', 'Honorarios por despacho', 'Honorarios por intervenciones', 'Digitalización', 'Gastos operativos', 'SEDI', 'Viáticos y refrigerios', 'Otros costos', 'Gastos de caución']],
-    ['Transporte internacional', ['Flete', 'Flete no imponible', 'Seguro']],
-    ['Depósito fiscal', ['Depósito fiscal', 'Almacenaje y manipuleo']],
-    ['Transporte nacional', ['Transporte nacional']]
+    ['impuestos', 'Derechos, tasas e impuestos', ['Impuestos']],
+    ['honorarios', 'Honorarios despachante', ['Despachante', 'Honorarios por despacho', 'Honorarios por intervenciones', 'Digitalización', 'Gastos operativos', 'SEDI', 'Viáticos y refrigerios', 'Otros costos', 'Gastos de caución']],
+    ['transp_int', 'Transporte internacional', ['Flete', 'Flete no imponible', 'Seguro']],
+    ['deposito', 'Depósito fiscal', ['Depósito fiscal', 'Almacenaje y manipuleo']],
+    ['transp_nac', 'Transporte nacional', ['Transporte nacional']]
   ];
+  var NACST = { debe: {} };
+  function fmtP(n) { return Number(n || 0).toLocaleString('es-AR', { maximumFractionDigits: 0 }); }
   function pagosPintar() {
     var o = CA.o, id = CA.id;
     Promise.all([rest('pagos_operacion?operacion_id=eq.' + id + '&order=fecha,creado_en'), rest('obligaciones?operacion_id=eq.' + id + '&anulada=is.false&select=id,concepto,monto,credito_fiscal,moneda'),
-                 rest('aplicaciones?select=obligacion_id,monto')]).then(function (r) {
-      o._pagos = r[0]; if (LAST) LAST[3] = r[0];
-      var ids = {}; r[1].forEach(function (x) { ids[x.id] = 1; });
-      var ap = {}; r[2].forEach(function (a) { if (ids[a.obligacion_id]) ap[a.obligacion_id] = (ap[a.obligacion_id] || 0) + Number(a.monto); });
-      pintarPagos(o, r[1], ap);
+                 rest('facturas_nacionalizacion?operacion_id=eq.' + id + '&order=creado_en')]).then(function (r) {
+      o._pagos = r[0]; if (LAST) LAST[3] = r[0]; o._fact = r[2];
+      pintarPagos(o, r[1], r[2]);
     }).catch(function (e) { $('hoja').innerHTML = '<div class="vacio">' + esc(e.message || e) + '</div>'; });
   }
-  function pintarPagos(o, obl, ap) {
+  function pintarPagos(o, obl, fact) {
     var p = o.pedido || {}, tot = 0, pg = 0, id = o.id;
     (o.items || []).forEach(function (i) { tot += i.cantidad * i.precio_unit; });
     o._pagos.forEach(function (x) { pg += Number(x.monto); });
@@ -1132,15 +1132,73 @@ var IMP = (function () {
         return '<div class="ped-sub" style="display:flex;align-items:center;gap:6px;margin:0 0 4px"><span style="flex:1"><b>' + esc(x.concepto) + '</b> · ' + esc(fecha(x.fecha)) + ' · ' + fmt(x.monto) + ' ' + esc(x.moneda) +
           (x.comentario ? ' · ' + esc(x.comentario) : '') + '</span>' + (E.perm.cargar ? '<button class="chip" style="padding:2px 9px" onclick="IMP.editarPago(\'' + id + '\',\'' + x.id + '\')">✎</button>' : '') + '</div>';
       }).join('') : '<div class="ped-sub" style="margin:0">Todavía no hay pagos.</div>') + '</div>';
-    var td = 0, tp = 0, filas = NAC.map(function (g) {
-      var xs = obl.filter(function (x) { return g[1].indexOf(x.concepto) >= 0; }), debe = 0, pag = 0;
-      xs.forEach(function (x) { debe += Number(x.monto) + Number(x.credito_fiscal); pag += ap[x.id] || 0; });
-      td += debe; tp += pag;
-      return fila(g[0], debe ? 'debe ' + fmt(debe) + ' · pagado ' + fmt(pag) + ' · saldo ' + fmt(debe - pag) + ' · ' + (!pag ? 'sin pagos' : pag + 0.01 >= debe ? 'pagada' : 'parcial') : 'sin importe');
-    }).join('');
-    h += '<div style="' + rec + '"><div style="' + tit + '">Obligaciones para nacionalizar</div>' + filas +
-      '<div style="border-top:1px solid var(--line,#d5deea);margin-top:6px;padding-top:6px">' + fila('Total', 'debe ' + fmt(td) + ' · pagado ' + fmt(tp) + ' · saldo ' + fmt(td - tp)) + '</div></div>';
+    var ed = E.perm.cargar, td = 0, tu = 0, tpe = 0, tsal = 0, filas = '';
+    var chk = function (marcado, js) { return '<input type="checkbox" style="width:18px;height:18px"' + (marcado ? ' checked' : '') + (ed ? ' onchange="' + js + '"' : ' disabled') + '>'; };
+    NACST.debe = {}; NACST.op = o.id;
+    NAC.forEach(function (g) {
+      var debe = 0, fs = fact.filter(function (f) { return f.grupo === g[0]; }), ars = 0, pag = 0;
+      obl.forEach(function (x) { if (g[2].indexOf(x.concepto) >= 0) debe += Number(x.monto) + Number(x.credito_fiscal); });
+      fs.forEach(function (f) { ars += Number(f.importe_ars || 0); if (f.pagado) pag += Number(f.importe_usd || 0); });
+      var sal = debe - pag; NACST.debe[g[0]] = debe;
+      td += debe; tu += ars; tsal += sal;
+      filas += '<tr style="background:var(--card-2)"><td class="d"><b>' + esc(g[1]) + '</b>' + (ed ? ' <button class="chip" style="padding:0 6px;font-size:12px;text-transform:none" title="Agregar factura" onclick="IMP.nacFactura(\'' + o.id + '\',\'' + g[0] + '\',\'\')">＋</button>' : '') + '</td>' +
+        '<td class="n"><b>' + (debe ? fmt(debe) : '–') + '</b></td><td class="n">' + (ars ? fmtP(ars) : '–') + '</td><td class="n"><b>' + (debe ? fmt(sal) : '–') + '</b></td>' +
+        '<td style="text-align:center">' + (debe ? chk(sal <= 0.01 && debe > 0, "IMP.nacTildar(\'" + g[0] + "\',this.checked)") : '') + '</td></tr>';
+      fs.forEach(function (f) {
+        filas += '<tr><td class="d" style="padding-left:12px"><span class="ped-sub" style="margin:0">' + esc(f.descripcion || 'Factura') + (f.fecha_pago ? ' · ' + esc(fecha(f.fecha_pago)) : '') + '</span>' +
+          (ed ? ' <button class="chip" style="padding:0 6px;font-size:12px" title="Editar factura" onclick="IMP.nacFactura(\'' + o.id + '\',\'' + g[0] + '\',\'' + f.id + '\')">✎</button>' : '') + '</td>' +
+          '<td class="n">' + fmt(f.importe_usd) + '</td><td class="n">' + (f.importe_ars != null ? fmtP(f.importe_ars) : '–') + '</td><td class="n">' + fmt(f.pagado ? 0 : f.importe_usd) + '</td>' +
+          '<td style="text-align:center">' + chk(f.pagado, "IMP.nacFactTilde(\'" + f.id + "\',this.checked)") + '</td></tr>';
+      });
+    });
+    h += '<div style="' + rec + '"><div style="' + tit + '">Obligaciones para nacionalizar</div>' +
+      '<div class="tabla-items ajusta nac"><table><colgroup><col style="width:34%"><col style="width:17%"><col style="width:19%"><col style="width:16%"><col style="width:14%"></colgroup>' +
+      '<thead><tr><th>Concepto</th><th style="text-align:right">Imp. U$S</th><th style="text-align:right">Imp. $</th><th style="text-align:right">Saldo</th><th style="text-align:center">Pagado</th></tr></thead><tbody>' + filas +
+      '</tbody><tfoot><tr><td>Total</td><td class="n">' + fmt(td) + '</td><td class="n">' + (tu ? fmtP(tu) : '–') + '</td><td class="n">' + fmt(tsal) + '</td><td></td></tr></tfoot></table></div></div>';
     $('hoja').innerHTML = h;
+  }
+
+  // ---- facturas de cada concepto de nacionalización
+  function hoyIso() { return new Date().toISOString().slice(0, 10); }
+  function nacTildar(grupo, marcar) {
+    var o = FI, fs = (o._fact || []).filter(function (f) { return f.grupo === grupo; }), q;
+    if (fs.length) q = Promise.all(fs.map(function (f) { return rest('facturas_nacionalizacion?id=eq.' + f.id, { metodo: 'PATCH', cuerpo: { pagado: marcar, fecha_pago: marcar ? (f.fecha_pago || hoyIso()) : null } }); }));
+    else if (marcar && NACST.debe[grupo] > 0) q = rest('facturas_nacionalizacion', { metodo: 'POST', cuerpo: { operacion_id: o.id, grupo: grupo, descripcion: 'Total', importe_usd: Math.round(NACST.debe[grupo] * 100) / 100, pagado: true, fecha_pago: hoyIso(), creado_por: ses && ses.uid } });
+    else { pagos(o.id); return; }
+    q.then(function () { bitacora(o.id, marcar ? 'nacionalización: pagado' : 'nacionalización: desmarcado', { grupo: grupo }); pagos(o.id); }).catch(function (e) { toast(e.message || e); pagos(o.id); });
+  }
+  function nacFactTilde(fid, marcar) {
+    var o = FI;
+    rest('facturas_nacionalizacion?id=eq.' + fid, { metodo: 'PATCH', cuerpo: { pagado: marcar, fecha_pago: marcar ? hoyIso() : null } })
+      .then(function () { bitacora(o.id, marcar ? 'factura pagada' : 'factura desmarcada', { id: fid }); pagos(o.id); }).catch(function (e) { toast(e.message || e); pagos(o.id); });
+  }
+  function nacFactura(opId, grupo, fid) {
+    var o = FI, f = (o._fact || []).filter(function (x) { return x.id === fid; })[0], nuevo = !f, nom = '';
+    NAC.forEach(function (g) { if (g[0] === grupo) nom = g[1]; });
+    var cot = (f && f.cotizacion) || ((o._fact || []).filter(function (x) { return x.cotizacion; }).slice(-1)[0] || {}).cotizacion || o.precio_cotizacion || 1650;
+    if (nuevo) f = { descripcion: '', importe_usd: '', cotizacion: cot, importe_ars: '', pagado: false, fecha_pago: '' };
+    $('hoja').innerHTML = '<h2 class="vt">' + (nuevo ? 'Agregar factura' : 'Editar factura') + ' · ' + esc(nom) + '</h2>' +
+      dato('nfDes', 'N° de factura / detalle', f.descripcion) + dato('nfUsd', 'Importe U$S', f.importe_usd, 'number') +
+      dato('nfCot', 'Cotización ($ por U$S)', f.cotizacion || cot, 'number') + dato('nfArs', 'Importe $ (vacío = U$S × cotización)', f.importe_ars, 'number') +
+      '<div class="sub">Estado</div><select id="nfPag"><option value="0"' + (f.pagado ? '' : ' selected') + '>Pendiente</option><option value="1"' + (f.pagado ? ' selected' : '') + '>Pagada</option></select>' +
+      dato('nfFec', 'Fecha de pago', f.fecha_pago, 'date') +
+      '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="IMP.nacGuardar(\'' + opId + '\',\'' + grupo + '\',\'' + (nuevo ? '' : fid) + '\')">Guardar</button>' +
+      '<button class="btn sec" onclick="IMP.pagos(\'' + opId + '\')">Cancelar</button>' +
+      (nuevo ? '' : '<button class="btn sec" style="margin-left:auto;color:#e5484d" onclick="IMP.nacBorrar(\'' + opId + '\',\'' + fid + '\')">Sacar</button>') + '</div>';
+  }
+  function nacGuardar(opId, grupo, fid) {
+    var usd = Number(vv('nfUsd')), cot = vv('nfCot') === '' ? null : Number(vv('nfCot')), ars = vv('nfArs') === '' ? null : Number(vv('nfArs'));
+    if (!(usd >= 0) || vv('nfUsd') === '') { toast('Poné el importe en U$S'); return; }
+    if (ars == null && cot) ars = Math.round(usd * cot * 100) / 100;
+    if (ars != null && !cot && usd > 0) cot = Math.round(ars / usd * 10000) / 10000;
+    var pag = $('nfPag').value === '1';
+    var c = { grupo: grupo, descripcion: nul(vv('nfDes')), importe_usd: usd, cotizacion: cot, importe_ars: ars, pagado: pag, fecha_pago: pag ? (nul(vv('nfFec')) || hoyIso()) : nul(vv('nfFec')) };
+    var q = fid ? rest('facturas_nacionalizacion?id=eq.' + fid, { metodo: 'PATCH', cuerpo: c }) : (c.operacion_id = opId, c.creado_por = ses && ses.uid, rest('facturas_nacionalizacion', { metodo: 'POST', cuerpo: c }));
+    q.then(function () { bitacora(opId, fid ? 'factura editada' : 'factura agregada', { grupo: grupo, importe_usd: usd }); toast('Factura guardada'); pagos(opId); }).catch(function (e) { toast(e.message || e); });
+  }
+  function nacBorrar(opId, fid) {
+    if (!confirm('¿Sacar esta factura?')) return;
+    rest('facturas_nacionalizacion?id=eq.' + fid, { metodo: 'DELETE' }).then(function () { bitacora(opId, 'factura quitada', { id: fid }); pagos(opId); }).catch(function (e) { toast(e.message || e); });
   }
 
   // ------------------------------------------------------------ pagos al proveedor
@@ -1257,6 +1315,6 @@ var IMP = (function () {
   }
 
   return { login: login, iniciar: iniciar, salir: salir, abrir: abrir, filtrar: filtrar, buscar: buscar,
-           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
+           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail };
 })();
