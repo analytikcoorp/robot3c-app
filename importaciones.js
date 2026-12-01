@@ -160,7 +160,7 @@ var IMP = (function () {
     EI = null; TE = null; GE = null; FL = false; DX = false;
     $('hoja').innerHTML = '<div class="vacio">Cargando…</div>';
     $('velo').style.display = 'block';
-    requestAnimationFrame(function () { $('hoja').className = 'hoja abierta'; });
+    requestAnimationFrame(function () { $('hoja').className = 'hoja abierta completa'; });
     var pedidos = [rest('operaciones?id=eq.' + id + '&select=*,estado:estados(nombre),' +
       'despachante:despachantes(nombre,envio_activo),unif:operacion_ops_unificadas(op_numero,nota),' +
       'pedido:pedidos(codigo_interno,producto,moneda,incoterm,forma_pago,puerto_carga,puerto_destino,fecha_proforma,comentario,proveedor:proveedores(id,nombre,contacto),trader:traders(nombre,comision),importador:importadores(nombre,cuit)),' +
