@@ -163,7 +163,7 @@ var IMP = (function () {
     requestAnimationFrame(function () { $('hoja').className = 'hoja abierta completa'; });
     var pedidos = [rest('operaciones?id=eq.' + id + '&select=*,estado:estados(nombre),' +
       'despachante:despachantes(nombre,envio_activo),unif:operacion_ops_unificadas(op_numero,nota),' +
-      'pedido:pedidos(codigo_interno,producto,moneda,incoterm,forma_pago,puerto_carga,puerto_destino,fecha_proforma,comentario,proveedor:proveedores(id,nombre,contacto),trader:traders(nombre,comision),importador:importadores(nombre,cuit)),' +
+      'pedido:pedidos(codigo_interno,producto,moneda,incoterm,forma_pago,puerto_carga,puerto_destino,fecha_proforma,comentario,proveedor:proveedores(id,nombre,contacto),trader:traders(nombre,comision),importador:importadores(id,nombre,cuit)),' +
       'items:operacion_items(id,linea,codigo,detalle,cantidad,precio_unit,foto_path)')];
     if (E.perm.dinero) { pedidos.push(rest('v_pagos_operacion?operacion_id=eq.' + id)); pedidos.push(rest('pagos_operacion?operacion_id=eq.' + id + '&order=fecha,creado_en')); }
     Promise.all(pedidos).then(function (r) {
@@ -225,9 +225,17 @@ var IMP = (function () {
   function nul(v) { return v === '' ? null : v; }
   function bitacora(id, ev, det) { rest('eventos', { metodo: 'POST', cuerpo: { operacion_id: id, evento: ev, detalle: det || {}, usuario: ses && ses.uid } }).catch(function () {}); }
   function editarDatos(id) {
-    var o = FI, p = o.pedido || {};
+    $('hoja').innerHTML = '<div class="vacio">Cargando…</div>';
+    rest('importadores?select=id,nombre&activo=eq.true&order=nombre').then(function (imps) { pintarEditarDatos(id, imps); }).catch(function (e) { toast(e.message || e); });
+  }
+  function impNuevoVer() { var n = $('edImpNuevo'); if (n) n.style.display = $('edImp').value === '__nuevo' ? 'block' : 'none'; }
+  function pintarEditarDatos(id, imps) {
+    var o = FI, p = o.pedido || {}, ci = (p.importador || {}).id;
     $('hoja').innerHTML = '<h2 class="vt">Editar datos</h2>' +
       '<div class="sub">Pedido</div>' +
+      '<div class="sub">Importador</div><select id="edImp" style="width:100%" onchange="IMP.impNuevoVer()">' + imps.map(function (i) { return '<option value="' + i.id + '"' + (i.id === ci ? ' selected' : '') + '>' + esc(i.nombre) + '</option>'; }).join('') +
+        (E.perm.cargar ? '<option value="__nuevo">＋ Otro importador…</option>' : '') + '</select>' +
+      '<input id="edImpNuevo" placeholder="Nombre del nuevo importador" style="width:100%;display:none;margin-top:6px">' +
       dato('edProd', 'Producto', p.producto) + dato('edInc', 'Incoterm', p.incoterm) + dato('edPago', 'Forma de pago', p.forma_pago) +
       dato('edMon', 'Moneda', p.moneda) + dato('edPc', 'Puerto de carga', p.puerto_carga) + dato('edPd', 'Puerto de destino', p.puerto_destino) +
       dato('edCom', 'Comentario del pedido', p.comentario) +
@@ -247,8 +255,15 @@ var IMP = (function () {
       moneda: vv('edMon') || (o.pedido || {}).moneda || 'USD', puerto_carga: nul(vv('edPc')), puerto_destino: nul(vv('edPd')), comentario: nul(vv('edCom')) };
     var op = { transporte: nul(vv('edTr')), tracking: nul(vv('edTk')), etd: nul(vv('edEtd')), eta: nul(vv('edEta')),
       fecha_arribo: nul(vv('edArr')), fecha_liberacion: nul(vv('edLib')), comentario: nul(vv('edOc')) };
+    var imp = $('edImp') ? $('edImp').value : null, impNuevo = imp === '__nuevo' ? vv('edImpNuevo') : '';
+    if (imp === '__nuevo' && !impNuevo) { toast('Poné el nombre del importador'); return; }
     var pv = (o.pedido || {}).proveedor, cont = $('edCont') ? nul(vv('edCont')) : undefined, cambioC = pv && cont !== undefined && (cont || null) !== (pv.contacto || null);
-    Promise.all([rest('pedidos?id=eq.' + o.pedido_id, { metodo: 'PATCH', cuerpo: ped }), rest('operaciones?id=eq.' + id, { metodo: 'PATCH', cuerpo: op })].concat(cambioC ? [rest('proveedores?id=eq.' + pv.id, { metodo: 'PATCH', cuerpo: { contacto: cont } })] : []))
+    var ci = ((o.pedido || {}).importador || {}).id;
+    var paso = imp === '__nuevo' ? rest('importadores', { metodo: 'POST', cuerpo: { nombre: impNuevo }, devolver: true }).then(function (r) { return r[0].id; }) : Promise.resolve(imp);
+    paso.then(function (impId) {
+      if (impId && impId !== ci) ped.importador_id = impId;
+      return Promise.all([rest('pedidos?id=eq.' + o.pedido_id, { metodo: 'PATCH', cuerpo: ped }), rest('operaciones?id=eq.' + id, { metodo: 'PATCH', cuerpo: op })].concat(cambioC ? [rest('proveedores?id=eq.' + pv.id, { metodo: 'PATCH', cuerpo: { contacto: cont } })] : []));
+    })
       .then(function () { bitacora(id, 'datos editados', { pedido: ped, operacion: op, contacto_proveedor: cambioC ? cont : undefined }); toast('Datos guardados'); abrir(); ficha(id); })
       .catch(function (e) { toast(e.message || e); });
   }
@@ -1221,6 +1236,6 @@ var IMP = (function () {
   }
 
   return { login: login, iniciar: iniciar, salir: salir, abrir: abrir, filtrar: filtrar, buscar: buscar,
-           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
+           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail };
 })();
