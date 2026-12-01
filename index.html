@@ -223,7 +223,7 @@
     max-height: 88vh; overflow: auto; transform: translateY(105%); transition: transform .2s ease;
     max-width: 760px; margin: 0 auto; }
   .hoja.abierta { transform: none; }
-  .hoja.completa { height: 92vh; max-height: 92vh; }
+  .hoja.completa { height: calc(100vh - 110px); max-height: calc(100vh - 110px); }
   .hoja h2 { margin: 0 0 4px; font-size: 18px; }
   .hoja .desc { color: var(--muted); font-size: 13.5px; margin: 0 0 14px; }
   .peligro-box { background: var(--bad-bg); color: var(--bad); border-radius: 12px; padding: 10px 12px;
@@ -697,15 +697,15 @@
 <div class="hoja" id="hoja"></div>
 <div class="toast" id="toast"></div>
 
-<script src="config.js?v=01-24"></script>
-<script src="proforma.js?v=01-24"></script>
-<script src="importaciones.js?v=01-24"></script>
+<script src="config.js?v=01-25"></script>
+<script src="proforma.js?v=01-25"></script>
+<script src="importaciones.js?v=01-25"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-01 · 24';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-01 · 25';   // se muestra en la pantalla de la cuenta
 var AUTOS = null, USU = null, EDIT = null, PREGS = [], timerPreg = null;
 var HILO = '';        // la charla que sigue lo que se escriba; vacío = empieza una nueva
 var ADENTRO = false;  // la app ya está abierta: no volver a elegir pantalla de arranque
