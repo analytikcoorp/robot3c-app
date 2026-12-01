@@ -213,8 +213,12 @@
   .cajon button.abierto .fl::before { content: '\25BE'; }
   /* una guía fina a la izquierda: se ve de un vistazo que cuelgan de Tableros */
   #subTableros { border-left: 2px solid var(--line); margin: 2px 0 2px 26px; }
-  .cajon button.sub { padding-left: 20px; font-size: 14px; color: var(--muted); }
-  .cajon button.sub.act { background: var(--accent-bg, rgba(31,61,92,.08)); color: var(--accent); }
+  /* "subcat" y no "sub": .sub ya existe como título de sección en los formularios
+     (11,5px, mayúsculas, muy espaciado) y le pisaba el estilo a estos botones, que se
+     veían como rótulos y no como opciones del menú (01/12/2026). */
+  .cajon button.subcat { padding-left: 20px; font-size: 14px; color: var(--muted); }
+  .cajon button.subcat .i { font-size: 16px; }
+  .cajon button.subcat.act { background: var(--accent-bg, rgba(31,61,92,.08)); color: var(--accent); }
   .cajon-pie { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); }
   .cajon-pie .btn { width: 100%; justify-content: center; }
   .velo { position: fixed; inset: 0; background: rgba(10,15,25,.45); z-index: 9; display: none; }
@@ -682,11 +686,11 @@
   <button id="tMios" onclick="ver('mios')"><span class="i">📥</span><span class="t">Mis informes</span><span class="cont" id="cont"></span></button>
   <button id="tTableroMas" hidden onclick="desplegarTableros()"><span class="i">📊</span><span class="t">Tableros</span><span class="fl" id="flTableros"></span></button>
   <div id="subTableros" hidden>
-    <button class="sub" id="sPrincipal" hidden onclick="irPrincipal()">Principal</button>
-    <button class="sub" id="sVentas"    hidden onclick="verGrupo('ventas')">Ventas</button>
-    <button class="sub" id="sFinanzas"  hidden onclick="verGrupo('finanzas')">Finanzas</button>
-    <button class="sub" id="sCtaCte"    hidden onclick="verGrupo('ctacte')">Cta Cte</button>
-    <button class="sub" id="sLaboral"   hidden onclick="verGrupo('laboral')">Laboral</button>
+    <button class="subcat" id="sPrincipal" hidden onclick="irPrincipal()"><span class="i">🏠</span><span class="t">Principal</span></button>
+    <button class="subcat" id="sVentas"    hidden onclick="verGrupo('ventas')"><span class="i">📈</span><span class="t">Ventas</span></button>
+    <button class="subcat" id="sFinanzas"  hidden onclick="verGrupo('finanzas')"><span class="i">🏦</span><span class="t">Finanzas</span></button>
+    <button class="subcat" id="sCtaCte"    hidden onclick="verGrupo('ctacte')"><span class="i">🧾</span><span class="t">Cta Cte</span></button>
+    <button class="subcat" id="sLaboral"   hidden onclick="verGrupo('laboral')"><span class="i">👔</span><span class="t">Laboral</span></button>
   </div>
   <button id="tAuto" hidden onclick="ver('auto')"><span class="i">🗓️</span><span class="t">Automáticos</span></button>
   <button id="tImport" hidden onclick="ver('import')"><span class="i">🚢</span><span class="t">Importaciones</span></button>
@@ -708,7 +712,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-01 · 37';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-01 · 38';   // se muestra en la pantalla de la cuenta
 var AUTOS = null, USU = null, EDIT = null, PREGS = [], timerPreg = null;
 var HILO = '';        // la charla que sigue lo que se escriba; vacío = empieza una nueva
 var ADENTRO = false;  // la app ya está abierta: no volver a elegir pantalla de arranque
@@ -1360,10 +1364,10 @@ function marcarTablero() {
   var enPrincipal = !$('vPrincipal').hidden;
   GRUPOS_TAB.forEach(function (g) {
     var sb = $(g.sub);
-    if (sb) sb.className = 'sub' + ((dentro && TAB_GRUPO === g.clave) ? ' act' : '');
+    if (sb) sb.className = 'subcat' + ((dentro && TAB_GRUPO === g.clave) ? ' act' : '');
   });
   var sp = $('sPrincipal');
-  if (sp) sp.className = 'sub' + (enPrincipal ? ' act' : '');
+  if (sp) sp.className = 'subcat' + (enPrincipal ? ' act' : '');
   // El cajón abre con las categorías plegadas (Ana, 27/11/2026): antes se desplegaban
   // solas cada vez, y como casi siempre se está parado en un tablero, el menú se abría
   // con toda la lista a la vista. Plegado, la marca de dónde estás va en "Tableros", que
