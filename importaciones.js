@@ -382,7 +382,7 @@ var IMP = (function () {
   function calculos(id, vista) {
     VISTA = vista || 'calc';
     $('hoja').innerHTML = '<div class="vacio">Calculando…</div>';
-    var o = FI; CE = false; TR = false; VC = false; PV = false;
+    var o = FI; CE = false; TR = false; VC = false; PV = false; PFE = false;
     Promise.all([rest('obligaciones?operacion_id=eq.' + id + '&anulada=is.false&order=concepto'), rest('tributos_operacion?operacion_id=eq.' + id + '&order=orden'),
                  rest('costos_conceptos?order=concepto')]).then(function (r) {
       CA = { id: id, o: o, obl: r[0], trib: r[1], conceptos: r[2] };
@@ -407,13 +407,22 @@ var IMP = (function () {
       bitacora(CA.id, 'precio: variables', cuerpo); PV = false; toast('Guardado'); calculos(CA.id, 'precio');
     }).catch(function (e) { toast(e.message || e); });
   }
-  // Precio final por ítem: por defecto replica el estimado; si se edita, se guarda el valor propio (vacío = vuelve a replicar)
-  function precioFinal(itemId, txt) {
-    var t = String(txt || '').trim().replace(/\s/g, ''), v = null;
-    if (t !== '') { if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.'); v = Number(t); if (!(v >= 0)) { toast('Importe inválido'); pintarPrecio(); return; } }
-    var it = (CA.o.items || []).filter(function (x) { return x.id === itemId; })[0];
-    rest('operacion_items?id=eq.' + itemId, { metodo: 'PATCH', cuerpo: { precio_final: v } }).then(function () {
-      if (it) it.precio_final = v; bitacora(CA.id, 'precio final', { item: itemId, precio_final: v }); toast('Guardado'); pintarPrecio();
+  // Precio final por ítem: por defecto replica el estimado; con el lápiz se edita (vacío = vuelve a replicar el estimado)
+  var PFE = false;
+  function precioFinalEditar(v) { PFE = !!v; pintarPrecio(); }
+  function precioFinalGuardar() {
+    var ps = [], mal = false;
+    (CA.o.items || []).forEach(function (it) {
+      var el = $('pf_' + it.id); if (!el) return;
+      var t = el.value.trim().replace(/\s/g, ''), v = null;
+      if (t !== '') { if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.'); v = Number(t); if (!(v >= 0)) { mal = true; return; } }
+      if (v !== (it.precio_final == null ? null : Number(it.precio_final))) ps.push([it, v]);
+    });
+    if (mal) { toast('Hay un importe inválido'); return; }
+    Promise.all(ps.map(function (x) { return rest('operacion_items?id=eq.' + x[0].id, { metodo: 'PATCH', cuerpo: { precio_final: x[1] } }); })).then(function () {
+      ps.forEach(function (x) { x[0].precio_final = x[1]; });
+      if (ps.length) bitacora(CA.id, 'precio final', { cambios: ps.length });
+      PFE = false; toast(ps.length ? 'Guardado' : 'Sin cambios'); pintarPrecio();
     }).catch(function (e) { toast(e.message || e); });
   }
   function pintarPrecio() {
@@ -433,14 +442,16 @@ var IMP = (function () {
       h += fila('Costos de nacionalización', pct(v.pct / 100) + (v.pctPropio ? '' : ' (recargo sobre el FOB)')) + fila('Cotización', fmt(v.cot)) + fila('Incremento', String(v.inc));
     }
     h += '</div>';
-    h += '<div class="tabla-items ajusta precio"><table><colgroup><col style="width:4%"><col style="width:9%"><col style="width:13%"><col style="width:8%"><col style="width:8%"><col style="width:9%"><col style="width:8%"><col style="width:12%"><col style="width:14%"><col style="width:15%"></colgroup>' +
-      '<thead><tr><th>#</th><th>Foto</th><th>Código</th><th>Q</th><th>U$S</th><th>Costos nac.</th><th>Costo U$S</th><th>Costo $</th><th>Precio estimado</th><th>Precio final</th></tr></thead><tbody>' +
+    h += '<div class="sub" style="display:flex;align-items:center;gap:6px"><span style="flex:1">Precios por producto</span>' + (E.perm.cargar && !PFE ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;margin-left:auto" title="Editar precio final" onclick="IMP.precioFinalEditar(true)">✎</button>' : '') + '</div>';
+    h += '<div class="tabla-items ajusta precio"><table><colgroup><col style="width:3%"><col style="width:8%"><col style="width:15%"><col style="width:7%"><col style="width:7%"><col style="width:9%"><col style="width:8%"><col style="width:12%"><col style="width:15%"><col style="width:16%"></colgroup>' +
+      '<thead><tr><th>#</th><th>Foto</th><th>Código</th><th>Q</th><th>U$S</th><th>Cto. nac.</th><th>Cto. U$S</th><th>Cto. $</th><th>Precio estimado</th><th>Precio final</th></tr></thead><tbody>' +
       (o.items || []).map(function (i) {
         var cu = Number(i.precio_unit) * (1 + v.pct / 100), cp = cu * v.cot, pe = cp * v.inc;
         return '<tr><td class="c">' + esc(i.linea) + '</td><td class="f">' + (urls[i.foto_path] ? '<img src="' + urls[i.foto_path] + '" class="mini" onclick="IMP.ver(this.src)">' : '') + '</td><td>' + esc(i.codigo || '') + '</td><td class="n">' + fmt0(i.cantidad) + '</td><td class="n">' + fmt(i.precio_unit) + '</td><td class="n">' + pct(v.pct / 100) +
           '</td><td class="n">' + fmt(cu) + '</td><td class="n">' + fmt(cp) + '</td><td class="n"><b>' + fmt(pe) + '</b></td><td class="n">' +
-          (E.perm.cargar ? '<input class="cel" inputmode="decimal" style="width:100%;box-sizing:border-box;text-align:right;padding:3px 2px;font-size:inherit;' + (i.precio_final == null ? 'color:#7a8aa0' : 'font-weight:700') + '" value="' + esc(fmt(i.precio_final != null ? i.precio_final : pe)) + '" onchange="IMP.precioFinal(\'' + i.id + '\',this.value)">' : '<b>' + fmt(i.precio_final != null ? i.precio_final : pe) + '</b>') + '</td></tr>'; }).join('') +
-      '</tbody></table></div>';
+          (PFE ? '<input id="pf_' + i.id + '" class="cel" inputmode="decimal" style="width:100%;box-sizing:border-box;text-align:right;padding:3px 2px;font-size:inherit" placeholder="' + esc(fmt(pe)) + '" value="' + (i.precio_final == null ? '' : esc(fmt(i.precio_final))) + '">' : (i.precio_final == null ? fmt(pe) : '<b>' + fmt(i.precio_final) + '</b>')) + '</td></tr>'; }).join('') +
+      '</tbody></table></div>' +
+      (PFE ? '<div class="ped-sub">Dejá un precio final vacío para que copie el estimado.</div><div class="acciones" style="margin-top:8px"><button class="btn" onclick="IMP.precioFinalGuardar()">Guardar</button><button class="btn sec" onclick="IMP.precioFinalEditar(false)">Cancelar</button></div>' : '');
     $('hoja').innerHTML = h;
   }
   function pintarCalculos() {
@@ -1246,6 +1257,6 @@ var IMP = (function () {
   }
 
   return { login: login, iniciar: iniciar, salir: salir, abrir: abrir, filtrar: filtrar, buscar: buscar,
-           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, precioFinal: precioFinal, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
+           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail };
 })();
