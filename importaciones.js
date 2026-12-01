@@ -373,7 +373,7 @@ var IMP = (function () {
       CA = { id: id, o: o, obl: r[0], trib: r[1], conceptos: r[2] };
       calcular(CA);
       return sincronizar(CA);
-    }).then(function () { if (VISTA === 'precio') pintarPrecio(); else pintarCalculos(); }).catch(function (e) { $('hoja').innerHTML = '<div class="vacio">' + esc(e.message || e) + '</div>'; });
+    }).then(function () { if (VISTA === 'precio') pintarPrecio(); else if (VISTA === 'pagos') pagosPintar(); else pintarCalculos(); }).catch(function (e) { $('hoja').innerHTML = '<div class="vacio">' + esc(e.message || e) + '</div>'; });
   }
   var PV = false;
   function precioVars() {
@@ -1061,15 +1061,26 @@ var IMP = (function () {
 
 
   // ------------------------------------------------------------ solapa Pagos
-  function pagos(id) {
-    var o = FI;
-    $('hoja').innerHTML = '<div class="vacio">Cargando…</div>';
-    Promise.all([rest('v_pagos_operacion?operacion_id=eq.' + id), rest('pagos_operacion?operacion_id=eq.' + id + '&order=fecha,creado_en')]).then(function (r) {
-      o._pagos = r[1]; if (LAST) { LAST[1] = r[0]; LAST[3] = r[1]; }
-      pintarPagos(o, r[0]);
+  function pagos(id) { calculos(id, 'pagos'); }
+  // Obligaciones para nacionalizar: 5 renglones, cada uno suma los conceptos que le corresponden
+  var NAC = [
+    ['Derechos, tasas e impuestos', ['Impuestos']],
+    ['Honorarios despachante', ['Despachante', 'Honorarios por despacho', 'Honorarios por intervenciones', 'Digitalización', 'Gastos operativos', 'SEDI', 'Viáticos y refrigerios', 'Otros costos', 'Gastos de caución']],
+    ['Transporte internacional', ['Flete', 'Flete no imponible', 'Seguro']],
+    ['Depósito fiscal', ['Depósito fiscal', 'Almacenaje y manipuleo']],
+    ['Transporte nacional', ['Transporte nacional']]
+  ];
+  function pagosPintar() {
+    var o = CA.o, id = CA.id;
+    Promise.all([rest('pagos_operacion?operacion_id=eq.' + id + '&order=fecha,creado_en'), rest('obligaciones?operacion_id=eq.' + id + '&anulada=is.false&select=id,concepto,monto,credito_fiscal,moneda'),
+                 rest('aplicaciones?select=obligacion_id,monto')]).then(function (r) {
+      o._pagos = r[0]; if (LAST) LAST[3] = r[0];
+      var ids = {}; r[1].forEach(function (x) { ids[x.id] = 1; });
+      var ap = {}; r[2].forEach(function (a) { if (ids[a.obligacion_id]) ap[a.obligacion_id] = (ap[a.obligacion_id] || 0) + Number(a.monto); });
+      pintarPagos(o, r[1], ap);
     }).catch(function (e) { $('hoja').innerHTML = '<div class="vacio">' + esc(e.message || e) + '</div>'; });
   }
-  function pintarPagos(o, bloques) {
+  function pintarPagos(o, obl, ap) {
     var p = o.pedido || {}, tot = 0, pg = 0, id = o.id;
     (o.items || []).forEach(function (i) { tot += i.cantidad * i.precio_unit; });
     o._pagos.forEach(function (x) { pg += Number(x.monto); });
@@ -1085,10 +1096,14 @@ var IMP = (function () {
         return '<div class="ped-sub" style="display:flex;align-items:center;gap:6px;margin:0 0 4px"><span style="flex:1"><b>' + esc(x.concepto) + '</b> · ' + esc(fecha(x.fecha)) + ' · ' + fmt(x.monto) + ' ' + esc(x.moneda) +
           (x.comentario ? ' · ' + esc(x.comentario) : '') + '</span>' + (E.perm.cargar ? '<button class="chip" style="padding:2px 9px" onclick="IMP.editarPago(\'' + id + '\',\'' + x.id + '\')">✎</button>' : '') + '</div>';
       }).join('') : '<div class="ped-sub" style="margin:0">Todavía no hay pagos.</div>') + '</div>';
-    h += '<div style="' + rec + '"><div style="' + tit + '">Obligaciones por bloque</div>' + (bloques.length ? bloques.map(function (x) {
-      return fila((BLOQ[x.bloque] || x.bloque) + ' (' + x.moneda + ')',
-        'debe ' + fmt(x.a_pagar) + ' · pagado ' + fmt(x.pagado) + ' · saldo ' + fmt(x.saldo) + ' · ' + x.estado_pago);
-    }).join('') : '<div class="ped-sub" style="margin:0">Todavía no hay obligaciones cargadas.</div>') + '</div>';
+    var td = 0, tp = 0, filas = NAC.map(function (g) {
+      var xs = obl.filter(function (x) { return g[1].indexOf(x.concepto) >= 0; }), debe = 0, pag = 0;
+      xs.forEach(function (x) { debe += Number(x.monto) + Number(x.credito_fiscal); pag += ap[x.id] || 0; });
+      td += debe; tp += pag;
+      return fila(g[0], debe ? 'debe ' + fmt(debe) + ' · pagado ' + fmt(pag) + ' · saldo ' + fmt(debe - pag) + ' · ' + (!pag ? 'sin pagos' : pag + 0.01 >= debe ? 'pagada' : 'parcial') : 'sin importe');
+    }).join('');
+    h += '<div style="' + rec + '"><div style="' + tit + '">Obligaciones para nacionalizar</div>' + filas +
+      '<div style="border-top:1px solid var(--line,#d5deea);margin-top:6px;padding-top:6px">' + fila('Total', 'debe ' + fmt(td) + ' · pagado ' + fmt(tp) + ' · saldo ' + fmt(td - tp)) + '</div></div>';
     $('hoja').innerHTML = h;
   }
 
