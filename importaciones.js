@@ -226,10 +226,11 @@ var IMP = (function () {
   function bitacora(id, ev, det) { rest('eventos', { metodo: 'POST', cuerpo: { operacion_id: id, evento: ev, detalle: det || {}, usuario: ses && ses.uid } }).catch(function () {}); }
   function editarDatos(id) {
     $('hoja').innerHTML = '<div class="vacio">Cargando…</div>';
-    rest('importadores?select=id,nombre&activo=eq.true&order=nombre').then(function (imps) { pintarEditarDatos(id, imps); }).catch(function (e) { toast(e.message || e); });
+    Promise.all([rest('importadores?select=id,nombre&activo=eq.true&order=nombre'), rest('proveedores?select=id,nombre&order=nombre')]).then(function (r) { pintarEditarDatos(id, r[0], r[1]); }).catch(function (e) { toast(e.message || e); });
   }
   function impNuevoVer() { var n = $('edImpNuevo'); if (n) n.style.display = $('edImp').value === '__nuevo' ? 'block' : 'none'; }
-  function pintarEditarDatos(id, imps) {
+  function provNuevoVer() { var n = $('edProvNuevo'); if (n) n.style.display = $('edProv').value === '__nuevo' ? 'block' : 'none'; }
+  function pintarEditarDatos(id, imps, provs) {
     var o = FI, p = o.pedido || {}, ci = (p.importador || {}).id;
     $('hoja').innerHTML = '<h2 class="vt">Editar datos</h2>' +
       '<div class="sub">Pedido</div>' +
@@ -239,7 +240,10 @@ var IMP = (function () {
       dato('edProd', 'Producto', p.producto) + dato('edInc', 'Incoterm', p.incoterm) + dato('edPago', 'Forma de pago', p.forma_pago) +
       dato('edMon', 'Moneda', p.moneda) + dato('edPc', 'Puerto de carga', p.puerto_carga) + dato('edPd', 'Puerto de destino', p.puerto_destino) +
       dato('edCom', 'Comentario del pedido', p.comentario) +
-      (p.proveedor ? '<div class="sub" style="margin-top:14px">Proveedor: ' + esc(p.proveedor.nombre) + '</div>' + dato('edCont', 'Contacto (nombre, mail, teléfono)', p.proveedor.contacto) : '') +
+      '<div class="sub" style="margin-top:14px">Proveedor</div><select id="edProv" style="width:100%" onchange="IMP.provNuevoVer()">' + (provs || []).map(function (x) { return '<option value="' + x.id + '"' + (p.proveedor && x.id === p.proveedor.id ? ' selected' : '') + '>' + esc(x.nombre) + '</option>'; }).join('') +
+        (E.perm.cargar ? '<option value="__nuevo">＋ Otro proveedor…</option>' : '') + '</select>' +
+      '<input id="edProvNuevo" placeholder="Nombre del nuevo proveedor" style="width:100%;display:none;margin-top:6px">' +
+      (p.proveedor ? dato('edCont', 'Contacto (nombre, mail, teléfono)', p.proveedor.contacto) : '') +
       '<div class="sub" style="margin-top:14px">Operación</div>' +
       dato('edTr', 'Transporte (marítimo, aéreo…)', o.transporte) + dato('edTk', 'Tracking', o.tracking) +
       dato('edEtd', 'ETD (salida)', o.etd, 'date') + dato('edEta', 'ETA (llegada estimada)', o.eta, 'date') +
@@ -259,8 +263,14 @@ var IMP = (function () {
     if (imp === '__nuevo' && !impNuevo) { toast('Poné el nombre del importador'); return; }
     var pv = (o.pedido || {}).proveedor, cont = $('edCont') ? nul(vv('edCont')) : undefined, cambioC = pv && cont !== undefined && (cont || null) !== (pv.contacto || null);
     var ci = ((o.pedido || {}).importador || {}).id;
+    var prv = $('edProv') ? $('edProv').value : null, prvNuevo = prv === '__nuevo' ? vv('edProvNuevo') : '';
+    if (prv === '__nuevo' && !prvNuevo) { toast('Poné el nombre del proveedor'); return; }
+    var pvActual = pv && pv.id, cambiaProv = prv && prv !== '__nuevo' && prv !== pvActual;
+    if (cambiaProv || prv === '__nuevo') cambioC = false;
+    var pasoProv = prv === '__nuevo' ? rest('proveedores', { metodo: 'POST', cuerpo: { nombre: prvNuevo }, devolver: true }).then(function (r) { return r[0].id; }) : Promise.resolve(cambiaProv ? prv : null);
     var paso = imp === '__nuevo' ? rest('importadores', { metodo: 'POST', cuerpo: { nombre: impNuevo }, devolver: true }).then(function (r) { return r[0].id; }) : Promise.resolve(imp);
-    paso.then(function (impId) {
+    Promise.all([paso, pasoProv]).then(function (ids) {
+      var impId = ids[0]; if (ids[1]) ped.proveedor_id = ids[1];
       if (impId && impId !== ci) ped.importador_id = impId;
       return Promise.all([rest('pedidos?id=eq.' + o.pedido_id, { metodo: 'PATCH', cuerpo: ped }), rest('operaciones?id=eq.' + id, { metodo: 'PATCH', cuerpo: op })].concat(cambioC ? [rest('proveedores?id=eq.' + pv.id, { metodo: 'PATCH', cuerpo: { contacto: cont } })] : []));
     })
@@ -1336,6 +1346,6 @@ var IMP = (function () {
   }
 
   return { login: login, iniciar: iniciar, salir: salir, abrir: abrir, filtrar: filtrar, buscar: buscar,
-           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
+           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail };
 })();
