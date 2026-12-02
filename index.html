@@ -713,7 +713,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-02 · 1';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-02 · 2';   // se muestra en la pantalla de la cuenta
 var AUTOS = null, USU = null, EDIT = null, PREGS = [], timerPreg = null;
 var HILO = '';        // la charla que sigue lo que se escriba; vacío = empieza una nueva
 var ADENTRO = false;  // la app ya está abierta: no volver a elegir pantalla de arranque
@@ -2495,8 +2495,11 @@ function cargarTableroHtml(clave, titulo, cuando) {
     if (TAB_VISTA !== clave) return;
     if (!d.html) {
       if (!HTML_TAB[clave]) {
-        $('vTablero').innerHTML = tabsVista() + '<div class="vacio">Todavía no llegó el tablero. ' +
-          esc(cuando) + '</div>';
+        // Con la barra, no sin ella: si el tablero nunca se publicó, esta pantalla era la
+        // única que se veía y no traía el botón Actualizar, así que no había manera de
+        // publicarlo por primera vez desde la app (02/12/2026).
+        $('vTablero').innerHTML = tabsVista() + barraTablero(clave) +
+          '<div class="vacio">Todavía no llegó el tablero. ' + esc(cuando) + '</div>';
       }
       return;
     }
