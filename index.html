@@ -634,6 +634,19 @@
   @media (pointer: coarse) {
     input, textarea, select, select.bq-sel, .preg-caja textarea { font-size: 16px; }
   }
+
+  /* En modo oscuro los botones quedaban casi invisibles (02/12/2026).
+     "Actualizar ahora" usa --brand, que en oscuro es #16293d sobre un fondo #0e1620:
+     contraste 1,3 a 1, el botón se veía como una mancha y las letras flotando.
+     Los .btn tenían el problema al revés: blanco sobre --accent #8fc6dc, 1,8 a 1.
+     En oscuro los dos van con fondo claro y letra oscura, que es lo legible. */
+  @media (prefers-color-scheme: dark) {
+    .hoy-barra button { background: var(--accent); color: #0e1620; }
+    .hoy-barra button[disabled] { opacity: .45; }
+    .btn { color: #0e1620; }
+    .btn.sec { background: var(--card); color: var(--accent); }
+    .btn.peligro { background: var(--bad); color: #2a0f0e; }
+  }
 </style>
 </head>
 <body>
@@ -713,7 +726,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-02 · 2';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-02 · 3';   // se muestra en la pantalla de la cuenta
 var AUTOS = null, USU = null, EDIT = null, PREGS = [], timerPreg = null;
 var HILO = '';        // la charla que sigue lo que se escriba; vacío = empieza una nueva
 var ADENTRO = false;  // la app ya está abierta: no volver a elegir pantalla de arranque
