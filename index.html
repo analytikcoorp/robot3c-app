@@ -713,7 +713,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-01 · 39';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-02 · 1';   // se muestra en la pantalla de la cuenta
 var AUTOS = null, USU = null, EDIT = null, PREGS = [], timerPreg = null;
 var HILO = '';        // la charla que sigue lo que se escriba; vacío = empieza una nueva
 var ADENTRO = false;  // la app ya está abierta: no volver a elegir pantalla de arranque
@@ -1710,7 +1710,7 @@ var GRUPOS_TAB = [
   { clave: 'ventas',   boton: 'tVentas',   sub: 'sVentas',   vistas: ['hoy', 'dia', 'proy', 'mes'] },
   { clave: 'finanzas', boton: 'tFinanzas', sub: 'sFinanzas', vistas: ['bancos', 'mp', 'cheques', 'emitidos'] },
   { clave: 'ctacte',   boton: 'tCtaCte',   sub: 'sCtaCte',   vistas: ['clientes', 'proveedores'] },
-  { clave: 'laboral',  boton: 'tLaboral',  sub: 'sLaboral',  vistas: ['sueldos'] }
+  { clave: 'laboral',  boton: 'tLaboral',  sub: 'sLaboral',  vistas: ['sueldos', 'sueldos_bco'] }
 ];
 var TAB_GRUPO = 'ventas';            // por qué puerta se entró: 'ventas', 'finanzas' o 'mas'
 
@@ -1786,7 +1786,7 @@ var VISTAS_TAB = [['hoy', 'Hoy'], ['dia', 'Resumen de vta'], ['proy', 'Proyecci�
                   ['bancos', 'Bancos'], ['mp', 'MP'], ['cheques', 'Cheques a ingresar'],
                   ['emitidos', 'Cheques emitidos'],
                   ['clientes', 'Clientes'], ['proveedores', 'Proveedores'],
-                  ['sueldos', 'Detalle de sueldos']];
+                  ['sueldos', 'Detalle de sueldos'], ['sueldos_bco', 'Importes a banco']];
 /** Los tableros que esta persona puede ver (los decide el servidor; un servidor viejo no manda la lista). */
 /** Las sub-pestañas que le tocan a esta persona Y entran por la puerta que usó: Ventas
  *  muestra Hoy y Resumen de vta; Finanzas, Bancos, MP y los dos de cheques; "Tableros"
@@ -2113,6 +2113,7 @@ function cargarTablero() {
   if (TAB_VISTA === 'clientes') return cargarTabClientes();
   if (TAB_VISTA === 'proveedores') return cargarTabProveedores();
   if (TAB_VISTA === 'sueldos') return cargarTabSueldos();
+  if (TAB_VISTA === 'sueldos_bco') return cargarTabSueldosBco();
   if (!TAB) {
     try {
       var g = localStorage.getItem('tablero_' + ((DATA.usuario && DATA.usuario.email) || ''));
@@ -2420,7 +2421,8 @@ var CON_BOTON = {
   clientes:    { pesado: true, espera: 'Pidiéndole los saldos a 3C', minutos: 10 },
   proveedores: { pesado: true, espera: 'Bajando el Excel de Acreedores de 3C, tarda unos minutos', minutos: 20 },
   cheques:     { pesado: false, espera: 'Rearmando con el último PDF', minutos: 8 },
-  sueldos:     { pesado: false, espera: 'Releyendo la planilla del mes', minutos: 5 }
+  sueldos:     { pesado: false, espera: 'Releyendo la planilla del mes', minutos: 5 },
+  sueldos_bco: { pesado: false, espera: 'Releyendo la planilla del mes', minutos: 5 }
 };
 
 /** ¿Esta persona puede apretar el Actualizar de este tablero? */
@@ -2533,6 +2535,12 @@ function cargarTabEmitidos() {
   cargarTableroHtml('emitidos', 'Cheques emitidos',
     'Lo arma la notebook con el Informe de Bancos de la mañana.');
 }
+
+function cargarTabSueldosBco() {
+  cargarTableroHtml('sueldos_bco', 'Importes a banco',
+    'Lo arma la notebook con la planilla del cierre del mes.');
+}
+
 
 function cargarTabSueldos() {
   cargarTableroHtml('sueldos', 'Detalle de sueldos',
