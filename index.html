@@ -739,7 +739,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-03 · 2';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-03 · 3';   // se muestra en la pantalla de la cuenta
 var AUTOS = null, USU = null, EDIT = null, PREGS = [], timerPreg = null;
 var HILO = '';        // la charla que sigue lo que se escriba; vacío = empieza una nueva
 var ADENTRO = false;  // la app ya está abierta: no volver a elegir pantalla de arranque
@@ -1175,7 +1175,7 @@ function pintarPedidos() {
         '<div class="act-auto">' + esc(a.texto || '') + '</div></details></div>';
     }
     var x = it.pedido;
-    var varios = x.archivos.length > 1;           // con varios archivos, cada botón dice cuál es
+    var varios = x.archivos.length > 0;           // 03/12/2026 (Ana): todos los botones con el nombre del archivo
     var acc = x.archivos.map(function (a, n) {
       var nom = String(a.nombre || ''), ext = (nom.match(/\.(\w+)$/) || ['', ''])[1].toLowerCase();
       var ico = /^xlsx?$/.test(ext) ? '📊' : /^docx?$/.test(ext) ? '📝' : '📄';
