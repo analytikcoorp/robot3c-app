@@ -563,6 +563,9 @@
   .desple-o { display: flex !important; align-items: center; gap: 8px; margin: 0 !important; padding: 6px 0;
               font-weight: 400 !important; text-transform: none !important; letter-spacing: 0 !important; }
   .desple-o input { width: 18px; height: 18px; margin: 0; }
+  .btn.btn-arch { white-space: normal; text-align: left; line-height: 1.25; height: auto; padding-top: 9px;
+                  padding-bottom: 9px; width: 100%; }
+  .btn.btn-arch small { opacity: .7; font-weight: 500; }
   .chip { border: 1px solid var(--line-fuerte); background: var(--card-2); color: var(--accent);
     border-radius: 100px; padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
   .lista-cli { border: 1px solid var(--line-fuerte); background: var(--card); border-radius: 10px;
@@ -736,7 +739,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-03 · 1';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-03 · 2';   // se muestra en la pantalla de la cuenta
 var AUTOS = null, USU = null, EDIT = null, PREGS = [], timerPreg = null;
 var HILO = '';        // la charla que sigue lo que se escriba; vacío = empieza una nueva
 var ADENTRO = false;  // la app ya está abierta: no volver a elegir pantalla de arranque
@@ -1172,10 +1175,15 @@ function pintarPedidos() {
         '<div class="act-auto">' + esc(a.texto || '') + '</div></details></div>';
     }
     var x = it.pedido;
+    var varios = x.archivos.length > 1;           // con varios archivos, cada botón dice cuál es
     var acc = x.archivos.map(function (a, n) {
-      var xl = /\.xlsx?$/i.test(a.nombre);
-      return '<button class="btn" onclick="bajar(\'' + esc(x.id) + '\',' + n + ',this)">' +
-        (xl ? '📊 Abrir Excel' : '📄 Abrir PDF') + '</button>';
+      var nom = String(a.nombre || ''), ext = (nom.match(/\.(\w+)$/) || ['', ''])[1].toLowerCase();
+      var ico = /^xlsx?$/.test(ext) ? '📊' : /^docx?$/.test(ext) ? '📝' : '📄';
+      var tipo = /^xlsx?$/.test(ext) ? 'Excel' : /^docx?$/.test(ext) ? 'Word' : 'PDF';
+      var lab = varios ? ico + ' ' + esc(nom.replace(/\.\w+$/, '')) + ' <small>(' + tipo + ')</small>'
+                       : ico + ' Abrir ' + tipo;
+      return '<button class="btn' + (varios ? ' btn-arch' : '') + '" onclick="bajar(\'' + esc(x.id) + '\',' + n +
+        ',this)">' + lab + '</button>';
     }).join('');
     if (x.estado === 'pendiente') acc += '<button class="btn sec" onclick="cancelar(\'' + esc(x.id) + '\')">Cancelar</button>';
     if (x.estado === 'listo' || x.estado === 'error') acc += '<button class="btn sec" onclick="repetir(\'' + esc(x.id) + '\')">↻ Repetir</button>';
@@ -3230,11 +3238,11 @@ function cuadroAct(lab, n, clase) {
 
 // ---------------------------------------------------------------- archivos
 function bajar(id, indice, boton) {
-  var txt = boton.textContent;
+  var txt = boton.innerHTML;
   boton.disabled = true; boton.textContent = 'Abriendo…';
   api('archivo', { id: id, indice: indice }).then(guardarArchivo)
     .catch(function (e) { toast(e.message || 'No pude abrir el archivo.'); })
-    .then(function () { boton.disabled = false; boton.textContent = txt; });
+    .then(function () { boton.disabled = false; boton.innerHTML = txt; });
 }
 
 function guardarArchivo(a) {
