@@ -555,6 +555,14 @@
   .tdias td + td, .tdias th + th { padding-left: 7px; }   /* que no se toquen las columnas */
   .tdias .num { font-variant-numeric: tabular-nums; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .desple { border: 1px solid var(--line-fuerte); border-radius: 10px; background: var(--card-2); margin-bottom: 4px; }
+  .desple summary { padding: 10px 12px; cursor: pointer; font-weight: 600; list-style: none; }
+  .desple summary::after { content: ' ▾'; color: var(--muted); }
+  .desple[open] summary::after { content: ' ▴'; }
+  .desple-l { padding: 2px 12px 10px; display: grid; gap: 2px; }
+  .desple-o { display: flex !important; align-items: center; gap: 8px; margin: 0 !important; padding: 6px 0;
+              font-weight: 400 !important; text-transform: none !important; letter-spacing: 0 !important; }
+  .desple-o input { width: 18px; height: 18px; margin: 0; }
   .chip { border: 1px solid var(--line-fuerte); background: var(--card-2); color: var(--accent);
     border-radius: 100px; padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
   .lista-cli { border: 1px solid var(--line-fuerte); background: var(--card); border-radius: 10px;
@@ -728,7 +736,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-02 · 5';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-03 · 1';   // se muestra en la pantalla de la cuenta
 var AUTOS = null, USU = null, EDIT = null, PREGS = [], timerPreg = null;
 var HILO = '';        // la charla que sigue lo que se escriba; vacío = empieza una nueva
 var ADENTRO = false;  // la app ya está abierta: no volver a elegir pantalla de arranque
@@ -3279,6 +3287,18 @@ function abrir(clave) {
     h += '<label>' + esc(i.etiqueta || 'Detalle') + (e === 'texto_opcional' ? ' (opcional)' : '') + '</label>' +
          '<textarea id="fTxt" placeholder="' + esc(i.ayuda || '') + '"></textarea>';
   }
+  if (e === 'locales') {                    // Análisis de ventas: desplegable de locales con casillas + período
+    var def = i.defecto_locales || [];
+    h += '<label>Locales</label><details class="desple" id="dLoc"><summary id="sLoc"></summary><div class="desple-l">' +
+         '<label class="desple-o"><input type="checkbox" id="locTodos" onchange="locTodos(this.checked)"> <b>Todos</b></label>' +
+         (i.locales || []).map(function (l) {
+           return '<label class="desple-o"><input type="checkbox" class="locCb" value="' + esc(l[0]) + '" data-n="' +
+                  esc(l[1]) + '"' + (def.indexOf(l[0]) >= 0 ? ' checked' : '') + ' onchange="locResumen()"> ' +
+                  esc(l[1]) + '</label>';
+         }).join('') + '</div></details>' +
+         '<label>' + esc(i.etiqueta || 'Período') + ' (opcional)</label>' +
+         '<textarea id="fTxt" placeholder="' + esc(i.ayuda || '') + '"></textarea>';
+  }
   if (i.confirmar) {
     h += '<label>Escribí ' + esc(i.confirmar) + ' para confirmar</label>' +
          '<input id="fConf" autocomplete="off" autocapitalize="characters" placeholder="' + esc(i.confirmar) + '">';
@@ -3290,6 +3310,20 @@ function abrir(clave) {
   $('velo').style.display = 'block';
   requestAnimationFrame(function () { $('hoja').className = 'hoja abierta'; });
   if (e === 'cliente' || e === 'cliente_fechas') cargarClientes();
+  if (e === 'locales') locResumen();
+}
+function locElegidos() {
+  return Array.prototype.slice.call(document.querySelectorAll('.locCb')).filter(function (c) { return c.checked; });
+}
+function locResumen() {
+  var el = locElegidos(), tot = document.querySelectorAll('.locCb').length;
+  $('locTodos').checked = el.length === tot;
+  $('sLoc').textContent = !el.length ? 'Elegí uno o más locales' : el.length === tot ? 'Todos los locales'
+    : el.map(function (c) { return c.getAttribute('data-n'); }).join(', ');
+}
+function locTodos(si) {
+  Array.prototype.forEach.call(document.querySelectorAll('.locCb'), function (c) { c.checked = si; });
+  locResumen();
 }
 function cerrarHoja() { $('hoja').className = 'hoja'; $('velo').style.display = 'none'; confirmando = false; }
 
@@ -3360,6 +3394,13 @@ function datosDe(i) {
     partes.push(['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre',
                  'octubre', 'noviembre', 'diciembre'][Number(m[1]) - 1] + ' ' + m[0]);
   }
+  if (e === 'locales') {
+    var el = locElegidos();
+    if (!el.length) throw new Error('Elegí al menos un local.');
+    partes.push('suc:' + el.map(function (c) { return c.value; }).join(','));
+    var tl = $('fTxt').value.trim();
+    if (tl) partes.push(tl);
+  }
   if (e === 'texto' || e === 'texto_opcional') {
     var t = $('fTxt').value.trim();
     if (e === 'texto' && !t) throw new Error('Completá ' + (i.etiqueta || 'el detalle').toLowerCase() + '.');
@@ -3368,6 +3409,11 @@ function datosDe(i) {
   return partes.join(' ');
 }
 function etiquetaDatos(i, datos) {
+  if (i.entrada === 'locales') {
+    var el = locElegidos(), tot = document.querySelectorAll('.locCb').length;
+    var nom = el.length === tot ? 'Todos los locales' : el.map(function (c) { return c.getAttribute('data-n'); }).join(', ');
+    return datos.replace(/^suc:[\d,]+/, nom);
+  }
   if (ELEGIDOS.length && (i.entrada === 'cliente' || i.entrada === 'cliente_fechas')) {
     var nombres = ELEGIDOS.length <= 3
       ? ELEGIDOS.map(function (c) { return c[1]; }).join(', ')
