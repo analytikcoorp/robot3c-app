@@ -132,13 +132,12 @@ var IMP = (function () {
     var nombreFiltro = (chips.filter(function (c) { return c[0] === E.filtro; })[0] || ['', 'En curso'])[1];
     var opcM = 'display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 14px;border:0;border-top:1px solid var(--line,#d5deea);background:transparent;font-size:15px;font-weight:700;color:var(--accent,#3f5a80);cursor:pointer';
     var h = '<h2 class="vt" style="display:flex;align-items:center;gap:8px">Importaciones' +
-      (E.perm.admin ? '<button class="chip' + (E.menu ? ' act' : '') + '" style="margin-left:auto;padding:2px 11px;font-size:19px;line-height:1.2;text-transform:none" title="Configuración" onclick="IMP.menu()">⚙</button>' : '') + '</h2>' +
+      (E.perm.cargar ? '<button class="chip" style="margin-left:auto;padding:2px 11px;font-size:19px;line-height:1.2;text-transform:none" title="Nueva operación" onclick="IMP.nueva()">＋</button>' : '') +
+      (E.perm.admin ? '<button class="chip' + (E.menu ? ' act' : '') + '" style="' + (E.perm.cargar ? '' : 'margin-left:auto;') + padding:2px 11px;font-size:19px;line-height:1.2;text-transform:none" title="Configuración" onclick="IMP.menu()">⚙</button>' : '') + '</h2>' +
       (E.perm.admin && E.menu ? '<div style="background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;overflow:hidden;margin:0 0 10px">' +
         '<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;padding:10px 14px 8px">Configuración</div>' +
         '<button style="' + opcM + '" onclick="IMP.menuIr(\'mail\')"><span style="font-size:18px">✉</span><span style="flex:1">Mailing<div class="ped-sub" style="font-weight:400;margin:0">Despachante, destinatarios y texto del mail</div></span><span style="color:#8aa0bd">›</span></button>' +
         '<button style="' + opcM + '" onclick="IMP.menuIr(\'par\')"><span style="font-size:18px">☰</span><span style="flex:1">Parámetros<div class="ped-sub" style="font-weight:400;margin:0">Tributos y gastos por defecto de los cálculos</div></span><span style="color:#8aa0bd">›</span></button></div>' : '') +
-      '<div class="acciones" style="margin-bottom:8px">' +
-      (E.perm.cargar ? '<button class="btn" onclick="IMP.nueva()">＋ Nueva operación</button>' : '') + '</div>' +
       '<input class="buscar" id="impQ" placeholder="Buscar OP, producto o proveedor" value="' + esc(E.q) + '" ' +
       'oninput="IMP.buscar(this.value)">' +
       '<div style="background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0">' +
