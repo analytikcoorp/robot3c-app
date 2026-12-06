@@ -208,6 +208,8 @@ var IMP = (function () {
         fila('Transporte', o.transporte) + fila('Tracking', o.tracking) +
         fila('ETD', o.etd ? fecha(o.etd) : '') + fila('ETA', o.eta ? fecha(o.eta) : '') +
         fila('Fecha de arribo', o.fecha_arribo ? fecha(o.fecha_arribo) : '') + fila('Fecha de liberación', o.fecha_liberacion ? fecha(o.fecha_liberacion) : '') +
+        (E.perm.dinero ? fila('Transferido al proveedor', o.transferido_usd != null ? fmt(o.transferido_usd) + ' USD' : '') + fila('Fecha wire', o.fecha_wire ? fecha(o.fecha_wire) : '') +
+          fila('Declarado en BCRA', o.declarado_bcra ? 'Sí' : 'No') : '') +
         fila('Comentario de la operación', o.comentario) +
         ((o.unif || []).length ? fila('OP unificadas', o.unif.map(function (u) { return u.op_numero; }).join(', ')) : '') : '') + '</div></div>';
     var cEstado = '<div style="' + rec + '"><div style="' + tit + '">Estado</div>' + (E.perm.cargar ?
@@ -255,6 +257,9 @@ var IMP = (function () {
       dato('edEtd', 'ETD (salida)', o.etd, 'date') + dato('edEta', 'ETA (llegada estimada)', o.eta, 'date') +
       dato('edArr', 'Fecha de arribo', o.fecha_arribo, 'date') + dato('edLib', 'Fecha de liberación', o.fecha_liberacion, 'date') +
       dato('edOc', 'Comentario de la operación', o.comentario) +
+      (E.perm.dinero ? '<div class="sub" style="margin-top:14px">Transferencia al proveedor</div>' +
+        dato('edTrf', 'Transferido (USD)', o.transferido_usd, 'number') + dato('edWire', 'Fecha wire', o.fecha_wire, 'date') +
+        '<div class="sub">Declarado en BCRA</div><select id="edBcra" style="width:100%"><option value="0"' + (o.declarado_bcra ? '' : ' selected') + '>No</option><option value="1"' + (o.declarado_bcra ? ' selected' : '') + '>Sí</option></select>' : '') +
       '<div class="ped-msg" id="edMsg" style="display:none"></div>' +
       '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="IMP.guardarDatos(\'' + id + '\')">Guardar</button>' +
       '<button class="btn sec" onclick="IMP.ficha(\'' + id + '\')">Cancelar</button></div>';
@@ -265,6 +270,7 @@ var IMP = (function () {
       moneda: vv('edMon') || (o.pedido || {}).moneda || 'USD', puerto_carga: nul(vv('edPc')), puerto_destino: nul(vv('edPd')), comentario: nul(vv('edCom')) };
     var op = { transporte: nul(vv('edTr')), tracking: nul(vv('edTk')), etd: nul(vv('edEtd')), eta: nul(vv('edEta')),
       fecha_arribo: nul(vv('edArr')), fecha_liberacion: nul(vv('edLib')), comentario: nul(vv('edOc')) };
+    if ($('edTrf')) { op.transferido_usd = vv('edTrf') === '' ? null : Number(vv('edTrf')); op.fecha_wire = nul(vv('edWire')); op.declarado_bcra = $('edBcra').value === '1'; }
     var imp = $('edImp') ? $('edImp').value : null, impNuevo = imp === '__nuevo' ? vv('edImpNuevo') : '';
     if (imp === '__nuevo' && !impNuevo) { toast('Poné el nombre del importador'); return; }
     var pv = (o.pedido || {}).proveedor, cont = $('edCont') ? nul(vv('edCont')) : undefined, cambioC = pv && cont !== undefined && (cont || null) !== (pv.contacto || null);
