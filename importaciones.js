@@ -120,6 +120,13 @@ var IMP = (function () {
       var p = o.pedido || {};
       return norm([o.op_numero, p.codigo_interno, p.producto, (p.proveedor || {}).nombre].join(' ')).indexOf(q) >= 0;
     });
+    // Orden: la operación más avanzada primero (depósito fiscal → información); dentro de cada estado, ETA más próxima primero
+    lista.sort(function (x, y) {
+      var d = (y.estado.orden || 0) - (x.estado.orden || 0);
+      if (d) return d;
+      var ex = x.eta || '9999', ey = y.eta || '9999';
+      return ex < ey ? -1 : ex > ey ? 1 : 0;
+    });
     var chips = [['curso', 'En curso'], ['todas', 'Todas']].concat(
       E.estados.filter(function (x) { return x.activo; }).map(function (x) { return [x.id, x.nombre]; }));
     var nombreFiltro = (chips.filter(function (c) { return c[0] === E.filtro; })[0] || ['', 'En curso'])[1];
