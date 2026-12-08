@@ -155,13 +155,20 @@ var IMP = (function () {
       });
       orden.sort(function (a, b) { return cats[a].ord - cats[b].ord; });
       var tot = { n: 0, prov: 0, imp: 0, fob: 0 }; orden.forEach(function (k) { tot.n += cats[k].ops.length; tot.prov += cats[k].prov; tot.imp += cats[k].imp; tot.fob += cats[k].fob; });
-      var num = function (v) { return '<td class="n">' + (din ? fmt(v) : '–') + '</td>'; };
+      var cuadro = function (ix, nom, n, pv, im, tot) {
+        var col = function (v) { return v > 0.01 ? 'var(--bad,#e5484d)' : 'inherit'; };
+        return '<div' + (tot ? '' : ' onclick="IMP.dashIr(' + ix + ')"') + ' style="' + (tot ? 'grid-column:1/-1;background:var(--card-2,#f3f8ff);' : 'cursor:pointer;background:var(--card,#fff);') + 'border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;min-width:0">' +
+          '<div style="font-size:12px;font-weight:700;color:#5b7fa8;overflow-wrap:anywhere">' + esc(nom) + '</div>' +
+          '<div style="font-size:26px;font-weight:800;line-height:1.1;margin:2px 0 6px">' + n + '<span class="ped-sub" style="margin:0 0 0 6px;font-size:12px;font-weight:400">' + (n === 1 ? 'operación' : 'operaciones') + '</span></div>' +
+          (din ? '<div style="display:flex;justify-content:space-between;gap:6px;font-size:12px"><span class="ped-sub" style="margin:0">Proveedor</span><b style="color:' + col(pv) + '">' + fmt(pv) + '</b></div>' +
+            '<div style="display:flex;justify-content:space-between;gap:6px;font-size:12px"><span class="ped-sub" style="margin:0">Impuestos</span><b style="color:' + col(im) + '">' + fmt(im) + '</b></div>' : '') + '</div>';
+      };
       var h = '<h2 class="vt">Comex</h2>' + solapas('dash') +
-        '<div style="' + rec + '"><div style="' + tit + '">Operaciones vigentes · resumen por categoría</div>' +
-        '<div class="tabla-items ajusta"><table><thead><tr><th>Categoría</th><th style="text-align:right">Ops</th><th style="text-align:right">A pagar proveedor</th><th style="text-align:right">A pagar impuestos</th></tr></thead><tbody>' +
-        orden.map(function (k, ix) { var c = cats[k]; return '<tr onclick="IMP.dashIr(' + ix + ')" style="cursor:pointer"><td class="d"><b>' + esc(k) + '</b></td><td class="n">' + c.ops.length + '</td>' + num(c.prov) + num(c.imp) + '</tr>'; }).join('') +
-        '</tbody><tfoot><tr><td>Total</td><td class="n">' + tot.n + '</td>' + num(tot.prov) + num(tot.imp) + '</tr></tfoot></table></div>' +
-        '<div class="ped-sub" style="margin:6px 0 0">' + (din ? 'Importes en USD. A pagar proveedor = total de la operación menos lo pagado. A pagar impuestos = derechos, tasas e impuestos según las facturas de nacionalización (o el cálculo si todavía no hay facturas).' : 'Los importes se muestran con permiso de dinero.') + '</div></div>';
+        '<div style="' + tit + ';margin:8px 0 6px">Operaciones vigentes</div>' +
+        '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">' +
+        cuadro(-1, 'Total vigentes', tot.n, tot.prov, tot.imp, true) +
+        orden.map(function (k, ix) { var c = cats[k]; return cuadro(ix, k, c.ops.length, c.prov, c.imp, false); }).join('') + '</div>' +
+        '<div class="ped-sub" style="margin:6px 2px 0">' + (din ? 'Importes en USD: lo que falta pagar al proveedor y de derechos, tasas e impuestos. Tocá un cuadro para ir al detalle.' : 'Los importes se muestran con permiso de dinero.') + '</div>';
       h += orden.map(function (k, ix) {
         var c = cats[k];
         var cab = '<div style="display:flex;align-items:center;gap:8px;cursor:pointer" onclick="IMP.dashAbrir(\'' + esc(k).replace(/'/g, '') + '\')"><span style="flex:1;font-weight:800;font-size:15px">' + esc(k) + ' · ' + c.ops.length + '</span>' +
