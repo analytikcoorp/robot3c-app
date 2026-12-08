@@ -104,7 +104,7 @@ var IMP = (function () {
     s.innerHTML = '<div class="vacio">Cargando…</div>';
     Promise.all([
       rest('estados?select=id,nombre,orden,es_final,activo&order=orden'),
-      rest('operaciones?select=id,op_numero,eta,etd,transporte,estado_id,estado:estados(nombre,orden,es_final),' +
+      rest('operaciones?select=id,op_numero,eta,etd,transporte,flete_interno,estado_id,estado:estados(nombre,orden,es_final),' +
            'pedido:pedidos(codigo_interno,producto,proveedor:proveedores(nombre),importador:importadores(nombre))' +
            '&order=creado_en.desc')
     ]).then(function (r) { E.estados = r[0]; E.ops = r[1]; if (E.sol === 'caja') return caja(); if (E.sol === 'imp') return pintar(); return dash(); })
@@ -123,51 +123,60 @@ var IMP = (function () {
     if (k === 'imp') pintar(); else if (k === 'caja') caja(); else dash();
   }
   // ------------------------------------------------------------ dashboard
+  var DX_ABIERTAS = {};
+  function dashAbrir(k) { DX_ABIERTAS[k] = DX_ABIERTAS[k] === false; dash(); }
+  function dashIr(i) { var e = document.getElementById('dxc' + i); if (e && e.scrollIntoView) e.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   function dash() {
     E.sol = 'dash';
     var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0;min-width:0;overflow-wrap:anywhere';
     var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px';
-    var din = !!E.perm.dinero, hoy = hoyIso();
-    var d6 = new Date(); d6.setDate(1); d6.setMonth(d6.getMonth() - 5);
-    var desde = d6.getFullYear() + '-' + ('0' + (d6.getMonth() + 1)).slice(-2) + '-01';
-    var ext = din ? Promise.all([
-      rest('cuentas?select=id,nombre,moneda&activa=is.true&order=nombre'), rest('v_saldo_cuentas?select=id,saldo'),
-      rest('pagos_operacion?select=fecha,monto&moneda=eq.USD&fecha=gte.' + desde + '&limit=5000')
-    ]).catch(function () { return null; }) : Promise.resolve(null);
-    ext.then(function (x) {
-      var vig = E.ops.filter(function (o) { return !(o.estado && o.estado.es_final); });
-      var en30 = new Date(); en30.setDate(en30.getDate() + 30); var lim = en30.toISOString().slice(0, 10);
-      var prox = vig.filter(function (o) { return o.eta && o.eta >= hoy && o.eta <= lim; }).length;
-      var atras = vig.filter(function (o) { return o.eta && o.eta < hoy; });
-      var kpi = function (v, l, c) { return '<div style="flex:1;min-width:0;background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px"><div style="font-size:24px;font-weight:800;' + (c ? 'color:' + c : '') + '">' + v + '</div><div class="ped-sub" style="margin:0">' + l + '</div></div>'; };
-      var h = '<h2 class="vt" style="display:flex;align-items:center;gap:8px">Comex</h2>' + solapas('dash') +
-        '<div style="display:flex;gap:8px">' + kpi(vig.length, 'En curso') + kpi(prox, 'Llegan en 30 días') + kpi(atras.length, 'ETA vencida', atras.length ? 'var(--bad,#e5484d)' : '') + '</div>';
-      // por estado
-      var pe = {}; vig.forEach(function (o) { var n = o.estado ? o.estado.nombre : '—'; var ord = o.estado ? o.estado.orden || 0 : 0; (pe[n] = pe[n] || { n: 0, o: ord }).n++; });
-      var ks = Object.keys(pe).sort(function (a, b) { return pe[a].o - pe[b].o; }), mx = Math.max.apply(null, ks.map(function (k) { return pe[k].n; }).concat([1]));
-      h += '<div style="' + rec + '"><div style="' + tit + '">Operaciones en curso por estado</div>' + (ks.length ? ks.map(function (k) {
-        return '<div style="display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13px"><span style="width:42%;min-width:0">' + esc(k) + '</span><span style="flex:1;background:var(--line,#d5deea);border-radius:6px;height:12px"><span style="display:block;height:12px;border-radius:6px;background:var(--accent,#3f5a80);width:' + Math.round(pe[k].n / mx * 100) + '%"></span></span><b style="width:24px;text-align:right">' + pe[k].n + '</b></div>'; }).join('') : '<div class="ped-sub">No hay operaciones en curso.</div>') + '</div>';
-      // próximos arribos
-      var pa = vig.filter(function (o) { return o.eta; }).sort(function (a, b) { return a.eta < b.eta ? -1 : 1; });
-      var fut = pa.filter(function (o) { return o.eta >= hoy; }).slice(0, 6), vc = atras.sort(function (a, b) { return a.eta < b.eta ? -1 : 1; }).slice(0, 4);
-      var fila = function (o, mal) { var p = o.pedido || {}; return '<div style="display:flex;gap:8px;padding:6px 0;border-top:1px solid var(--line,#d5deea);cursor:pointer;font-size:14px" onclick="IMP.ficha(\'' + o.id + '\')"><b style="white-space:nowrap">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno || 'Sin OP')) + '</b><span style="flex:1;min-width:0">' + esc(p.producto || '') + '</span><span style="white-space:nowrap;' + (mal ? 'color:var(--bad,#e5484d)' : '') + '">' + fecha(o.eta) + '</span></div>'; };
-      h += '<div style="' + rec + '"><div style="' + tit + '">Próximos arribos</div>' + (fut.length ? fut.map(function (o) { return fila(o, false); }).join('') : '<div class="ped-sub">Sin arribos con ETA futura.</div>') + '</div>';
-      if (vc.length) h += '<div style="' + rec + '"><div style="' + tit + '">ETA vencida · sin cerrar</div>' + vc.map(function (o) { return fila(o, true); }).join('') + '</div>';
-      // dinero
-      if (din && x) {
-        var sal = {}; x[1].forEach(function (r) { sal[r.id] = Number(r.saldo); });
-        h += '<div style="' + rec + '"><div style="' + tit + '">Saldos de caja</div>' + x[0].map(function (c) {
-          var v = sal[c.id] || 0; return '<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:15px"><span>' + esc(c.nombre) + '</span><b style="color:' + (v < 0 ? 'var(--bad,#e5484d)' : 'inherit') + '">' + fmt(v) + ' ' + esc(c.moneda) + '</b></div>'; }).join('') +
-          '<div class="ped-sub" style="margin:4px 0 0">Caja Importaciones y L&M repiten movimientos desde abril 2025: no se suman.</div></div>';
-        var pm = {}; x[2].forEach(function (r) { var k = String(r.fecha).slice(0, 7); pm[k] = (pm[k] || 0) + Number(r.monto); });
-        var mm = [], dd = new Date(); dd.setDate(1); for (var i = 5; i >= 0; i--) { var z = new Date(dd.getFullYear(), dd.getMonth() - i, 1); mm.push(z.getFullYear() + '-' + ('0' + (z.getMonth() + 1)).slice(-2)); }
-        var mp = Math.max.apply(null, mm.map(function (k) { return pm[k] || 0; }).concat([1]));
-        h += '<div style="' + rec + '"><div style="' + tit + '">Pagos a proveedores · últimos 6 meses (USD)</div>' + mm.map(function (k) {
-          var v = pm[k] || 0; return '<div style="display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13px"><span style="width:56px">' + k.slice(5) + '/' + k.slice(2, 4) + '</span><span style="flex:1;background:var(--line,#d5deea);border-radius:6px;height:12px"><span style="display:block;height:12px;border-radius:6px;background:var(--accent,#3f5a80);width:' + Math.round(v / mp * 100) + '%"></span></span><b style="min-width:70px;text-align:right">' + fmt(v) + '</b></div>'; }).join('') +
-          '<div class="ped-sub" style="margin:4px 0 0">Incluye pagos con fecha aproximada.</div></div>';
-      }
+    var din = !!E.perm.dinero;
+    $('vImport').innerHTML = '<h2 class="vt">Comex</h2>' + solapas('dash') + '<div class="vacio">Calculando…</div>';
+    var q = [rest('operacion_items?select=operacion_id,linea,detalle,cantidad,precio_unit&order=linea&limit=10000')];
+    if (din) q.push(rest('pagos_operacion?select=operacion_id,monto&limit=10000'),
+      rest('obligaciones?select=operacion_id,monto,credito_fiscal&concepto=eq.Impuestos&anulada=is.false&limit=10000'),
+      rest('facturas_nacionalizacion?select=operacion_id,importe_usd,pagado&grupo=eq.impuestos&limit=10000'));
+    Promise.all(q).then(function (r) {
+      var por = function (arr) { var m = {}; (arr || []).forEach(function (x) { (m[x.operacion_id] = m[x.operacion_id] || []).push(x); }); return m; };
+      var it = por(r[0]), pg = din ? por(r[1]) : {}, ob = din ? por(r[2]) : {}, fa = din ? por(r[3]) : {};
+      var sum = function (a, f) { return (a || []).reduce(function (t, x) { return t + f(x); }, 0); };
+      var cats = {}, orden = [];
+      E.ops.filter(function (o) { return !(o.estado && o.estado.es_final); }).forEach(function (o) {
+        var p = o.pedido || {}, items = it[o.id] || [], fob = r2(sum(items, function (x) { return x.cantidad * x.precio_unit; }) + Number(o.flete_interno || 0));
+        var pagado = sum(pg[o.id], function (x) { return Number(x.monto); });
+        var debeI = sum(ob[o.id], function (x) { return Number(x.monto) + Number(x.credito_fiscal); }), fs = fa[o.id] || [];
+        var salI = fs.length ? Math.max(0, sum(fs, function (f) { return f.pagado ? 0 : Number(f.importe_usd || 0); })) : debeI;
+        var nom = []; items.forEach(function (x) { var d = String(x.detalle || '').trim(); if (d && nom.indexOf(d) < 0) nom.push(d); });
+        var prod = nom.length ? nom.slice(0, 2).join(' · ') + (nom.length > 2 ? ' · +' + (nom.length - 2) : '') : (p.producto || '');
+        var k = o.estado ? o.estado.nombre : '—';
+        if (!cats[k]) { cats[k] = { k: k, ord: o.estado ? o.estado.orden || 0 : 0, ops: [], prov: 0, imp: 0, fob: 0 }; orden.push(k); }
+        var c = cats[k]; c.ops.push({ o: o, prov: (p.proveedor || {}).nombre || '', prod: prod, fob: fob, sp: fob - pagado, si: salI });
+        c.prov += fob - pagado; c.imp += salI; c.fob += fob;
+      });
+      orden.sort(function (a, b) { return cats[a].ord - cats[b].ord; });
+      var tot = { n: 0, prov: 0, imp: 0, fob: 0 }; orden.forEach(function (k) { tot.n += cats[k].ops.length; tot.prov += cats[k].prov; tot.imp += cats[k].imp; tot.fob += cats[k].fob; });
+      var num = function (v) { return '<td class="n">' + (din ? fmt(v) : '–') + '</td>'; };
+      var h = '<h2 class="vt">Comex</h2>' + solapas('dash') +
+        '<div style="' + rec + '"><div style="' + tit + '">Operaciones vigentes · resumen por categoría</div>' +
+        '<div class="tabla-items ajusta"><table><thead><tr><th>Categoría</th><th style="text-align:right">Ops</th><th style="text-align:right">A pagar proveedor</th><th style="text-align:right">A pagar impuestos</th></tr></thead><tbody>' +
+        orden.map(function (k, ix) { var c = cats[k]; return '<tr onclick="IMP.dashIr(' + ix + ')" style="cursor:pointer"><td class="d"><b>' + esc(k) + '</b></td><td class="n">' + c.ops.length + '</td>' + num(c.prov) + num(c.imp) + '</tr>'; }).join('') +
+        '</tbody><tfoot><tr><td>Total</td><td class="n">' + tot.n + '</td>' + num(tot.prov) + num(tot.imp) + '</tr></tfoot></table></div>' +
+        '<div class="ped-sub" style="margin:6px 0 0">' + (din ? 'Importes en USD. A pagar proveedor = total de la operación menos lo pagado. A pagar impuestos = derechos, tasas e impuestos según las facturas de nacionalización (o el cálculo si todavía no hay facturas).' : 'Los importes se muestran con permiso de dinero.') + '</div></div>';
+      h += orden.map(function (k, ix) {
+        var c = cats[k];
+        var cab = '<div style="display:flex;align-items:center;gap:8px;cursor:pointer" onclick="IMP.dashAbrir(\'' + esc(k).replace(/'/g, '') + '\')"><span style="flex:1;font-weight:800;font-size:15px">' + esc(k) + ' · ' + c.ops.length + '</span>' +
+          (din ? '<span class="ped-sub" style="margin:0">Prov. ' + fmt(c.prov) + ' · Imp. ' + fmt(c.imp) + '</span>' : '') + '<span>' + (DX_ABIERTAS[k] === false ? '▸' : '▾') + '</span></div>';
+        var det = DX_ABIERTAS[k] === false ? '' : c.ops.sort(function (a, b) { return (a.o.eta || '9999') < (b.o.eta || '9999') ? -1 : 1; }).map(function (x) {
+          var o = x.o;
+          return '<div style="padding:8px 0;border-top:1px solid var(--line,#d5deea);cursor:pointer" onclick="IMP.ficha(\'' + o.id + '\')">' +
+            '<div style="display:flex;gap:8px;align-items:baseline"><b>' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno || 'Sin OP')) + '</b><span style="flex:1;min-width:0;font-size:14px">' + esc(x.prov) + '</span>' + (din ? '<b>' + fmt(x.fob) + '</b>' : '') + '</div>' +
+            '<div class="ped-sub" style="margin:2px 0 0">' + esc(x.prod) + '</div>' +
+            (din ? '<div class="ped-sub" style="margin:2px 0 0">Saldo proveedor <b style="color:' + (x.sp > 0.01 ? 'var(--bad,#e5484d)' : 'inherit') + '">' + fmt(x.sp) + '</b> · Saldo impuestos <b style="color:' + (x.si > 0.01 ? 'var(--bad,#e5484d)' : 'inherit') + '">' + fmt(x.si) + '</b></div>' : '') + '</div>';
+        }).join('');
+        return '<div id="dxc' + ix + '" style="' + rec + '">' + cab + det + '</div>';
+      }).join('');
       $('vImport').innerHTML = h;
-    }).catch(function (e) { $('vImport').innerHTML = '<div class="vacio">' + esc(e.message || e) + '</div>'; });
+    }).catch(function (e) { $('vImport').innerHTML = '<h2 class="vt">Comex</h2>' + solapas('dash') + '<div class="vacio">' + esc(e.message || e) + '</div>'; });
   }
   function pintar() {
     var q = norm(E.q);
@@ -1576,7 +1585,7 @@ var IMP = (function () {
     rest('caja_movimientos?id=eq.' + id, { metodo: 'DELETE' }).then(function () { cerrarHoja(); toast('Movimiento quitado'); caja(); }).catch(function (e) { toast(e.message || e); });
   }
 
-  return { login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, filtrar: filtrar, buscar: buscar,
+  return { login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
            caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaBorrar: cajaBorrar };
