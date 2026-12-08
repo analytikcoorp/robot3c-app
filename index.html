@@ -750,7 +750,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-08 · 2';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-08 · 3';   // se muestra en la pantalla de la cuenta
 var AUTOS = null, USU = null, EDIT = null, PREGS = [], timerPreg = null;
 var HILO = '';        // la charla que sigue lo que se escriba; vacío = empieza una nueva
 var ADENTRO = false;  // la app ya está abierta: no volver a elegir pantalla de arranque
@@ -2411,7 +2411,9 @@ var PG_CFG = {
   mp:       { subs: [['analisis', 'Análisis MP'], ['pagos', 'Pagos Clientes']], extra: '',
               boton: '💳 Ver pagos de clientes', guardado: 'pagoscli_', iframe: 'fPagos', titulo: 'Pagos Clientes' },
   clientes: { subs: [['resumen', 'Resumen'], ['pagos', 'Tarjetas MP']], extra: ' mayoristas',
-              boton: '💳 Ver tarjetas de mayoristas', guardado: 'tarjmay_', iframe: 'fTarjMay', titulo: 'Tarjetas MP' }
+              boton: '💳 Ver tarjetas de mayoristas', guardado: 'tarjmay_', iframe: 'fTarjMay', titulo: 'Tarjetas MP',
+              // 08/12/2026: además, un PDF para compartir con lo de cada día por cliente
+              botonPdf: '📄 PDF por día y cliente (para compartir)' }
 };
 var PG = { mp: { sub: 'analisis', datos: null, esp: null, form: {} },
            clientes: { sub: 'resumen', datos: null, esp: null, form: {} } };
@@ -2460,7 +2462,11 @@ function pintarPg(m) {
     '<span class="chip" onclick="rangoPg(\'mes\')">Este mes</span>' +
     '<span class="chip" onclick="rangoPg(\'mesant\')">Mes anterior</span></div>' +
     '<button class="btn" id="bPagos" onclick="pedirPg(\'' + m + '\')"' + (g.esp ? ' disabled' : '') + '>' +
-    (g.esp ? 'Armando…' : c.boton) + '</button>' +
+    (g.esp && !g.esp.pdf ? 'Armando…' : c.boton) + '</button>' +
+    (c.botonPdf ? '<button class="btn sec" id="bPagosPdf" onclick="pedirPg(\'' + m + '\',true)"' +
+                  (g.esp ? ' disabled' : '') + '>' + (g.esp && g.esp.pdf ? 'Armando el PDF…' : c.botonPdf) + '</button>' : '') +
+    (g.pdf ? '<button class="btn" onclick="compartirPdf(\'' + m + '\')">📤 Compartir ' + esc(g.pdf.nombre) +
+             '</button>' : '') +
     '<div class="ped-sub" id="pEstado" style="margin-top:8px">' + esc(estadoPg(m)) + '</div></div>';
   if (g.datos && g.datos.html) h += '<iframe id="' + c.iframe + '" class="tab-mes" sandbox="allow-scripts" title="' +
                                     esc(c.titulo) + '"></iframe>';
@@ -2479,11 +2485,13 @@ function rangoPg(q) {
 function avisoPg(m, msg) {
   if (TAB_VISTA !== m || !enPagos(m)) return;
   var b = $('bPagos'), e = $('pEstado');
-  if (b) { b.disabled = !!PG[m].esp; b.textContent = PG[m].esp ? 'Armando…' : PG_CFG[m].boton; }
+  var esp = PG[m].esp, bp = $('bPagosPdf');
+  if (b) { b.disabled = !!esp; b.textContent = esp && !esp.pdf ? 'Armando…' : PG_CFG[m].boton; }
+  if (bp) { bp.disabled = !!esp; bp.textContent = esp && esp.pdf ? 'Armando el PDF…' : PG_CFG[m].botonPdf; }
   if (e) e.textContent = msg || estadoPg(m);
 }
 
-function pedirPg(m) {
+function pedirPg(m, pdf) {
   var g = PG[m];
   if (g.esp) return;
   var a = $('pDesde').value, b = $('pHasta').value;
@@ -2491,9 +2499,11 @@ function pedirPg(m) {
   if (a > b) { var t = a; a = b; b = t; }
   g.form = { desde: a, hasta: b };
   var f = function (x) { var p = x.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; };
-  var datos = f(a) + ' ' + f(b) + PG_CFG[m].extra;
-  var detalle = 'del ' + f(a) + ' al ' + f(b) + (PG_CFG[m].extra ? ' - solo mayoristas' : '')   // sin "·": el Apps Script no lo acepta;
-  g.esp = { desde: Date.now(), rango: f(a) + ' ' + f(b), detalle: detalle, id: null };
+  var datos = f(a) + ' ' + f(b) + PG_CFG[m].extra + (pdf ? ' pdf' : '');
+  // sin "·" ni tildes raras: el Apps Script (limpiarDatos_) los rechaza
+  var detalle = 'del ' + f(a) + ' al ' + f(b) + (PG_CFG[m].extra ? ' - solo mayoristas' : '') +
+                (pdf ? ' - PDF por dia' : '');
+  g.esp = { desde: Date.now(), rango: f(a) + ' ' + f(b), detalle: detalle, id: null, pdf: !!pdf };
   avisoPg(m);
   api('pedir', { clave: 'pagos_clientes', datos: datos, detalle: detalle }).then(function (d) {
     DATA.robot = d.robot; DATA.pedidos = d.pedidos; pintarEstado(); pintarPedidos(); programar();
@@ -2537,8 +2547,31 @@ function seguirPg(m) {
   }, 5000);
 }
 
+function compartirPdf(m) {
+  var a = PG[m].pdf;
+  if (!a) return;
+  var bin = atob(a.base64), bytes = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  var file = null;
+  try { file = new File([bytes], a.nombre, { type: 'application/pdf' }); } catch (e) { /* navegador viejo */ }
+  if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+    navigator.share({ files: [file], title: a.nombre }).catch(function () { /* canceló */ });
+  } else {
+    guardarArchivo(a);
+  }
+}
+
 function traerPg(m, p) {
   var g = PG[m], idx = -1;
+  if (g.esp.pdf) {                // el PDF para compartir: queda un botón para mandarlo (compartir pide un toque)
+    (p.archivos || []).forEach(function (a, i) { if (/\.pdf$/i.test(a.nombre)) idx = i; });
+    if (idx < 0) { g.esp = null; avisoPg(m, p.mensaje || 'No hay datos para ese período.'); return; }
+    return api('archivo', { id: p.id, indice: idx }).then(function (a) {
+      g.pdf = a; g.esp = null;
+      if (TAB_VISTA === m && enPagos(m)) pintarPg(m);
+      toast('PDF listo: tocá Compartir');
+    }).catch(function (e) { g.esp = null; avisoPg(m, e.message || String(e)); });
+  }
   (p.archivos || []).forEach(function (a, i) { if (/\.html?$/i.test(a.nombre)) idx = i; });
   if (idx < 0) { g.esp = null; avisoPg(m, p.mensaje || 'No hay datos para ese período.'); return; }
   api('archivo', { id: p.id, indice: idx }).then(function (a) {
