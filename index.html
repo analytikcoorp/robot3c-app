@@ -432,6 +432,15 @@
   .cual-tab button { flex: 1 0 auto; border: 1px solid var(--line-fuerte); background: var(--card);
     color: var(--muted); border-radius: 10px; padding: 9px 12px; font-size: 13.5px; font-weight: 700;
     cursor: pointer; white-space: nowrap; }
+  /* Finanzas › MP: solapas internas Análisis / Pagos Clientes (08/12/2026). No son sticky: la
+     fila de arriba (Bancos, MP, …) ya lo es y dos filas pegadas se pisaban. */
+  .mp-sub { display: flex; gap: 6px; margin: -2px 0 12px; }
+  .mp-sub button { flex: 1; border: 1px solid var(--line-fuerte); background: var(--card-2); color: var(--muted);
+    border-radius: 10px; padding: 8px 10px; font-size: 13px; font-weight: 700; cursor: pointer; }
+  .mp-sub button.act { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .pagos-form { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 4px 12px 12px;
+    margin-bottom: 12px; }
+  .pagos-form .btn { width: 100%; justify-content: center; margin-top: 10px; }
   .proy-fijar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: -4px 0 12px;
                 font-size: 12.5px; color: var(--muted); }
   .proy-fijar span { flex-basis: 100%; }
@@ -739,7 +748,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-06 · 3';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-08 · 1';   // se muestra en la pantalla de la cuenta
 var AUTOS = null, USU = null, EDIT = null, PREGS = [], timerPreg = null;
 var HILO = '';        // la charla que sigue lo que se escriba; vacío = empieza una nueva
 var ADENTRO = false;  // la app ya está abierta: no volver a elegir pantalla de arranque
@@ -1117,7 +1126,8 @@ function botonInforme(i) {
 
 function pintarInformes() {
   var porRubro = {}, orden = [];
-  DATA.informes.filter(function (i) { return !esComando(i); }).forEach(function (i) {
+  // "oculto": los usa una pantalla, no van como botón (pagos_clientes, de Finanzas › MP)
+  DATA.informes.filter(function (i) { return !esComando(i) && !i.oculto; }).forEach(function (i) {
     var r = i.rubro || 'Otros';
     if (!porRubro[r]) { porRubro[r] = []; orden.push(r); }
     porRubro[r].push(i);
@@ -2193,7 +2203,7 @@ var MEDIDOR_ALTO =
   'if(document.readyState==="complete")m();else addEventListener("load",m);' +
   'addEventListener("resize",m);setTimeout(m,400);setTimeout(m,1500);})();</scr' + 'ipt>';
 
-var IFRAMES_TAB = ['fMes', 'fBancos', 'fHoy', 'fMp', 'fCheques'];
+var IFRAMES_TAB = ['fMes', 'fBancos', 'fHoy', 'fMp', 'fCheques', 'fPagos', 'fTarjMay'];
 
 /** Carga el HTML en el iframe con el medidor puesto. */
 // Cuándo recibió el servidor cada tablero. Lo anota él, no la notebook: el campo "al" que
@@ -2350,6 +2360,7 @@ function pintarBancos() {
 var MP_HTML = null;
 
 function cargarMp() {
+  if (enPagos('mp')) { pintarPg('mp'); return; }
   if (!MP_HTML) {
     try {
       var g = localStorage.getItem('tabmp_' + ((DATA.usuario && DATA.usuario.email) || ''));
@@ -2357,7 +2368,7 @@ function cargarMp() {
     } catch (e) { /* sin guardado */ }
   }
   if (MP_HTML) pintarMp();
-  else $('vTablero').innerHTML = tabsVista() + '<div class="vacio">Buscando el tablero de MP…</div>';
+  else $('vTablero').innerHTML = tabsVista() + subPg('mp') + '<div class="vacio">Buscando el tablero de MP…</div>';
   api('tablero_mp').then(function (d) {
     PUBLICADO['mp'] = d.pub || PUBLICADO['mp'] || '';
     if (TAB_VISTA !== 'mp') return;
@@ -2369,17 +2380,173 @@ function cargarMp() {
     var nuevo = !MP_HTML || MP_HTML.html !== d.html;
     MP_HTML = { html: d.html, al: d.al || '' };
     guardarLocal('tabmp_', MP_HTML);
-    if (nuevo) pintarMp();
+    if (nuevo && !enPagos('mp')) pintarMp();   // si está en Pagos Clientes, no le borra el formulario
   }).catch(function (e) {
     if (!MP_HTML) $('vTablero').innerHTML = tabsVista() + '<div class="vacio">' + esc(e.message || e) + '</div>';
   });
 }
 
 function pintarMp() {
+  if (enPagos('mp')) return pintarPg('mp');
   // sin aviso de atraso: el análisis sale los días hábiles y el período va adentro del tablero
-  $('vTablero').innerHTML = tabsVista() + barraTablero('mp') +
+  $('vTablero').innerHTML = tabsVista() + subPg('mp') + barraTablero('mp') +
     '<iframe id="fMp" class="tab-mes" sandbox="allow-scripts" title="Mercado Pago"></iframe>';
   meterTablero('fMp', MP_HTML.html);
+}
+
+// ---------------------------------------------------------------- Tarjetas a pedido (08/12/2026)
+// Pedidos de Ana:
+//  - Finanzas › MP: solapas "Análisis MP" (el tablero de siempre) y "Pagos Clientes": Mercado Pago del
+//    período elegido (total por empresa y ventas por local y por cliente), lo mismo que el informe
+//    Tarjetas Clientes.
+//  - Cta Cte › Clientes: solapas "Resumen" (el tablero de saldos de siempre) y "Tarjetas MP": lo mismo,
+//    pero solo los mayoristas.
+// No hay un tablero publicado de antemano: cada vez se le pide al robot (receta pagos_clientes, que no
+// aparece en la grilla de informes; con «mayoristas» arma solo esa parte) y lo que devuelve es un HTML,
+// que se trae con 'archivo' y se muestra en un iframe aislado, como los demás tableros. No hizo falta
+// tocar el Apps Script.
+var PG_CFG = {
+  mp:       { subs: [['analisis', 'Análisis MP'], ['pagos', 'Pagos Clientes']], extra: '',
+              boton: '💳 Ver pagos de clientes', guardado: 'pagoscli_', iframe: 'fPagos', titulo: 'Pagos Clientes' },
+  clientes: { subs: [['resumen', 'Resumen'], ['pagos', 'Tarjetas MP']], extra: ' mayoristas',
+              boton: '💳 Ver tarjetas de mayoristas', guardado: 'tarjmay_', iframe: 'fTarjMay', titulo: 'Tarjetas MP' }
+};
+var PG = { mp: { sub: 'analisis', datos: null, esp: null, form: {} },
+           clientes: { sub: 'resumen', datos: null, esp: null, form: {} } };
+
+/** Las solapas solo aparecen si esa persona tiene el botón del robot (es solo para administradores). */
+function puedePg() { return (DATA.informes || []).some(function (x) { return x.clave === 'pagos_clientes'; }); }
+function enPagos(m) { return !!PG[m] && PG[m].sub === 'pagos' && puedePg(); }
+
+function subPg(m) {
+  if (!puedePg()) return '';
+  return '<div class="mp-sub">' + PG_CFG[m].subs.map(function (v) {
+    return '<button class="' + (PG[m].sub === v[0] ? 'act' : '') + '" onclick="verPgSub(\'' + m + '\',\'' + v[0] +
+           '\')">' + v[1] + '</button>';
+  }).join('') + '</div>';
+}
+
+function verPgSub(m, s) {
+  PG[m].sub = s;
+  if (s === 'pagos') return pintarPg(m);
+  if (m === 'mp') { if (MP_HTML) pintarMp(); else cargarMp(); }
+  else cargarTabClientes();
+}
+
+function estadoPg(m) {
+  var g = PG[m];
+  if (g.esp) return 'El robot está armando el tablero: tarda alrededor de un minuto (la primera vez, varios).';
+  if (g.datos && g.datos.rango) return 'Mostrando del ' + g.datos.rango.replace(' ', ' al ') + '.';
+  return 'Elegí el período y tocá el botón.';
+}
+
+function pintarPg(m) {
+  var g = PG[m], c = PG_CFG[m];
+  if (!g.datos) {
+    try {
+      var x = localStorage.getItem(c.guardado + ((DATA.usuario && DATA.usuario.email) || ''));
+      if (x) g.datos = JSON.parse(x);
+    } catch (e) { /* sin guardado */ }
+  }
+  var ayer = new Date(Date.now() - 86400000);
+  var d0 = g.form.desde || iso(new Date(ayer.getFullYear(), ayer.getMonth(), 1));
+  var d1 = g.form.hasta || iso(ayer);
+  var h = tabsVista() + subPg(m) + '<div class="pagos-form">' +
+    '<div class="fila2"><div><label>Desde</label><input type="date" id="pDesde" value="' + d0 + '"></div>' +
+    '<div><label>Hasta</label><input type="date" id="pHasta" value="' + d1 + '"></div></div>' +
+    '<div class="chips"><span class="chip" onclick="rangoPg(\'ayer\')">Ayer</span>' +
+    '<span class="chip" onclick="rangoPg(\'mes\')">Este mes</span>' +
+    '<span class="chip" onclick="rangoPg(\'mesant\')">Mes anterior</span></div>' +
+    '<button class="btn" id="bPagos" onclick="pedirPg(\'' + m + '\')"' + (g.esp ? ' disabled' : '') + '>' +
+    (g.esp ? 'Armando…' : c.boton) + '</button>' +
+    '<div class="ped-sub" id="pEstado" style="margin-top:8px">' + esc(estadoPg(m)) + '</div></div>';
+  if (g.datos && g.datos.html) h += '<iframe id="' + c.iframe + '" class="tab-mes" sandbox="allow-scripts" title="' +
+                                    esc(c.titulo) + '"></iframe>';
+  $('vTablero').innerHTML = h;
+  if (g.datos && g.datos.html) meterTablero(c.iframe, g.datos.html);
+}
+
+function rangoPg(q) {
+  var h = new Date(), a, b;
+  if (q === 'ayer') { a = b = new Date(Date.now() - 86400000); }
+  if (q === 'mes') { a = new Date(h.getFullYear(), h.getMonth(), 1); b = h; }
+  if (q === 'mesant') { a = new Date(h.getFullYear(), h.getMonth() - 1, 1); b = new Date(h.getFullYear(), h.getMonth(), 0); }
+  $('pDesde').value = iso(a); $('pHasta').value = iso(b);
+}
+
+function avisoPg(m, msg) {
+  if (TAB_VISTA !== m || !enPagos(m)) return;
+  var b = $('bPagos'), e = $('pEstado');
+  if (b) { b.disabled = !!PG[m].esp; b.textContent = PG[m].esp ? 'Armando…' : PG_CFG[m].boton; }
+  if (e) e.textContent = msg || estadoPg(m);
+}
+
+function pedirPg(m) {
+  var g = PG[m];
+  if (g.esp) return;
+  var a = $('pDesde').value, b = $('pHasta').value;
+  if (!a || !b) { toast('Elegí las dos fechas.'); return; }
+  if (a > b) { var t = a; a = b; b = t; }
+  g.form = { desde: a, hasta: b };
+  var f = function (x) { var p = x.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; };
+  var datos = f(a) + ' ' + f(b) + PG_CFG[m].extra;
+  var detalle = 'del ' + f(a) + ' al ' + f(b) + (PG_CFG[m].extra ? ' · solo mayoristas' : '');
+  g.esp = { desde: Date.now(), rango: f(a) + ' ' + f(b), detalle: detalle, id: null };
+  avisoPg(m);
+  api('pedir', { clave: 'pagos_clientes', datos: datos, detalle: detalle }).then(function (d) {
+    DATA.robot = d.robot; DATA.pedidos = d.pedidos; pintarEstado(); pintarPedidos(); programar();
+    if (g.esp) g.esp.id = pedidoPg(m);
+    seguirPg(m);
+  }).catch(function (e) {
+    g.esp = null; avisoPg(m); toast(e.message || e);
+  });
+}
+
+function pedidoPg(m) {
+  var e = PG[m].esp;
+  var i = DATA.informes.filter(function (x) { return x.clave === 'pagos_clientes'; })[0];
+  var nombre = i ? i.nombre : 'Pagos Clientes';
+  var p = DATA.pedidos.filter(function (x) {
+    return x.informe === nombre && x.detalle === e.detalle && x.creado >= e.desde - 120000;
+  })[0];
+  return p ? p.id : null;
+}
+
+function seguirPg(m) {
+  var g = PG[m];
+  if (!g.esp) return;
+  clearTimeout(g.esp.t);
+  g.esp.t = setTimeout(function () {
+    if (!g.esp) return;
+    api('refrescar').then(function (d) {
+      DATA.robot = d.robot; DATA.pedidos = d.pedidos; pintarEstado(); pintarPedidos();
+      if (!g.esp) return;
+      if (!g.esp.id) g.esp.id = pedidoPg(m);
+      var p = DATA.pedidos.filter(function (x) { return x.id === g.esp.id; })[0];
+      if (p && p.estado === 'listo') return traerPg(m, p);
+      if (p && (p.estado === 'error' || p.estado === 'cancelado')) {
+        g.esp = null; avisoPg(m, p.mensaje || 'No se pudo armar.'); return;
+      }
+      if (Date.now() - g.esp.desde > 15 * 60000) {
+        g.esp = null; avisoPg(m, 'El robot no respondió. Fijate en Mis informes y probá de nuevo.'); return;
+      }
+      seguirPg(m);
+    }).catch(function () { seguirPg(m); });
+  }, 5000);
+}
+
+function traerPg(m, p) {
+  var g = PG[m], idx = -1;
+  (p.archivos || []).forEach(function (a, i) { if (/\.html?$/i.test(a.nombre)) idx = i; });
+  if (idx < 0) { g.esp = null; avisoPg(m, p.mensaje || 'No hay datos para ese período.'); return; }
+  api('archivo', { id: p.id, indice: idx }).then(function (a) {
+    var bin = atob(a.base64), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    g.datos = { html: new TextDecoder('utf-8').decode(bytes), rango: g.esp.rango };
+    g.esp = null;
+    guardarLocal(PG_CFG[m].guardado, g.datos);
+    if (TAB_VISTA === m && enPagos(m)) pintarPg(m);
+  }).catch(function (e) { g.esp = null; avisoPg(m, e.message || String(e)); });
 }
 
 // ---------------------------------------------------------------- cheques a ingresar (16/11/2026)
@@ -2519,17 +2686,17 @@ function cargarTableroHtml(clave, titulo, cuando) {
     } catch (e) { /* sin guardado */ }
   }
   if (guardado) pintarTableroHtml(clave, titulo);
-  else $('vTablero').innerHTML = tabsVista() + barraTablero(clave) +
+  else $('vTablero').innerHTML = tabsVista() + subDe(clave) + barraTablero(clave) +
     '<div class="vacio">Buscando el tablero…</div>';
   api('tablero_' + clave).then(function (d) {
     PUBLICADO[clave] = d.pub || PUBLICADO[clave] || '';
-    if (TAB_VISTA !== clave) return;
+    if (TAB_VISTA !== clave || enPagos(clave)) return;
     if (!d.html) {
       if (!HTML_TAB[clave]) {
         // Con la barra, no sin ella: si el tablero nunca se publicó, esta pantalla era la
         // única que se veía y no traía el botón Actualizar, así que no había manera de
         // publicarlo por primera vez desde la app (02/12/2026).
-        $('vTablero').innerHTML = tabsVista() + barraTablero(clave) +
+        $('vTablero').innerHTML = tabsVista() + subDe(clave) + barraTablero(clave) +
           '<div class="vacio">Todavía no llegó el tablero. ' + esc(cuando) + '</div>';
       }
       return;
@@ -2546,10 +2713,13 @@ function cargarTableroHtml(clave, titulo, cuando) {
   });
 }
 
+/** Solapas internas del tablero (hoy solo Cta Cte › Clientes: Resumen / Tarjetas MP). */
+function subDe(clave) { return clave === 'clientes' ? subPg('clientes') : ''; }
+
 function pintarTableroHtml(clave, titulo) {
   var id = 'fTab_' + clave;
   if (IFRAMES_TAB.indexOf(id) < 0) IFRAMES_TAB.push(id);   // para que lo mida el medidor de alto
-  $('vTablero').innerHTML = tabsVista() + barraTablero(clave) +
+  $('vTablero').innerHTML = tabsVista() + subDe(clave) + barraTablero(clave) +
     '<iframe id="' + id + '" class="tab-mes" sandbox="allow-scripts" title="' + esc(titulo) + '"></iframe>';
   meterTablero(id, HTML_TAB[clave].html);
 }
@@ -2558,6 +2728,7 @@ function pintarTableroHtml(clave, titulo) {
    la pantalla de consultas. Estos llevan "Tab" adelante para no pisarlo — la primera
    versión lo pisó y se llevaba puestas las dos cosas sin tirar ningún error. */
 function cargarTabClientes() {
+  if (enPagos('clientes')) { pintarPg('clientes'); return; }
   cargarTableroHtml('clientes', 'Saldos de clientes',
     'Lo arma la notebook todas las noches con los saldos de 3C.');
 }
