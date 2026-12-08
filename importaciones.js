@@ -132,8 +132,9 @@ var IMP = (function () {
     var nombreFiltro = (chips.filter(function (c) { return c[0] === E.filtro; })[0] || ['', 'En curso'])[1];
     var opcM = 'display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 14px;border:0;border-top:1px solid var(--line,#d5deea);background:transparent;font-size:15px;font-weight:700;color:var(--accent,#3f5a80);cursor:pointer';
     var h = '<h2 class="vt" style="display:flex;align-items:center;gap:8px">Importaciones' +
-      (E.perm.cargar ? '<button class="chip" style="margin-left:auto;padding:2px 11px;font-size:19px;line-height:1.2;text-transform:none" title="Nueva operación" onclick="IMP.nueva()">＋</button>' : '') +
-      (E.perm.admin ? '<button class="chip' + (E.menu ? ' act' : '') + '" style="' + (E.perm.cargar ? '' : 'margin-left:auto;') + 'padding:2px 11px;font-size:19px;line-height:1.2;text-transform:none" title="Configuración" onclick="IMP.menu()">⚙</button>' : '') + '</h2>' +
+      (E.perm.dinero ? '<button class="chip" style="margin-left:auto;padding:2px 11px;font-size:14px;text-transform:none" title="Caja: cuentas y movimientos" onclick="IMP.caja()">Caja</button>' : '') +
+      (E.perm.cargar ? '<button class="chip" style="' + (E.perm.dinero ? '' : 'margin-left:auto;') + 'padding:2px 11px;font-size:19px;line-height:1.2;text-transform:none" title="Nueva operación" onclick="IMP.nueva()">＋</button>' : '') +
+      (E.perm.admin ? '<button class="chip' + (E.menu ? ' act' : '') + '" style="' + (E.perm.cargar || E.perm.dinero ? '' : 'margin-left:auto;') + 'padding:2px 11px;font-size:19px;line-height:1.2;text-transform:none" title="Configuración" onclick="IMP.menu()">⚙</button>' : '') + '</h2>' +
       (E.perm.admin && E.menu ? '<div style="background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;overflow:hidden;margin:0 0 10px">' +
         '<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;padding:10px 14px 8px">Configuración</div>' +
         '<button style="' + opcM + '" onclick="IMP.menuIr(\'mail\')"><span style="font-size:18px">✉</span><span style="flex:1">Mailing<div class="ped-sub" style="font-weight:400;margin:0">Despachante, destinatarios y texto del mail</div></span><span style="color:#8aa0bd">›</span></button>' +
@@ -1357,7 +1358,128 @@ var IMP = (function () {
       .then(function () { toast('Guardado'); cerrarHoja(); }).catch(function (e) { toast(e.message); });
   }
 
+  // ------------------------------------------------------------ caja (cuentas y movimientos en USD)
+  var CJ = { cuentas: [], saldos: {}, cuenta: null, movs: [], mes: '', q: '', n: 80 };
+  var CJ_TIPOS = [['ingreso', 'Ingreso'], ['egreso', 'Egreso'], ['comision', 'Comisión'], ['ajuste', 'Ajuste']];
+  function cajaOp(id) { return id ? (E.ops || []).filter(function (o) { return o.id === id; })[0] : null; }
+  function cajaOpTxt(o) { return o ? (o.op_numero ? 'OP ' + o.op_numero : ((o.pedido || {}).codigo_interno || 'Sin OP')) : ''; }
+  function caja() {
+    $('vImport').innerHTML = '<div class="vacio">Cargando caja…</div>';
+    var ops = (E.ops && E.ops.length) ? Promise.resolve(E.ops)
+      : rest('operaciones?select=id,op_numero,estado_id,pedido:pedidos(codigo_interno,producto)&order=creado_en.desc').then(function (r) { E.ops = r; return r; });
+    Promise.all([rest('cuentas?select=id,nombre,tipo,moneda&activa=is.true&order=nombre'), rest('v_saldo_cuentas?select=id,saldo'), ops]).then(function (r) {
+      CJ.cuentas = r[0]; CJ.saldos = {}; r[1].forEach(function (s) { CJ.saldos[s.id] = Number(s.saldo); });
+      if (!CJ.cuenta || !CJ.cuentas.some(function (x) { return x.id === CJ.cuenta; })) {
+        var lm = CJ.cuentas.filter(function (x) { return x.nombre === 'L&M'; })[0];
+        CJ.cuenta = lm ? lm.id : (CJ.cuentas.length ? CJ.cuentas[0].id : null);
+      }
+      return cajaCargar();
+    }).catch(function (e) { $('vImport').innerHTML = '<div class="vacio">' + esc(e.message === 'sin_sesion' ? 'Cerrá sesión y volvé a entrar para conectar Importaciones.' : e.message) + '</div>'; });
+  }
+  function cajaCargar() {
+    if (!CJ.cuenta) { cajaPintar(); return Promise.resolve(); }
+    return rest('caja_movimientos?cuenta_id=eq.' + CJ.cuenta + '&select=id,cuenta_id,fecha,tipo,detalle,importe,tipo_cambio,importe_ars,operacion_id,pago_id,fila,creado_en&order=fecha.desc,fila.desc.nullslast,creado_en.desc&limit=3000')
+      .then(function (m) { CJ.movs = m; CJ.n = 80; cajaPintar(); });
+  }
+  function cajaCuenta(id) { CJ.cuenta = id; CJ.mes = ''; CJ.q = ''; cajaCargar().catch(function (e) { toast(e.message || e); }); }
+  function cajaMes(v) { CJ.mes = v; CJ.n = 80; cajaPintar(); }
+  function cajaBuscar(v) { CJ.q = v; CJ.n = 80; cajaPintar(); }
+  function cajaMas() { CJ.n += 80; cajaPintar(); }
+  function cajaPintar() {
+    var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0;min-width:0;overflow-wrap:anywhere';
+    var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px';
+    var cu = CJ.cuentas.filter(function (x) { return x.id === CJ.cuenta; })[0] || {};
+    var meses = {}, saldo = 0;
+    CJ.movs.forEach(function (m) { meses[m.fecha.slice(0, 7)] = 1; saldo += Number(m.importe); });
+    var q = norm(CJ.q);
+    var lista = CJ.movs.filter(function (m) {
+      if (CJ.mes && m.fecha.slice(0, 7) !== CJ.mes) return false;
+      if (!q) return true;
+      var o = cajaOp(m.operacion_id);
+      return norm(m.detalle + ' ' + cajaOpTxt(o) + ' ' + (o && o.pedido ? o.pedido.producto || '' : '')).indexOf(q) >= 0;
+    });
+    var t = { ingreso: 0, egreso: 0, comision: 0, ajuste: 0 };
+    lista.forEach(function (m) { t[m.tipo] = (t[m.tipo] || 0) + Number(m.importe); });
+    var h = '<h2 class="vt" style="display:flex;align-items:center;gap:8px">Caja' +
+      '<button class="chip" style="margin-left:auto;padding:2px 11px;font-size:14px;text-transform:none" onclick="IMP.abrir()">‹ Importaciones</button>' +
+      (E.perm.dinero ? '<button class="chip" style="padding:2px 11px;font-size:19px;line-height:1.2;text-transform:none" title="Nuevo movimiento" onclick="IMP.cajaEditar(\'\')">＋</button>' : '') + '</h2>';
+    h += '<div style="' + rec + '"><div style="' + tit + '">Cuenta</div>' +
+      '<select style="width:100%" onchange="IMP.cajaCuenta(this.value)">' + CJ.cuentas.map(function (c) {
+        return '<option value="' + c.id + '"' + (c.id === CJ.cuenta ? ' selected' : '') + '>' + esc(c.nombre) + ' · ' + fmt(CJ.saldos[c.id] || 0) + ' ' + esc(c.moneda) + '</option>'; }).join('') + '</select>' +
+      '<div style="font-size:22px;font-weight:800;margin-top:8px;color:' + (saldo < 0 ? 'var(--bad,#e5484d)' : 'inherit') + '">' + fmt(saldo) + ' ' + esc(cu.moneda || 'USD') + '</div>' +
+      '<div class="ped-sub" style="margin:2px 0 0">Saldo de la cuenta · ' + CJ.movs.length + ' movimientos</div></div>';
+    h += '<input class="buscar" placeholder="Buscar detalle, OP o producto" value="' + esc(CJ.q) + '" oninput="IMP.cajaBuscar(this.value)" id="cjQ">' +
+      '<select style="width:100%;margin:6px 0" onchange="IMP.cajaMes(this.value)"><option value="">Todos los meses</option>' +
+      Object.keys(meses).sort().reverse().map(function (k) { return '<option value="' + k + '"' + (CJ.mes === k ? ' selected' : '') + '>' + k.slice(5) + '/' + k.slice(0, 4) + '</option>'; }).join('') + '</select>' +
+      '<div class="ped-sub" style="margin:0 0 6px">' + (CJ.mes || q ? 'En este filtro: ' : 'Totales: ') + 'ingresos ' + fmt(t.ingreso) + ' · egresos ' + fmt(-t.egreso) + ' · comisiones ' + fmt(-t.comision) + (t.ajuste ? ' · ajustes ' + fmt(t.ajuste) : '') + '</div>';
+    h += lista.length ? lista.slice(0, CJ.n).map(function (m) {
+      var v = Number(m.importe), o = cajaOp(m.operacion_id);
+      return '<div class="pedido" onclick="IMP.cajaEditar(\'' + m.id + '\')" style="cursor:pointer">' +
+        '<div class="ped-top"><span class="ped-nom" style="font-size:14px">' + esc(m.detalle) + '</span>' +
+        '<span style="font-weight:800;white-space:nowrap;color:' + (v < 0 ? 'var(--bad,#e5484d)' : 'var(--ok,#2e9e5b)') + '">' + (v > 0 ? '+' : '') + fmt(v) + '</span></div>' +
+        '<div class="ped-sub">' + esc(fecha(m.fecha)) + ' · ' + esc((CJ_TIPOS.filter(function (k) { return k[0] === m.tipo; })[0] || ['', m.tipo])[1]) +
+        (o ? ' · <b>' + esc(cajaOpTxt(o)) + '</b>' : '') + (m.pago_id ? ' · pago' : '') + (m.tipo_cambio ? ' · TC ' + fmt(m.tipo_cambio) : '') + '</div></div>';
+    }).join('') + (lista.length > CJ.n ? '<button class="btn sec" style="width:100%;margin:8px 0" onclick="IMP.cajaMas()">Ver más (' + (lista.length - CJ.n) + ')</button>' : '')
+      : '<div class="vacio">No hay movimientos para este filtro.</div>';
+    $('vImport').innerHTML = h;
+    var i = $('cjQ'); if (i && CJ.q) { i.focus(); i.setSelectionRange(CJ.q.length, CJ.q.length); }
+  }
+  function cajaEditar(id) {
+    var x = CJ.movs.filter(function (m) { return m.id === id; })[0], nuevo = !x;
+    if (nuevo) x = { cuenta_id: CJ.cuenta, tipo: 'egreso', fecha: hoyIso(), detalle: '', importe: '', operacion_id: null, pago_id: null, tipo_cambio: null, importe_ars: null };
+    var v = x.importe === '' ? '' : (x.tipo === 'ajuste' ? Number(x.importe) : Math.abs(Number(x.importe)));
+    var ops = (E.ops || []).slice().sort(function (a, b) { return String(b.op_numero || '').localeCompare(String(a.op_numero || ''), 'es', { numeric: true }); });
+    CJ.pagoPrev = x.pago_id ? { fecha: x.fecha, monto: Math.abs(Number(x.importe)) } : null;
+    $('hoja').innerHTML = '<h2 class="vt">' + (nuevo ? 'Nuevo movimiento' : 'Editar movimiento') + CRUZ + '</h2>' +
+      '<div class="sub">Cuenta</div><select id="cjCu" style="width:100%">' + CJ.cuentas.map(function (c) { return '<option value="' + c.id + '"' + (c.id === x.cuenta_id ? ' selected' : '') + '>' + esc(c.nombre) + '</option>'; }).join('') + '</select>' +
+      '<div class="sub">Tipo</div><select id="cjTi" style="width:100%" onchange="IMP.cajaForm()">' + CJ_TIPOS.map(function (k) { return '<option value="' + k[0] + '"' + (k[0] === x.tipo ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select>' +
+      dato('cjFec', 'Fecha', x.fecha, 'date') + dato('cjImp', 'Importe (USD)' + (x.tipo === 'ajuste' ? ' · con signo' : ''), v, 'number') + dato('cjDet', 'Detalle', x.detalle) +
+      '<div id="cjIng">' + dato('cjArs', 'Pesos enviados (ARS), si corresponde', x.importe_ars, 'number') + dato('cjTc', 'Tipo de cambio (se calcula si dejás vacío)', x.tipo_cambio, 'number') + '</div>' +
+      '<div id="cjEgr"><div class="sub">Operación</div><select id="cjOp" style="width:100%"><option value="">— ninguna —</option>' + ops.map(function (o) {
+        return '<option value="' + o.id + '"' + (o.id === x.operacion_id ? ' selected' : '') + '>' + esc(cajaOpTxt(o) + ((o.pedido || {}).producto ? ' · ' + o.pedido.producto : '')) + '</option>'; }).join('') + '</select>' +
+      (!x.pago_id ? '<div id="cjPg" style="margin-top:8px"><label style="display:flex;align-items:center;gap:8px;font-size:14px"><input type="checkbox" id="cjPgOn" style="width:18px;height:18px" checked> Registrar también como pago al proveedor de esa operación</label>' +
+        '<div class="sub">Tipo de pago</div><select id="cjPgCon" style="width:100%"><option>Seña</option><option>Pago</option><option>Saldo</option></select></div>'
+        : '<div class="ped-sub" style="margin:8px 0 0">Vinculado a un pago de la operación: si cambiás la fecha o el importe, se actualiza también el pago.</div>') + '</div>' +
+      '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="IMP.cajaGuardar(\'' + (nuevo ? '' : id) + '\')">Guardar</button><button class="btn sec" onclick="cerrarHoja()">Cancelar</button>' +
+      (nuevo ? '' : '<button class="btn sec" style="margin-left:auto;color:#e5484d" onclick="IMP.cajaBorrar(\'' + id + '\')">Sacar</button>') + '</div>';
+    cajaForm();
+    $('velo').style.display = 'block'; requestAnimationFrame(function () { $('hoja').className = 'hoja abierta'; });
+  }
+  function cajaForm() {
+    var ti = $('cjTi').value;
+    $('cjIng').style.display = ti === 'ingreso' ? 'block' : 'none';
+    $('cjEgr').style.display = (ti === 'egreso' || ti === 'comision') ? 'block' : 'none';
+    var pg = $('cjPg'); if (pg) pg.style.display = ti === 'egreso' ? 'block' : 'none';
+  }
+  function cajaGuardar(id) {
+    var ti = $('cjTi').value, m = Number(vv('cjImp'));
+    if (!vv('cjFec') || !vv('cjDet') || !(ti === 'ajuste' ? m !== 0 : m > 0)) { toast('Poné fecha, detalle e importe'); return; }
+    var imp = ti === 'ingreso' ? Math.abs(m) : ti === 'ajuste' ? m : -Math.abs(m);
+    var ars = ti === 'ingreso' && vv('cjArs') !== '' ? Number(vv('cjArs')) : null, tc = ti === 'ingreso' && vv('cjTc') !== '' ? Number(vv('cjTc')) : null;
+    if (ars != null && tc == null && imp > 0) tc = Math.round(ars / imp * 10000) / 10000;
+    var opId = (ti === 'egreso' || ti === 'comision') ? nul($('cjOp').value) : null;
+    var c = { cuenta_id: $('cjCu').value, tipo: ti, fecha: vv('cjFec'), detalle: vv('cjDet'), importe: imp, importe_ars: ars, tipo_cambio: tc, operacion_id: opId };
+    var q;
+    if (id) {
+      var x = CJ.movs.filter(function (k) { return k.id === id; })[0];
+      q = rest('caja_movimientos?id=eq.' + id, { metodo: 'PATCH', cuerpo: c });
+      if (x && x.pago_id && ti === 'egreso' && (c.fecha !== x.fecha || Math.abs(imp) !== Math.abs(Number(x.importe))))
+        q = q.then(function () { return rest('pagos_operacion?id=eq.' + x.pago_id, { metodo: 'PATCH', cuerpo: { fecha: c.fecha, monto: Math.abs(imp) } }); });
+    } else if (ti === 'egreso' && opId && $('cjPgOn') && $('cjPgOn').checked) {
+      q = rest('pagos_operacion', { metodo: 'POST', devolver: true, cuerpo: { operacion_id: opId, fecha: c.fecha, concepto: $('cjPgCon').value, monto: Math.abs(imp), moneda: 'USD', comentario: 'Registrado desde Caja', creado_por: ses && ses.uid } })
+        .then(function (r) { c.pago_id = r[0].id; c.creado_por = ses && ses.uid; return rest('caja_movimientos', { metodo: 'POST', cuerpo: c }); });
+    } else { c.creado_por = ses && ses.uid; q = rest('caja_movimientos', { metodo: 'POST', cuerpo: c }); }
+    q.then(function () { if (opId) bitacora(opId, id ? 'caja: movimiento editado' : 'caja: movimiento', { tipo: ti, importe: imp, fecha: c.fecha }); cerrarHoja(); toast('Movimiento guardado'); CJ.cuenta = c.cuenta_id; caja(); })
+      .catch(function (e) { toast(e.message || e); });
+  }
+  function cajaBorrar(id) {
+    var x = CJ.movs.filter(function (k) { return k.id === id; })[0];
+    if (!confirm(x && x.pago_id ? '¿Sacar este movimiento? El pago de la operación no se borra.' : '¿Sacar este movimiento?')) return;
+    rest('caja_movimientos?id=eq.' + id, { metodo: 'DELETE' }).then(function () { cerrarHoja(); toast('Movimiento quitado'); caja(); }).catch(function (e) { toast(e.message || e); });
+  }
+
   return { login: login, iniciar: iniciar, salir: salir, abrir: abrir, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
-           confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail };
+           confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
+           caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaBorrar: cajaBorrar };
 })();
