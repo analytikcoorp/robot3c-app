@@ -753,7 +753,7 @@
     <button class="subcat" id="sLaboral"   hidden onclick="verGrupo('laboral')"><span class="i">👔</span><span class="t">Laboral</span></button>
   </div>
   <button id="tAuto" hidden onclick="ver('auto')"><span class="i">🗓️</span><span class="t">Automáticos</span></button>
-  <button id="tImport" hidden onclick="ver('import')"><span class="i">🚢</span><span class="t">Importaciones</span></button>
+  <button id="tImport" hidden onclick="ver('import')"><span class="i">🚢</span><span class="t">Comex</span></button>
   <button id="tActividad" hidden onclick="ver('actividad')"><span class="i">📊</span><span class="t">Actividad</span></button>
   <button id="tUsuarios" hidden onclick="ver('usuarios')"><span class="i">👤</span><span class="t">Usuarios</span></button>
   <button id="tComandos" hidden onclick="ver('comandos')"><span class="i">🤖</span><span class="t">Comandos</span></button>
@@ -766,13 +766,13 @@
 
 <script src="config.js?v=01-37"></script>
 <script src="proforma.js?v=01-37"></script>
-<script src="importaciones.js?v=01-43"></script>
+<script src="importaciones.js?v=01-44"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-08 · 6';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-08 · 7';   // se muestra en la pantalla de la cuenta
 var AUTOS = null, USU = null, EDIT = null, PREGS = [], timerPreg = null;
 var HILO = '';        // la charla que sigue lo que se escriba; vacío = empieza una nueva
 var ADENTRO = false;  // la app ya está abierta: no volver a elegir pantalla de arranque
@@ -1458,7 +1458,7 @@ function ver(v) {
   if (v === 'preguntar') { pintarPreguntas(); cargarPreguntas(); }
   if (v === 'usuarios') cargarUsuarios();
   if (v === 'actividad') cargarActividad();
-  if (v === 'import' && window.IMP) IMP.abrir();
+  if (v === 'import' && window.IMP) IMP.abrir('dash');
   alPrincipio();
 }
 
