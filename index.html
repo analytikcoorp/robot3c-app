@@ -440,6 +440,8 @@
   .mp-sub button.act { background: var(--accent); border-color: var(--accent); color: #fff; }
   .pagos-form { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 4px 12px 12px;
     margin-bottom: 12px; }
+  .pagos-form .fila2 > div { min-width: 0; }
+  .pagos-form input[type=date] { min-width: 0; max-width: 100%; -webkit-appearance: none; appearance: none; }
   .pagos-form .btn { width: 100%; justify-content: center; margin-top: 10px; }
   .proy-fijar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: -4px 0 12px;
                 font-size: 12.5px; color: var(--muted); }
@@ -748,7 +750,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-08 · 1';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-08 · 2';   // se muestra en la pantalla de la cuenta
 var AUTOS = null, USU = null, EDIT = null, PREGS = [], timerPreg = null;
 var HILO = '';        // la charla que sigue lo que se escriba; vacío = empieza una nueva
 var ADENTRO = false;  // la app ya está abierta: no volver a elegir pantalla de arranque
@@ -2490,7 +2492,7 @@ function pedirPg(m) {
   g.form = { desde: a, hasta: b };
   var f = function (x) { var p = x.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; };
   var datos = f(a) + ' ' + f(b) + PG_CFG[m].extra;
-  var detalle = 'del ' + f(a) + ' al ' + f(b) + (PG_CFG[m].extra ? ' · solo mayoristas' : '');
+  var detalle = 'del ' + f(a) + ' al ' + f(b) + (PG_CFG[m].extra ? ' - solo mayoristas' : '')   // sin "·": el Apps Script no lo acepta;
   g.esp = { desde: Date.now(), rango: f(a) + ' ' + f(b), detalle: detalle, id: null };
   avisoPg(m);
   api('pedir', { clave: 'pagos_clientes', datos: datos, detalle: detalle }).then(function (d) {
