@@ -1366,7 +1366,7 @@ var IMP = (function () {
   function caja() {
     $('vImport').innerHTML = '<div class="vacio">Cargando caja…</div>';
     var ops = (E.ops && E.ops.length) ? Promise.resolve(E.ops)
-      : rest('operaciones?select=id,op_numero,estado_id,pedido:pedidos(codigo_interno,producto)&order=creado_en.desc').then(function (r) { E.ops = r; return r; });
+      : rest('operaciones?select=id,op_numero,estado_id,estado:estados(nombre,es_final),pedido:pedidos(codigo_interno,producto)&order=creado_en.desc').then(function (r) { E.ops = r; return r; });
     Promise.all([rest('cuentas?select=id,nombre,tipo,moneda&activa=is.true&order=nombre'), rest('v_saldo_cuentas?select=id,saldo'), ops]).then(function (r) {
       CJ.cuentas = r[0]; CJ.saldos = {}; r[1].forEach(function (s) { CJ.saldos[s.id] = Number(s.saldo); });
       if (!CJ.cuenta || !CJ.cuentas.some(function (x) { return x.id === CJ.cuenta; })) {
@@ -1457,15 +1457,21 @@ var IMP = (function () {
     if (!sel || !lis) return;
     var o = cajaOp(CJ.op);
     sel.innerHTML = o ? '<div class="ped-sub" style="margin:4px 0"><b>' + esc(cajaOpTxt(o) + ((o.pedido || {}).producto ? ' · ' + o.pedido.producto : '')) + '</b> <a href="#" onclick="IMP.cajaOpElegir(\'\');return false" style="margin-left:8px">quitar</a></div>' : '';
-    if (!q) { lis.innerHTML = ''; return; }
     var t = q.split(/\s+/).filter(Boolean);
+    var vig = function (k) { return !(k.estado && k.estado.es_final); };
     var r = (E.ops || []).filter(function (k) {
+      if (!t.length) return vig(k);
       var h = norm(cajaOpTxt(k) + ' ' + (k.op_numero || '') + ' ' + ((k.pedido || {}).producto || '') + ' ' + ((k.pedido || {}).codigo_interno || ''));
       return t.every(function (w) { return h.indexOf(w) >= 0; });
-    }).sort(function (a, b) { return String(b.op_numero || '').localeCompare(String(a.op_numero || ''), 'es', { numeric: true }); }).slice(0, 8);
-    lis.innerHTML = r.length ? r.map(function (k) {
-      return '<div class="ped" style="padding:8px 10px;cursor:pointer" onclick="IMP.cajaOpElegir(\'' + k.id + '\')">' + esc(cajaOpTxt(k) + ((k.pedido || {}).producto ? ' · ' + k.pedido.producto : '')) + '</div>';
-    }).join('') : '<div class="ped-sub" style="margin:6px 0">Sin coincidencias</div>';
+    }).sort(function (a, b) {
+      if (t.length && vig(a) !== vig(b)) return vig(a) ? -1 : 1;
+      return String(b.op_numero || '').localeCompare(String(a.op_numero || ''), 'es', { numeric: true });
+    });
+    var tot = r.length; r = r.slice(0, t.length ? 8 : 12);
+    lis.innerHTML = (t.length ? '' : '<div class="ped-sub" style="margin:6px 0 2px">Operaciones vigentes</div>') + (r.length ? r.map(function (k) {
+      return '<div class="ped" style="padding:8px 10px;cursor:pointer" onclick="IMP.cajaOpElegir(\'' + k.id + '\')">' + esc(cajaOpTxt(k) + ((k.pedido || {}).producto ? ' · ' + k.pedido.producto : '')) +
+        (k.estado && k.estado.nombre ? ' <span class="ped-sub" style="margin:0">· ' + esc(k.estado.nombre) + '</span>' : '') + '</div>';
+    }).join('') + (tot > r.length ? '<div class="ped-sub" style="margin:4px 0">Hay ' + (tot - r.length) + ' más: escribí para filtrar</div>' : '') : '<div class="ped-sub" style="margin:6px 0">Sin coincidencias</div>');
   }
   function cajaOpElegir(id) {
     CJ.op = id || null; var i = $('cjOpQ'); if (i) i.value = ''; cajaOpBuscar();
