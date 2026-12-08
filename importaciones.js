@@ -156,15 +156,17 @@ var IMP = (function () {
         '<div style="' + rec + ';display:flex;gap:12px">' + bloque('Informadas', T.si, false) + '<div style="width:1px;background:var(--line,#d5deea)"></div>' + bloque('Sin informar', T.no, true) + '</div>' +
         '<div style="' + tit + ';margin:14px 0 6px">Por empresa</div><div style="display:grid;grid-template-columns:minmax(0,1fr);gap:8px">' +
         orden.map(function (k) { var e = emp[k]; return '<div style="' + rec + '"><div style="font-weight:800;font-size:15px;margin-bottom:6px">' + esc(e.n) + '</div><div style="display:flex;gap:12px">' + bloque('Informadas', e.si, false) + '<div style="width:1px;background:var(--line,#d5deea)"></div>' + bloque('Sin informar', e.no, true) + '</div></div>'; }).join('') + '</div>';
-      var pend = []; orden.forEach(function (k) { emp[k].no.l.forEach(function (x) { pend.push({ e: k, x: x }); }); });
-      if (pend.length) {
-        pend.sort(function (a, b) { return a.e < b.e ? -1 : a.e > b.e ? 1 : String(b.x.o.op_numero || '').localeCompare(String(a.x.o.op_numero || ''), 'es', { numeric: true }); });
-        h += '<div style="' + tit + ';margin:14px 0 6px">Sin informar · detalle</div><div style="' + rec + '">' + pend.map(function (r, i) {
-          var o = r.x.o;
-          return '<div style="padding:7px 0;' + (i ? 'border-top:1px solid var(--line,#d5deea);' : '') + 'cursor:pointer" onclick="IMP.ficha(\'' + o.id + '\')"><div style="display:flex;gap:8px;align-items:baseline"><b style="white-space:nowrap">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno || 'Sin OP')) + '</b><span style="flex:1;min-width:0;font-size:13px">' + esc(r.x.prov) + '</span>' + (din ? '<b>' + fmt(r.x.v) + '</b>' : '') + '</div>' +
-            '<div class="ped-sub" style="margin:1px 0 0">' + esc(r.e) + ' · ' + esc(o.estado ? o.estado.nombre : '') + '</div></div>';
-        }).join('') + '</div>';
-      }
+      h += '<div style="' + tit + ';margin:14px 0 6px">Sin informar · detalle por empresa</div>';
+      orden.forEach(function (k) {
+        var l = emp[k].no.l; if (!l.length) return;
+        l.sort(function (a, b) { return String(b.o.op_numero || '').localeCompare(String(a.o.op_numero || ''), 'es', { numeric: true }); });
+        h += '<div style="' + rec + ';margin-bottom:8px"><div style="display:flex;align-items:baseline;gap:8px;margin-bottom:2px"><span style="flex:1;font-weight:800;font-size:15px">' + esc(k) + ' · ' + l.length + '</span>' + (din ? '<b>USD ' + fmt(emp[k].no.v) + '</b>' : '') + '</div>' +
+          l.map(function (x) {
+            var o = x.o;
+            return '<div style="padding:7px 0;border-top:1px solid var(--line,#d5deea);cursor:pointer" onclick="IMP.ficha(\'' + o.id + '\')"><div style="display:flex;gap:8px;align-items:baseline"><b style="white-space:nowrap">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno || 'Sin OP')) + '</b><span style="flex:1;min-width:0;font-size:13px">' + esc(x.prov) + '</span>' + (din ? '<b>' + fmt(x.v) + '</b>' : '') + '</div>' +
+              '<div class="ped-sub" style="margin:1px 0 0">' + esc(o.estado ? o.estado.nombre : '') + '</div></div>';
+          }).join('') + '</div>';
+      });
       h += '<div class="ped-sub" style="margin:6px 2px 0">' + (din ? 'Montos en USD: total de cada operación (ítems más flete interno). Cuenta todas las operaciones, también las terminadas.' : 'Los montos se muestran con permiso de dinero.') + '</div>';
       $('vImport').innerHTML = h;
     }).catch(function (e) { $('vImport').innerHTML = cab + '<div class="vacio">' + esc(e.message || e) + '</div>'; });
