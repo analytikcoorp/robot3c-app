@@ -607,6 +607,28 @@
   .chk input { width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
   .sub { font-size: 11.5px; color: var(--accent-claro); margin: 16px 0 2px; font-weight: 800;
     text-transform: uppercase; letter-spacing: .08em; }
+  /* Permisos en desplegables (Ana, 08/12/2026). Con una lista plana de tildes la pantalla
+     era un muro: ahora cada grupo se abre y se cierra, y lleva su propia casilla "Todos"
+     al lado del título. Esa casilla no abre ni cierra el desplegable porque su click se
+     frena antes de llegar al summary. */
+  details.perm { border: 1px solid var(--line); border-radius: 10px; margin-top: 10px; }
+  details.perm > summary { display: flex; align-items: center; gap: 10px; padding: 11px 12px;
+    cursor: pointer; list-style: none; font-weight: 700; font-size: 14px;
+    -webkit-tap-highlight-color: transparent; }
+  details.perm > summary::-webkit-details-marker { display: none; }
+  .p-fl { color: var(--muted); font-size: 11px; display: inline-block; flex: none;
+    transition: transform .15s ease; }
+  details.perm[open] > summary .p-fl { transform: rotate(90deg); }
+  .p-tit { flex: 1 1 auto; min-width: 0; }
+  .p-cnt { color: var(--muted); font-size: 12px; font-weight: 400; white-space: nowrap; }
+  .p-todos { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600;
+    color: var(--muted); white-space: nowrap; cursor: pointer; margin: 0; }
+  .p-todos input { width: 17px; height: 17px; flex: none; accent-color: var(--accent); }
+  details.perm > .chks, details.perm > .ped-sub { margin: 0 12px 10px; }
+  details.perm > details.perm { border: 0; border-top: 1px solid var(--line);
+    border-radius: 0; margin: 0 12px; }
+  details.perm > details.perm > summary { font-size: 13.5px; font-weight: 600; padding: 9px 0; }
+  details.perm > details.perm > .chks { margin: 0 0 8px; }
   .acciones { display: flex; gap: 10px; margin-top: 18px; }
   .acciones .btn { flex: 1; justify-content: center; padding: 13px; }
   .toast { position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%);
@@ -750,7 +772,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-08 · 4';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-08 · 5';   // se muestra en la pantalla de la cuenta
 var AUTOS = null, USU = null, EDIT = null, PREGS = [], timerPreg = null;
 var HILO = '';        // la charla que sigue lo que se escriba; vacío = empieza una nueva
 var ADENTRO = false;  // la app ya está abierta: no volver a elegir pantalla de arranque
@@ -3229,25 +3251,54 @@ function pintarUsuarios() {
   h += '<div class="ped-acc" style="margin-top:14px"><button class="btn" onclick="editarUsuario(-1)">+ Agregar persona</button></div>';
   $('vUsuarios').innerHTML = h;
 }
-function casillas(lista, permitidos, prefijo) {
+/** Encabezado de un grupo de permisos: flecha, título, cuántas van tildadas y "Todos". */
+function cabPermiso(titulo, clase) {
+  return '<span class="p-fl">\u25b8</span><span class="p-tit">' + esc(titulo) + '</span>' +
+    '<span class="p-cnt" data-cuenta="' + clase + '"></span>' +
+    '<label class="p-todos" onclick="event.stopPropagation()">' +
+    '<input type="checkbox" data-para="' + clase + '" onclick="marcarTodo(this, \'' + clase + '\')">' +
+    'Todos</label>';
+}
+
+/** Un grupo de permisos en desplegable. `grupos` es [{titulo, items:[{clave,nombre}]}]:
+ *  si hay más de uno, cada subgrupo va en su propio desplegable con su "Todos". */
+function bloquePermisos(titulo, nota, clase, grupos, permitidos) {
   var todos = permitidos === '*';
   var ok = todos ? [] : String(permitidos || '').split(',').map(function (x) { return x.trim(); });
-  return lista.map(function (i) {
-    return '<label class="chk"><input type="checkbox" class="' + prefijo + '" value="' + esc(i.clave) + '"' +
-      (todos || ok.indexOf(i.clave) >= 0 ? ' checked' : '') + '>' + esc(i.nombre) + '</label>';
+  var unoSolo = grupos.length === 1 && !grupos[0].titulo;
+  var cuerpo = grupos.map(function (g, k) {
+    var sub = clase + '_' + k;
+    var casillas = g.items.map(function (i) {
+      // Cada casilla lleva la clase del grupo y la del subgrupo: así un mismo "Todos"
+      // sirve para los dos niveles sin repetir lógica.
+      return '<label class="chk"><input type="checkbox" value="' + esc(i.clave) + '" class="' +
+        clase + (unoSolo ? '' : ' ' + sub) + '"' +
+        (todos || ok.indexOf(i.clave) >= 0 ? ' checked' : '') +
+        ' onchange="sincTodos()">' + esc(i.nombre) + '</label>';
+    }).join('');
+    if (unoSolo) return '<div class="chks">' + casillas + '</div>';
+    return '<details class="perm"><summary>' + cabPermiso(g.titulo, sub) + '</summary>' +
+           '<div class="chks">' + casillas + '</div></details>';
   }).join('');
+  return '<details class="perm"><summary>' + cabPermiso(titulo, clase) + '</summary>' +
+         (nota ? '<div class="ped-sub">' + nota + '</div>' : '') + cuerpo + '</details>';
+}
+
+/** Agrupa una lista de {clave,nombre} conservando el orden de aparición. */
+function porGrupo(lista, deQueGrupo) {
+  var cajas = {}, orden = [];
+  lista.forEach(function (i) {
+    var g = deQueGrupo(i);
+    if (!cajas[g]) { cajas[g] = []; orden.push(g); }
+    cajas[g].push(i);
+  });
+  return orden.map(function (g) { return { titulo: g, items: cajas[g] }; });
 }
 function editarUsuario(n) {
   var p = n < 0 ? { nombre: '', email: '', rol: 'usuario', informes: '', automaticos: '',
                     carpetas: '', tableros: '', activo: true }
                 : USU.usuarios[n];
   EDIT = p;
-  var porRubro = {}, orden = [];
-  USU.catalogo.forEach(function (i) {
-    var r = i.rubro || 'Otros';
-    if (!porRubro[r]) { porRubro[r] = []; orden.push(r); }
-    porRubro[r].push(i);
-  });
   var h = '<h2>' + (n < 0 ? 'Agregar persona' : esc(p.nombre || p.email)) + '</h2>';
   h += '<label>Nombre</label><input id="uNombre" value="' + esc(p.nombre) + '" placeholder="Cómo lo ve ella o él">';
   h += '<label>Mail de Google</label><input id="uMail" type="email" autocapitalize="off" value="' + esc(p.email) + '"' +
@@ -3261,37 +3312,54 @@ function editarUsuario(n) {
        'Bancos, MP, Cheques emitidos y las dos Cta Cte, que hacen trabajar al robot varios ' +
        'minutos. "Puede preguntar" habilita la solapa Preguntar. Los administradores ' +
        'la tienen siempre, tengan o no la casilla.</div>';
-  h += '<div class="sub">Informes a pedido</div><div class="chks">' +
-       '<label class="chk"><input type="checkbox" onclick="marcarTodo(this, \'ci\')">Todos</label></div>';
-  orden.forEach(function (r) {
-    h += '<div class="sub" style="font-size:11.5px;margin-top:10px">' + esc(r) + '</div><div class="chks">' +
-         casillas(porRubro[r], p.informes, 'ci') + '</div>';
-  });
-  h += '<div class="sub">Informes automáticos</div><div class="chks">' +
-       '<label class="chk"><input type="checkbox" onclick="marcarTodo(this, \'ca\')">Todos</label></div>' +
-       '<div class="chks">' + casillas(USU.automaticos, p.automaticos, 'ca') + '</div>';
+  h += bloquePermisos('Informes a pedido', '', 'ci',
+                      porGrupo(USU.catalogo, function (i) { return i.rubro || 'Otros'; }),
+                      p.informes);
+  h += bloquePermisos('Informes automáticos', '', 'ca',
+                      [{ titulo: '', items: USU.automaticos }], p.automaticos);
   if ((USU.tableros || []).length) {
-    h += '<div class="sub">Tableros que puede ver</div>' +
-         '<div class="ped-sub">Los administradores ven todos. "Hoy" incluye poder actualizarlo.</div>' +
-         '<div class="chks"><label class="chk"><input type="checkbox" onclick="marcarTodo(this, \'ct\')">Todos</label></div>' +
-         '<div class="chks">' + casillas(USU.tableros, p.tableros, 'ct') + '</div>';
+    h += bloquePermisos('Tableros que puede ver',
+                        'Los administradores ven todos. "Hoy" incluye poder actualizarlo.', 'ct',
+                        porGrupo(USU.tableros, rubroTablero), p.tableros);
   }
   if ((USU.carpetas || []).length) {
-    h += '<div class="sub">Carpetas de Drive que puede consultar</div>' +
-         '<div class="ped-sub">El asistente solo busca adentro de las que tildes. ' +
-         'Sin ninguna, no accede a Drive.</div><div class="chks">' +
-         '<label class="chk"><input type="checkbox" onclick="marcarTodo(this, \'cd\')">Todas</label></div>' +
-         '<div class="chks">' + casillas(USU.carpetas, p.carpetas, 'cd') + '</div>';
+    h += bloquePermisos('Carpetas de Drive que puede consultar',
+                        'El asistente solo busca adentro de las que tildes. Sin ninguna, no accede a Drive.',
+                        'cd', [{ titulo: '', items: USU.carpetas }], p.carpetas);
   }
   h += '<div class="acciones"><button class="btn sec" onclick="cerrarHoja()">Cerrar</button>' +
        '<button class="btn" id="bGuardar" onclick="guardarUsuario()">Guardar</button></div>';
   $('hoja').innerHTML = h;
+  sincTodos();
   $('velo').style.display = 'block';
   requestAnimationFrame(function () { $('hoja').className = 'hoja abierta'; });
 }
+
+/** En qué puerta de la app cae un tablero, para agruparlo igual que lo ve la persona. */
+var NOMBRE_GRUPO = { ventas: 'Ventas', finanzas: 'Finanzas', ctacte: 'Cta Cte',
+                     laboral: 'Laboral', mas: 'Otros' };
+function rubroTablero(t) { return NOMBRE_GRUPO[grupoDe(t.clave)] || 'Otros'; }
+
 function marcarTodo(c, clase) {
   var l = document.getElementsByClassName(clase);
   for (var i = 0; i < l.length; i++) l[i].checked = c.checked;
+  sincTodos();
+}
+
+/** Deja cada "Todos" tildado, vacío o a medias según lo que tenga debajo, y escribe
+ *  al lado el "3 de 12" — que es lo único que se ve cuando el grupo está cerrado. */
+function sincTodos() {
+  var l = document.querySelectorAll('#hoja input[data-para]');
+  for (var i = 0; i < l.length; i++) {
+    var clase = l[i].getAttribute('data-para');
+    var hijos = document.getElementsByClassName(clase), n = 0;
+    for (var j = 0; j < hijos.length; j++) if (hijos[j].checked) n++;
+    l[i].checked = hijos.length > 0 && n === hijos.length;
+    l[i].indeterminate = n > 0 && n < hijos.length;
+    var c = document.querySelector('#hoja [data-cuenta="' + clase + '"]');
+    if (c) c.textContent = !hijos.length ? '' : (n === hijos.length ? 'todos'
+      : (n === 0 ? 'ninguno' : n + ' de ' + hijos.length));
+  }
 }
 function marcadas(clase) {
   var l = document.getElementsByClassName(clase), out = [];
