@@ -153,7 +153,11 @@ var IMP = (function () {
         var c = cats[k]; c.ops.push({ o: o, prov: (p.proveedor || {}).nombre || '', prod: prod, fob: fob, sp: fob - pagado, si: salI });
         c.prov += fob - pagado; c.imp += salI; c.fob += fob;
       });
-      orden.sort(function (a, b) { return cats[a].ord - cats[b].ord; });
+      var ORD_DASH = ['en depósito fiscal', 'en transporte', 'producción terminada', 'en producción', 'pedido sin señar', 'pedido de información'];
+      var pos = function (k) { var x = ORD_DASH.indexOf(norm(k)); if (x < 0) x = ORD_DASH.map(norm).indexOf(norm(k)); return x < 0 ? 100 : x; };
+      orden.sort(function (a, b) { return (pos(a) - pos(b)) || (cats[b].ord - cats[a].ord); });
+      var ROT = { 'pedido de informacion': 'Nuevas operaciones' };
+      var rot = function (k) { return ROT[norm(k)] || k; };
       var tot = { n: 0, prov: 0, imp: 0, fob: 0 }; orden.forEach(function (k) { tot.n += cats[k].ops.length; tot.prov += cats[k].prov; tot.imp += cats[k].imp; tot.fob += cats[k].fob; });
       var cuadro = function (ix, nom, n, pv, im, tot) {
         var col = function (v) { return v > 0.01 ? 'var(--bad,#e5484d)' : 'inherit'; };
@@ -167,11 +171,11 @@ var IMP = (function () {
         '<div style="' + tit + ';margin:8px 0 6px">Operaciones vigentes</div>' +
         '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">' +
         cuadro(-1, 'Total vigentes', tot.n, tot.prov, tot.imp, true) +
-        orden.map(function (k, ix) { var c = cats[k]; return cuadro(ix, k, c.ops.length, c.prov, c.imp, false); }).join('') + '</div>' +
+        orden.map(function (k, ix) { var c = cats[k]; return cuadro(ix, rot(k), c.ops.length, c.prov, c.imp, false); }).join('') + '</div>' +
         '<div class="ped-sub" style="margin:6px 2px 0">' + (din ? 'Importes en USD: lo que falta pagar al proveedor y de derechos, tasas e impuestos. Tocá un cuadro para ir al detalle.' : 'Los importes se muestran con permiso de dinero.') + '</div>';
       h += orden.map(function (k, ix) {
         var c = cats[k];
-        var cab = '<div style="display:flex;align-items:center;gap:8px;cursor:pointer" onclick="IMP.dashAbrir(\'' + esc(k).replace(/'/g, '') + '\')"><span style="flex:1;font-weight:800;font-size:15px">' + esc(k) + ' · ' + c.ops.length + '</span>' +
+        var cab = '<div style="display:flex;align-items:center;gap:8px;cursor:pointer" onclick="IMP.dashAbrir(\'' + esc(k).replace(/'/g, '') + '\')"><span style="flex:1;font-weight:800;font-size:15px">' + esc(rot(k)) + ' · ' + c.ops.length + '</span>' +
           (din ? '<span class="ped-sub" style="margin:0">Prov. ' + fmt(c.prov) + ' · Imp. ' + fmt(c.imp) + '</span>' : '') + '<span>' + (DX_ABIERTAS[k] === false ? '▸' : '▾') + '</span></div>';
         var det = DX_ABIERTAS[k] === false ? '' : c.ops.sort(function (a, b) { return (a.o.eta || '9999') < (b.o.eta || '9999') ? -1 : 1; }).map(function (x) {
           var o = x.o;
