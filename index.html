@@ -785,7 +785,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-09 · 2';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-09 · 3';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -2480,12 +2480,26 @@ var PG_CFG = {
 var PG = { mp: { sub: 'analisis', datos: null, esp: null, form: {} },
            clientes: { sub: 'resumen', datos: null, esp: null, form: {} } };
 
-/** Las solapas solo aparecen si esa persona tiene el botón del robot (es solo para administradores). */
-function puedePg() { return (DATA.informes || []).some(function (x) { return x.clave === 'pagos_clientes'; }); }
-function enPagos(m) { return !!PG[m] && PG[m].sub === 'pagos' && puedePg(); }
+/** Cada solapa de adentro se autoriza por su cuenta, como un tablero más (Ana, 08/12/2026).
+ *  Antes dependían de tener el botón del robot, que es solo para administradores, así que
+ *  no se podían dar sueltas. El servidor no entrega el tablero de adentro sin el de afuera,
+ *  y además deja pedir la receta a quien lo tenga: se tilda una cosa sola. */
+var TAB_PG = { mp: 'mp_pagos', clientes: 'clientes_tarjetas' };
+function puedePg(m) {
+  var tabs = DATA.tableros || [];
+  // Red mientras el Apps Script viejo siga publicado: si el servidor todavía no conoce
+  // estas claves, no manda ninguna y se vuelve al criterio de antes -tener la receta-
+  // para que las solapas no desaparezcan en el medio. Apenas el servidor las manda,
+  // manda el permiso del tablero y esta rama no se usa más. Se saca cuando esté desplegado.
+  if (tabs.indexOf(TAB_PG.mp) < 0 && tabs.indexOf(TAB_PG.clientes) < 0)
+    return (DATA.informes || []).some(function (x) { return x.clave === 'pagos_clientes'; });
+  if (m) return tabs.indexOf(TAB_PG[m]) >= 0;
+  return true;
+}
+function enPagos(m) { return !!PG[m] && PG[m].sub === 'pagos' && puedePg(m); }
 
 function subPg(m) {
-  if (!puedePg()) return '';
+  if (!puedePg(m)) return '';
   return '<div class="mp-sub">' + PG_CFG[m].subs.map(function (v) {
     return '<button class="' + (PG[m].sub === v[0] ? 'act' : '') + '" onclick="verPgSub(\'' + m + '\',\'' + v[0] +
            '\')">' + v[1] + '</button>';
@@ -3313,8 +3327,9 @@ function bloquePermisos(titulo, nota, clase, grupos, permitidos) {
       // sirve para los dos niveles sin repetir lógica.
       return '<label class="chk"><input type="checkbox" value="' + esc(i.clave) + '" class="' +
         clase + (unoSolo ? '' : ' ' + sub) + '"' +
+        (i.padre ? ' data-padre="' + esc(i.padre) + '"' : '') +
         (todos || ok.indexOf(i.clave) >= 0 ? ' checked' : '') +
-        ' onchange="sincTodos()">' + esc(i.nombre) + '</label>';
+        ' onchange="cuidarPadre(this);sincTodos()">' + esc(i.nombre) + '</label>';
     }).join('');
     if (unoSolo) return '<div class="chks">' + casillas + '</div>';
     return '<details class="perm"><summary>' + cabPermiso(g.titulo, sub) + '</summary>' +
@@ -3360,7 +3375,7 @@ function editarUsuario(n) {
   if ((USU.tableros || []).length) {
     h += bloquePermisos('Tableros que puede ver',
                         'Los administradores ven todos. "Hoy" incluye poder actualizarlo.', 'ct',
-                        porGrupo(USU.tableros, rubroTablero), p.tableros);
+                        porGrupo(listaTableros(), rubroTablero), p.tableros);
   }
   if ((USU.carpetas || []).length) {
     h += bloquePermisos('Carpetas de Drive que puede consultar',
@@ -3375,10 +3390,42 @@ function editarUsuario(n) {
   requestAnimationFrame(function () { $('hoja').className = 'hoja abierta'; });
 }
 
-/** En qué puerta de la app cae un tablero, para agruparlo igual que lo ve la persona. */
+/** En qué puerta de la app cae un tablero, para agruparlo igual que lo ve la persona.
+ *  Un tablero de adentro va en la puerta de su padre, no en "Otros". */
 var NOMBRE_GRUPO = { ventas: 'Ventas', finanzas: 'Finanzas', ctacte: 'Cta Cte',
                      laboral: 'Laboral', mas: 'Otros' };
-function rubroTablero(t) { return NOMBRE_GRUPO[grupoDe(t.clave)] || 'Otros'; }
+function rubroTablero(t) { return NOMBRE_GRUPO[grupoDe(t.padre || t.clave)] || 'Otros'; }
+
+/** Los tableros, con los de adentro debajo de su padre y con sangría. */
+function listaTableros() {
+  var padres = (USU.tableros || []).filter(function (t) { return !t.padre; });
+  var fuera = [];
+  padres.forEach(function (t) {
+    fuera.push(t);
+    (USU.tableros || []).forEach(function (h) {
+      if (h.padre === t.clave) fuera.push({ clave: h.clave, nombre: '\u21b3 ' + h.nombre, padre: h.padre });
+    });
+  });
+  // Por si el servidor manda un hijo cuyo padre no está en la lista: que no se pierda.
+  (USU.tableros || []).forEach(function (h) {
+    if (fuera.indexOf(h) < 0 && !fuera.some(function (x) { return x.clave === h.clave; })) fuera.push(h);
+  });
+  return fuera;
+}
+
+/** Un tablero de adentro no sirve sin el de afuera: tildarlo tilda al padre, y destildar
+ *  al padre destilda a los hijos. El servidor hace lo mismo; acá es para que se vea. */
+function cuidarPadre(c) {
+  var padre = c.getAttribute('data-padre');
+  if (padre && c.checked) {
+    var p = document.querySelector('#hoja input.ct[value="' + padre + '"]');
+    if (p) p.checked = true;
+  }
+  if (!c.checked) {
+    var hijos = document.querySelectorAll('#hoja input.ct[data-padre="' + c.value + '"]');
+    for (var i = 0; i < hijos.length; i++) hijos[i].checked = false;
+  }
+}
 
 function marcarTodo(c, clase) {
   var l = document.getElementsByClassName(clase);
