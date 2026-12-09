@@ -112,6 +112,18 @@
   body.app main > section { max-width: 760px; margin: 0 auto; padding-top: 24px; }
   .aviso { background: var(--warn-bg); color: var(--warn); border-radius: 12px; padding: 10px 12px;
     font-size: 13.5px; margin-bottom: 12px; display: none; }
+  /* Aviso de versión nueva (09/12/2026). La app quedaba abierta en el teléfono días
+     enteros y nunca se recargaba sola, así que seguía mostrando el build con el que se
+     había abierto. Ahora, al volver a ella, se fija si el servidor publicó algo más
+     nuevo y ofrece recargar. */
+  .nueva { position: fixed; left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom));
+    z-index: 60; background: var(--brand); color: var(--brand-ink); border-radius: 12px;
+    padding: 10px 12px; display: flex; align-items: center; gap: 10px; font-size: 13.5px;
+    box-shadow: 0 6px 20px rgba(14, 22, 32, .22); }
+  .nueva[hidden] { display: none !important; }
+  .nueva span { flex: 1 1 auto; }
+  .nueva button { border: 0; background: var(--brand-ink); color: var(--brand); border-radius: 9px;
+    padding: 8px 13px; font-weight: 700; font-size: 13px; cursor: pointer; flex: none; }
   .rubro { margin: 20px 2px 9px; font-size: 11.5px; font-weight: 800; color: var(--accent-claro);
     text-transform: uppercase; letter-spacing: .08em; }
   .rubro:first-child { margin-top: 4px; }
@@ -760,6 +772,7 @@
   <div class="cajon-pie"><button class="btn sec" onclick="cerrarCajon();menuCuenta()">Mi cuenta</button></div>
 </aside>
 
+<div class="nueva" id="nuevaVer" hidden><span>Se publicó una versión nueva de la app.</span><button onclick="location.reload()">Actualizar</button></div>
 <div class="velo" id="velo" onclick="cerrarTodo()"></div>
 <div class="hoja" id="hoja"></div>
 <div class="toast" id="toast"></div>
@@ -772,7 +785,11 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-09 · 1';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-09 · 2';   // se muestra en la pantalla de la cuenta
+// Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
+// que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
+// identifica el build que está corriendo en el teléfono.
+var PUBLICADO_APP = (function () { var d = new Date(document.lastModified); return isNaN(d) ? null : d; })();
 var AUTOS = null, USU = null, EDIT = null, PREGS = [], timerPreg = null;
 var HILO = '';        // la charla que sigue lo que se escriba; vacío = empieza una nueva
 var ADENTRO = false;  // la app ya está abierta: no volver a elegir pantalla de arranque
@@ -917,6 +934,8 @@ function menuCuenta() {
           '<button class="btn sec" onclick="cerrarHoja()">Cerrar</button>' +
           '<button class="btn sec" onclick="cerrarHoja();salir()">Cerrar sesión</button></div>' +
           '<div class="ped-sub" style="margin-top:14px">Versión ' + esc(VERSION_APP) +
+          (PUBLICADO_APP ? ' · publicada ' + esc(PUBLICADO_APP.toLocaleString('es-AR',
+            { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })) : '') +
           ' · tableros: ' + esc((DATA.tableros || ['(no los manda el servidor)']).join(', ')) + '</div>';
   $('hoja').innerHTML = h;
   $('velo').style.display = 'block';
@@ -1084,7 +1103,28 @@ function refrescar() {
     pintarEstado(); pintarPedidos();
   }).catch(function () {}).then(programar);
 }
-document.addEventListener('visibilitychange', function () { if (!document.hidden) refrescar(); });
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden) return;
+  refrescar();
+  mirarVersion();
+});
+
+/** ¿El servidor publicó algo más nuevo que lo que está corriendo acá?
+ *  Se pregunta por la fecha de publicación del propio index.html, con un HEAD, que no
+ *  baja el archivo. Solo avisa si la del servidor es POSTERIOR: si el servidor no manda
+ *  la fecha, o no hay internet, no se dice nada. Como mucho una consulta cada 5 minutos. */
+var VISTO_VERSION = 0;
+function mirarVersion() {
+  if (!PUBLICADO_APP || Date.now() - VISTO_VERSION < 300000) return;
+  VISTO_VERSION = Date.now();
+  fetch('./index.html', { method: 'HEAD', cache: 'no-store' }).then(function (r) {
+    var h = r.headers.get('last-modified');
+    if (!h) return;
+    var d = new Date(h);
+    // Dos segundos de margen: no vale la pena avisar por un redondeo de la fecha.
+    if (!isNaN(d) && d.getTime() - PUBLICADO_APP.getTime() > 2000) $('nuevaVer').hidden = false;
+  }).catch(function () {});
+}
 
 function actualizar() {
   var b = $('bRecargar');
