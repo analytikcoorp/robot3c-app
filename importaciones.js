@@ -140,6 +140,7 @@ var IMP = (function () {
       var fob = {}; items.forEach(function (x) { fob[x.operacion_id] = (fob[x.operacion_id] || 0) + x.cantidad * x.precio_unit; });
       var emp = {}, orden = [], T = { si: { n: 0, v: 0 }, no: { n: 0, v: 0 } };
       E.ops.forEach(function (o) {
+        if (o.estado && norm(o.estado.nombre) === 'canceladas') return;
         var p = o.pedido || {}, nom = (p.importador || {}).nombre || 'Sin empresa', v = r2((fob[o.id] || 0) + Number(o.flete_interno || 0)), k = o.declarado_bcra ? 'si' : 'no';
         if (!emp[nom]) { emp[nom] = { n: nom, si: { n: 0, v: 0 }, no: { n: 0, v: 0, l: [] } }; orden.push(nom); }
         emp[nom][k].n++; emp[nom][k].v += v; T[k].n++; T[k].v += v;
@@ -167,7 +168,7 @@ var IMP = (function () {
               '<div class="ped-sub" style="margin:1px 0 0">' + esc(o.estado ? o.estado.nombre : '') + '</div></div>';
           }).join('') + '</div>';
       });
-      h += '<div class="ped-sub" style="margin:6px 2px 0">' + (din ? 'Montos en USD: total de cada operación (ítems más flete interno). Cuenta todas las operaciones, también las terminadas.' : 'Los montos se muestran con permiso de dinero.') + '</div>';
+      h += '<div class="ped-sub" style="margin:6px 2px 0">' + (din ? 'Montos en USD: total de cada operación (ítems más flete interno). Cuenta todas las operaciones, también las terminadas, menos las canceladas.' : 'Los montos se muestran con permiso de dinero.') + '</div>';
       $('vImport').innerHTML = h;
     }).catch(function (e) { $('vImport').innerHTML = cab + '<div class="vacio">' + esc(e.message || e) + '</div>'; });
   }
