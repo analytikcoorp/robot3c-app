@@ -114,7 +114,7 @@ var IMP = (function () {
       });
   }
   function solapas(act) {
-    var t = [['dash', 'Dashboard'], ['imp', 'Importaciones']].concat(E.perm.dinero ? [['caja', 'Caja']] : []);
+    var t = [['dash', 'Informes'], ['imp', 'Importaciones']].concat(E.perm.dinero ? [['caja', 'Caja']] : []);
     return '<div style="display:flex;gap:6px;margin:0 0 10px;overflow-x:auto">' + t.map(function (k) {
       return '<button class="chip' + (k[0] === act ? ' act' : '') + '" style="padding:6px 14px;font-size:14px;text-transform:none;white-space:nowrap" onclick="IMP.solapa(\'' + k[0] + '\')">' + k[1] + '</button>'; }).join('') + '</div>';
   }
