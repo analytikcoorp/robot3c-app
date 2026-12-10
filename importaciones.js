@@ -1094,7 +1094,8 @@ var IMP = (function () {
 
   // ------------------------------------------------------------ mail de alta
   function saludo() { var h = Number(new Date().toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'America/Argentina/Buenos_Aires' })) % 24;
-    return h < 12 ? 'Buenos días' : (h < 20 ? 'Buenas tardes' : 'Buenas noches'); }
+    // nunca "buenas noches": de 12 a 17:59 "Buenas tardes"; desde las 18 el mail sale con "Buenos días"
+    return (h >= 12 && h < 18) ? 'Buenas tardes' : 'Buenos días'; }
   function rellenar(t, v) { return String(t || '').replace(/\{(\w+)\}/g, function (m, k) { return v[k] != null ? v[k] : m; }); }
   function estadoMail(o) {
     if (o.mail_alta_enviado_en) return '<div class="ped-sub">Enviado el ' + esc(new Date(o.mail_alta_enviado_en).toLocaleString('es-AR')) + '</div>';
