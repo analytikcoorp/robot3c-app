@@ -1265,8 +1265,9 @@ var IMP = (function () {
     var o = CA.o, id = CA.id;
     Promise.all([rest('pagos_operacion?operacion_id=eq.' + id + '&order=fecha,creado_en'), rest('obligaciones?operacion_id=eq.' + id + '&anulada=is.false&select=id,concepto,monto,credito_fiscal,moneda'),
                  rest('facturas_nacionalizacion?operacion_id=eq.' + id + '&order=creado_en'),
-                 rest('despachos_operacion?operacion_id=eq.' + id + '&order=fecha,creado_en')]).then(function (r) {
-      o._pagos = r[0]; if (LAST) LAST[3] = r[0]; o._fact = r[2]; o._obl = r[1]; o._desp = r[3] || [];
+                 rest('despachos_operacion?operacion_id=eq.' + id + '&order=fecha,creado_en'),
+                 rest('bcra_cancelaciones?operacion_id=eq.' + id + '&select=fecha,importe_usd,nota,envio:envios_mulc(referencia_swift,beneficiario)&order=fecha,creado_en').catch(function () { return []; })]).then(function (r) {
+      o._pagos = r[0]; if (LAST) LAST[3] = r[0]; o._fact = r[2]; o._obl = r[1]; o._desp = r[3] || []; o._bcra = r[4] || [];
       pintarPagos(o, r[1], r[2]);
     }).catch(function (e) { $('hoja').innerHTML = '<div class="vacio">' + esc(e.message || e) + '</div>'; });
   }
@@ -1286,6 +1287,15 @@ var IMP = (function () {
         return '<div class="ped-sub" style="display:flex;align-items:center;gap:6px;margin:0 0 4px"><span style="flex:1"><b>' + esc(x.concepto) + '</b> · ' + esc(fecha(x.fecha)) + ' · ' + fmt(x.monto) + ' ' + esc(x.moneda) +
           (x.comentario ? ' · ' + esc(x.comentario) : '') + '</span>' + (E.perm.cargar ? '<button class="chip" style="padding:2px 9px" onclick="IMP.editarPago(\'' + id + '\',\'' + x.id + '\')">✎</button>' : '') + '</div>';
       }).join('') : '<div class="ped-sub" style="margin:0">Todavía no hay pagos.</div>') + '</div>';
+    // cancelaciones para el BCRA: transferencias al exterior que cancelan (total o parcialmente) la deuda de esta operación
+    var bcs = o._bcra || [], canc = 0; bcs.forEach(function (x) { canc += Number(x.importe_usd || 0); });
+    var altaB = o.fob_imponible != null ? Number(o.fob_imponible) : tot, restoB = altaB - canc;
+    h += '<div style="' + rec + '"><div style="' + tit + '">Cancelaciones BCRA</div>' + (bcs.length ?
+      '<div style="font-size:15px;font-weight:800">' + (restoB <= 0.01 ? 'Cancelada total' : 'Cancelada parcial') + '</div>' +
+      '<div class="ped-sub" style="margin:2px 0 6px">' + fmt(canc) + ' de ' + fmt(altaB) + ' (' + (o.fob_imponible != null ? 'FOB imponible' : 'total FOB') + ') · resta ' + fmt(Math.max(0, restoB)) + '</div>' +
+      bcs.map(function (x) { var e = x.envio || {};
+        return '<div class="ped-sub" style="margin:0 0 4px"><b>' + esc(fecha(x.fecha)) + '</b> · ' + fmt(x.importe_usd) + ' USD' + (e.referencia_swift ? ' · swift ' + esc(e.referencia_swift) : '') + (e.beneficiario ? ' · ' + esc(e.beneficiario) : '') + (x.nota && !e.referencia_swift ? ' · ' + esc(x.nota) : '') + '</div>'; }).join('')
+      : '<div class="ped-sub" style="margin:0">Sin cancelaciones informadas.</div>') + '</div>';
     var ed = E.perm.cargar, td = 0, tu = 0, tpe = 0, tsal = 0, filas = '';
     var chk = function (marcado, js) { return '<input type="checkbox" style="width:18px;height:18px"' + (marcado ? ' checked' : '') + (ed ? ' onchange="' + js + '"' : ' disabled') + '>'; };
     NACST.debe = {}; NACST.op = o.id;
