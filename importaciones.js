@@ -440,7 +440,7 @@ var IMP = (function () {
     if (!confirm('¿Sacar este producto de la operación?')) return;
     var it = (FI.items || []).filter(function (x) { return x.id === itemId; })[0] || {};
     rest('operacion_items?id=eq.' + itemId, { metodo: 'DELETE' })
-      .then(function () { bitacora(opId, 'producto quitado', { linea: it.linea, detalle: it.detalle }); toast('Producto sacado'); ficha(opId); })
+      .then(function () { bitacora(opId, 'producto quitado', { linea: it.linea, detalle: it.detalle, codigo: it.codigo, cantidad: it.cantidad, precio_unit: it.precio_unit, id: it.id }); toast('Producto sacado'); ficha(opId); })
       .catch(function (e) { toast(e.message || e); });
   }
 
@@ -1060,17 +1060,23 @@ var IMP = (function () {
     leerEI();
     var orig = {}, ps = [], mal = false; (FI.items || []).forEach(function (x) { orig[x.id] = x; });
     EI.rows.forEach(function (r) {
-      if (r._del) { ps.push(rest('operacion_items?id=eq.' + r.id, { metodo: 'DELETE' })); return; }
+      if (r._del) { ps.push(function () { return rest('operacion_items?id=eq.' + r.id, { metodo: 'DELETE' }); }); return; }
       var c = { linea: Number(r.linea), codigo: (r.codigo || '').trim() || null, detalle: (r.detalle || '').trim(), cantidad: Number(r.cantidad), precio_unit: Number(r.precio_unit) };
       if (!c.detalle || !(c.linea > 0) || r.cantidad === '' || r.precio_unit === '' || isNaN(c.cantidad) || isNaN(c.precio_unit)) { mal = true; return; }
-      if (!r.id) { c.operacion_id = EI.op; ps.push(rest('operacion_items', { metodo: 'POST', cuerpo: c })); return; }
+      if (!r.id) { c.operacion_id = EI.op; ps.push(function () { return rest('operacion_items', { metodo: 'POST', cuerpo: c }); }); return; }
       var x = orig[r.id];
       if (x.linea !== c.linea || (x.codigo || null) !== c.codigo || x.detalle !== c.detalle || Number(x.cantidad) !== c.cantidad || Number(x.precio_unit) !== c.precio_unit)
-        ps.push(rest('operacion_items?id=eq.' + r.id, { metodo: 'PATCH', cuerpo: c }));
+        ps.push(function () { return rest('operacion_items?id=eq.' + r.id, { metodo: 'PATCH', cuerpo: c }); });
     });
     if (mal) { toast('Cada producto necesita línea, descripción, cantidad y precio'); return; }
+    var quit = EI.rows.filter(function (r) { return r._del && r.id; }).map(function (r) { var x = orig[r.id] || r; return { id: x.id, linea: x.linea, codigo: x.codigo, detalle: x.detalle, cantidad: x.cantidad, precio_unit: x.precio_unit }; });
+    if (quit.length) {
+      var imp = quit.reduce(function (a, x) { return a + Number(x.cantidad || 0) * Number(x.precio_unit || 0); }, 0);
+      var lst = quit.slice(0, 8).map(function (x) { return '· ' + x.linea + ' ' + x.detalle + ' (' + fmt0(x.cantidad) + ' × ' + fmt(x.precio_unit) + ')'; }).join('\n') + (quit.length > 8 ? '\n· y ' + (quit.length - 8) + ' más' : '');
+      if (!confirm('Vas a BORRAR ' + quit.length + ' producto' + (quit.length > 1 ? 's' : '') + ' de la operación (' + fmt(imp) + ' de FOB):\n\n' + lst + '\n\nNo se puede deshacer desde la app. ¿Confirmás?')) return;
+    }
     var op = EI.op, n = ps.length;
-    Promise.all(ps).then(function () { if (n) bitacora(op, 'productos editados', { cambios: n }); EI = null; toast(n ? 'Cambios guardados' : 'Sin cambios'); ficha(op); })
+    Promise.all(ps.map(function (f) { return f(); })).then(function () { if (n) bitacora(op, 'productos editados', quit.length ? { cambios: n, quitados: quit } : { cambios: n }); EI = null; toast(n ? 'Cambios guardados' : 'Sin cambios'); ficha(op); })
       .catch(function (e) { toast(e.message || e); });
   }
   function fmt0(n) { return Number(n || 0).toLocaleString('es-AR', { maximumFractionDigits: 2 }); }
