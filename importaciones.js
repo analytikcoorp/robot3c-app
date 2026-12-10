@@ -194,7 +194,8 @@ var IMP = (function () {
         var p = o.pedido || {}, items = it[o.id] || [], fob = r2(sum(items, function (x) { return x.cantidad * x.precio_unit; }) + Number(o.flete_interno || 0));
         var pagado = sum(pg[o.id], function (x) { return Number(x.monto); });
         var debeI = sum(ob[o.id], function (x) { return Number(x.monto) + Number(x.credito_fiscal); }), fs = fa[o.id] || [];
-        var salI = fs.length ? Math.max(0, sum(fs, function (f) { return f.pagado ? 0 : Number(f.importe_usd || 0); })) : debeI;
+        var impI = debeI > 0 ? debeI : sum(fs, function (f) { return Number(f.importe_usd || 0); });
+        var salI = Math.max(0, impI - sum(fs, function (f) { return f.pagado ? Number(f.importe_usd || 0) : 0; }));   // saldo = importe en USD - pagado en USD
         var nom = []; items.forEach(function (x) { var d = String(x.detalle || '').trim(); if (d && nom.indexOf(d) < 0) nom.push(d); });
         var prod = nom.length ? nom.slice(0, 2).join(' · ') + (nom.length > 2 ? ' · +' + (nom.length - 2) : '') : (p.producto || '');
         var k = o.estado ? o.estado.nombre : '—';
@@ -1294,7 +1295,8 @@ var IMP = (function () {
       fs.forEach(function (f) { ars += Number(f.importe_ars || 0); if (f.pagado) pag += Number(f.importe_usd || 0); });
       var ds = g[0] === 'impuestos' ? (o._desp || []) : [], real = 0, realArs = 0;
       ds.forEach(function (d) { real += Number(d.total_usd || 0); realArs += Number(d.total_usd || 0) * Number(d.cotizacion || 0); });
-      var sal = fs.length ? Math.max(0, fs.reduce(function (a, f) { return a + (f.pagado ? 0 : Number(f.importe_usd || 0)); }, 0)) : debe - pag; NACST.debe[g[0]] = debe;   // con facturas: saldo = lo que falta pagar de ellas
+      var impG = debe > 0 ? debe : fs.reduce(function (a, f) { return a + Number(f.importe_usd || 0); }, 0);   // importe en USD del renglón (sin obligación cargada, el de las facturas)
+      var sal = Math.max(0, impG - pag); NACST.debe[g[0]] = debe;   // saldo = importe en USD - lo ya pagado en USD
       td += debe; tu += ars; tsal += sal;
       filas += '<tr style="background:var(--card-2)"><td class="d">' + '<b>' + esc(g[1]) + '</b>' + (ed ? ' <button class="chip" style="padding:0 6px;font-size:12px;text-transform:none" title="Agregar factura" onclick="IMP.nacFactura(\'' + o.id + '\',\'' + g[0] + '\',\'\')">＋</button>' : '') + '</td>' +
         '<td class="n"><b>' + (debe ? fmt(debe) : '–') + '</b></td><td class="n">' + (ars ? fmtP(ars) : '–') + '</td><td class="n"><b>' + ((debe || fs.length) ? fmt(sal) : '–') + '</b></td>' +
