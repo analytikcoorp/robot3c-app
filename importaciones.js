@@ -1509,7 +1509,28 @@ var IMP = (function () {
   function cajaCargar() {
     if (!CJ.cuenta) { cajaPintar(); return Promise.resolve(); }
     return rest('caja_movimientos?cuenta_id=eq.' + CJ.cuenta + '&select=id,cuenta_id,fecha,tipo,detalle,importe,tipo_cambio,importe_ars,operacion_id,pago_id,grupo,fila,creado_en&order=fecha.desc,fila.desc.nullslast,creado_en.desc&limit=3000')
-      .then(function (m) { CJ.movs = m; CJ.n = 80; cajaPintar(); });
+      .then(function (m) { return cajaEnvios().then(function () { CJ.movs = m; CJ.n = 80; cajaPintar(); }); });
+  }
+  // por cada envío al MULC: qué operación paga y qué operación cancela para el BCRA
+  function cajaEnvios() {
+    var ref = function (t) { var m = /TRB[0-9-]+/.exec(t || ''); return m ? m[0] : null; };
+    return Promise.all([rest('envios_mulc?select=referencia_swift,destino&limit=2000'),
+      rest('pagos_operacion?select=operacion_id,concepto,monto,comentario&comentario=ilike.*TRB*&limit=2000'),
+      rest('bcra_cancelaciones?select=operacion_id,importe_usd,envio:envios_mulc(referencia_swift)&limit=2000')]).then(function (r) {
+      var e = {};
+      r[0].forEach(function (x) { e[x.referencia_swift] = { destino: x.destino, pagos: [], bcra: [] }; });
+      r[1].forEach(function (p) { var k = ref(p.comentario); if (k && e[k]) e[k].pagos.push(p); });
+      r[2].forEach(function (b) { var k = b.envio && b.envio.referencia_swift; if (k && e[k]) e[k].bcra.push(b); });
+      CJ.env = e;
+    }).catch(function () { CJ.env = {}; });
+  }
+  function cajaEnvInfo(g) {
+    var e = (CJ.env || {})[g]; if (!e) return '';
+    var rojo = 'color:var(--bad,#e5484d)', ln = function (t, txt, mal) { return '<div class="ped-sub" style="margin:2px 2px 0;' + (mal ? rojo : '') + '"><b>' + t + '</b> ' + txt + '</div>'; };
+    var pg = e.destino === 'trader' ? ln('Paga:', 'ninguna operación (envío a la trade)', false)
+      : e.pagos.length ? ln('Paga:', e.pagos.map(function (p) { return esc(cajaOpTxt(cajaOp(p.operacion_id)) + ' · ' + p.concepto + ' ' + fmt(p.monto)); }).join(' · '), false) : ln('Paga:', 'sin asignar', true);
+    var bc = e.bcra.length ? ln('Cancela BCRA:', e.bcra.map(function (b) { return esc(cajaOpTxt(cajaOp(b.operacion_id)) + ' · ' + fmt(b.importe_usd)); }).join(' · '), false) : ln('Cancela BCRA:', 'sin asignar', true);
+    return pg + bc;
   }
   function cajaCuenta(id) { CJ.cuenta = id; CJ.mes = ''; CJ.q = ''; cajaCargar().catch(function (e) { toast(e.message || e); }); }
   function cajaMes(v) { CJ.mes = v; CJ.n = 80; cajaPintar(); }
@@ -1556,7 +1577,7 @@ var IMP = (function () {
     h += items.length ? items.slice(0, CJ.n).map(function (it) {
       if (!it.g) return fila(it.ms[0], false);
       var ms = it.ms.slice().sort(function (a, b) { return (ORDT[a.tipo] || 0) - (ORDT[b.tipo] || 0); }), net = 0; ms.forEach(function (m) { net += Number(m.importe); });
-      return '<div style="border:1px solid var(--line,#d5deea);border-radius:12px;padding:6px 8px;margin:8px 0;background:var(--card-2,#f3f8ff)"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:0 2px"><b style="font-size:13px;overflow-wrap:anywhere">Envío · ' + esc(it.g) + '</b><span class="ped-sub" style="margin:0;white-space:nowrap">' + esc(fecha(ms[0].fecha)) + ' · neto <b style="color:' + (net < -0.005 ? 'var(--bad,#e5484d)' : 'inherit') + '">' + fmt(net) + '</b></span></div>' + ms.map(function (m) { return fila(m, true); }).join('') + '</div>';
+      return '<div style="border:1px solid var(--line,#d5deea);border-radius:12px;padding:6px 8px;margin:8px 0;background:var(--card-2,#f3f8ff)"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:0 2px"><b style="font-size:13px;overflow-wrap:anywhere">Envío · ' + esc(it.g) + '</b><span class="ped-sub" style="margin:0;white-space:nowrap">' + esc(fecha(ms[0].fecha)) + ' · neto <b style="color:' + (net < -0.005 ? 'var(--bad,#e5484d)' : 'inherit') + '">' + fmt(net) + '</b></span></div>' + cajaEnvInfo(it.g) + ms.map(function (m) { return fila(m, true); }).join('') + '</div>';
     }).join('') + (items.length > CJ.n ? '<button class="btn sec" style="width:100%;margin:8px 0" onclick="IMP.cajaMas()">Ver más (' + (items.length - CJ.n) + ')</button>' : '')
       : '<div class="vacio">No hay movimientos para este filtro.</div>';
     $('vImport').innerHTML = h;
