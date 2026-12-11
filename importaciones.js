@@ -1651,10 +1651,11 @@ var IMP = (function () {
   }
   // ---- envíos que llegaron por mail (swift + liquidación del banco) y esperan confirmación
   function cajaPend() {
-    if (!E.perm.dinero) { CJ.pend = []; return Promise.resolve(); }
+    if (!E.perm.dinero) { CJ.pend = []; CJ.fpend = []; return Promise.resolve(); }
     return Promise.all([rest('envios_pendientes?estado=in.(incompleto,listo)&order=creado_en&select=*'),
-      CJ.provs || rest('proveedores?select=id,nombre&order=nombre'), CJ.trs || rest('traders?select=id,nombre&order=nombre')]).then(function (r) {
-      CJ.pend = r[0]; CJ.provs = r[1]; CJ.trs = r[2]; CJ.pf = CJ.pf || {};
+      CJ.provs || rest('proveedores?select=id,nombre&order=nombre'), CJ.trs || rest('traders?select=id,nombre&order=nombre'),
+      rest('facturas_pendientes?estado=eq.pendiente&order=creado_en&select=*').catch(function () { return []; })]).then(function (r) {
+      CJ.fpend = r[3]; CJ.pend = r[0]; CJ.provs = r[1]; CJ.trs = r[2]; CJ.pf = CJ.pf || {};
       r[0].forEach(function (p) { if (!CJ.pf[p.id]) CJ.pf[p.id] = pfDeSug(p); });
     }).catch(function () { CJ.pend = []; });
   }
@@ -1671,7 +1672,36 @@ var IMP = (function () {
     return '<option value="">— elegir operación —</option>' + (E.ops || []).map(function (o) {
       return '<option value="' + o.id + '"' + (o.id === sel ? ' selected' : '') + '>' + esc(cajaOpTxt(o) + ' · ' + String((o.pedido || {}).producto || '').slice(0, 30)) + '</option>'; }).join('');
   }
-  function pendHtml(rec, tit) {
+  function pendHtml(rec, tit) { return pendHtmlEnv(rec, tit) + factHtml(rec, tit); }
+  function factHtml(rec, tit) {
+    if (!E.perm.dinero || !(CJ.fpend || []).length) return '';
+    var inp = 'style="width:100%;margin:2px 0"', G = [['honorarios', 'Honorarios'], ['transp_int', 'Transporte internacional'], ['deposito', 'Depósito fiscal'], ['transp_nac', 'Transporte nacional'], ['impuestos', 'Impuestos']];
+    var h = '<div style="' + rec + ';border-color:#e0a030"><div style="' + tit + ';color:#b7791f">Facturas por confirmar (' + CJ.fpend.length + ')</div>';
+    CJ.fpend.forEach(function (f) {
+      var id = f.id;
+      h += '<div style="border-top:1px solid var(--line,#d5deea);padding:8px 0"><b>' + esc(f.descripcion || f.clave) + '</b>' + (f.drive_url ? ' · <a href="' + esc(f.drive_url) + '" target="_blank" rel="noopener">PDF</a>' : '') + '</div>';
+      (f.avisos || []).forEach(function (a) { h += '<div class="ped-sub" style="color:#b7791f">⚠ ' + esc(a) + '</div>'; });
+      h += '<select id="fpo_' + id + '" ' + inp + '>' + pendOps(f.operacion_id) + '</select>' +
+        '<select id="fpg_' + id + '" ' + inp + '>' + G.map(function (g) { return '<option value="' + g[0] + '"' + (g[0] === f.grupo ? ' selected' : '') + '>' + g[1] + '</option>'; }).join('') + '</select>' +
+        '<div style="display:flex;gap:4px"><input id="fpu_' + id + '" type="number" step="any" placeholder="USD" value="' + esc(f.importe_usd == null ? '' : f.importe_usd) + '" style="flex:1;min-width:0">' +
+        '<input id="fpa_' + id + '" type="number" step="any" placeholder="Pesos" value="' + esc(f.importe_ars == null ? '' : f.importe_ars) + '" style="flex:1;min-width:0">' +
+        '<input id="fpc_' + id + '" type="number" step="any" placeholder="TC" value="' + esc(f.cotizacion == null ? '' : f.cotizacion) + '" style="width:80px"></div>' +
+        '<div style="display:flex;gap:6px;margin-top:6px"><button class="btn" style="flex:1" onclick="IMP.factOk(\'' + id + '\')">Confirmar</button><button class="chip" style="color:#e5484d" onclick="IMP.factDescartar(\'' + id + '\')">Descartar</button></div>';
+    });
+    return h + '</div>';
+  }
+  function factOk(id) {
+    var v = function (n) { var e = $(n); return e ? e.value : ''; }, pl = { operacion_id: v('fpo_' + id), grupo: v('fpg_' + id), importe_usd: v('fpu_' + id), importe_ars: v('fpa_' + id), cotizacion: v('fpc_' + id) };
+    if (!pl.operacion_id) { toast('Elegí la operación'); return; }
+    rest('rpc/aplicar_factura_pendiente', { metodo: 'POST', cuerpo: { p_id: id, p: pl } })
+      .then(function () { toast('Factura cargada'); caja(); }).catch(function (e) { toast(e.message || e); });
+  }
+  function factDescartar(id) {
+    if (!confirm('¿Descartar esta factura? No se carga en la operación.')) return;
+    rest('facturas_pendientes?id=eq.' + id, { metodo: 'PATCH', cuerpo: { estado: 'descartado' } })
+      .then(function () { toast('Descartada'); return cajaPend(); }).then(cajaPintar).catch(function (e) { toast(e.message || e); });
+  }
+  function pendHtmlEnv(rec, tit) {
     if (!E.perm.dinero || !(CJ.pend || []).length) return '';
     var inp = 'style="width:100%;margin:2px 0"', h = '<div style="' + rec + ';border-color:#e0a030"><div style="' + tit + ';color:#b7791f">Envíos por confirmar (' + CJ.pend.length + ')</div>';
     CJ.pend.forEach(function (p) {
@@ -2006,7 +2036,7 @@ var IMP = (function () {
     rest('despachos_mulc_pagos?id=eq.' + pid, { metodo: 'DELETE' }).then(function () { cerrarHoja(); toast('Pago quitado'); mulcRefrescar(); }).catch(function (e) { toast(e.message || e); });
   }
 
-  return { login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
+  return { factOk: factOk, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
            caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaBorrar: cajaBorrar,
