@@ -125,12 +125,12 @@ var IMP = (function () {
   // ------------------------------------------------------------ dashboard
   var DSUB = 'ops';
   function subdash(act) {
-    var t = [['ops', 'Operaciones'], ['bcra', 'BCRA']];
+    var t = [['ops', 'Operaciones'], ['bcra', 'BCRA']].concat(E.perm.dinero ? [['mulc', 'MULC']] : []);
     return '<div style="display:flex;gap:6px;margin:0 0 8px">' + t.map(function (k) {
       return '<button class="chip' + (k[0] === act ? ' act' : '') + '" style="padding:4px 12px;font-size:13px;text-transform:none" onclick="IMP.dashSub(\'' + k[0] + '\')">' + k[1] + '</button>'; }).join('') + '</div>';
   }
   function dashSub(k) { DSUB = k; dash(); }
-  function dash() { E.sol = 'dash'; if (DSUB === 'bcra') dashBcra(); else dashOps(); }
+  function dash() { E.sol = 'dash'; if (DSUB === 'mulc' && !E.perm.dinero) DSUB = 'ops'; if (DSUB === 'bcra') dashBcra(); else if (DSUB === 'mulc') dashMulc(); else dashOps(); }
   function dashBcra() {
     E.sol = 'dash';
     var din = !!E.perm.dinero;
@@ -169,6 +169,49 @@ var IMP = (function () {
           }).join('') + '</div>';
       });
       h += '<div class="ped-sub" style="margin:6px 2px 0">' + (din ? 'Montos en USD: total de cada operación (ítems más flete interno). Cuenta todas las operaciones, también las terminadas, menos las canceladas.' : 'Los montos se muestran con permiso de dinero.') + '</div>';
+      $('vImport').innerHTML = h;
+    }).catch(function (e) { $('vImport').innerHTML = cab + '<div class="vacio">' + esc(e.message || e) + '</div>'; });
+  }
+
+  // ---- Informes › MULC: lo pendiente de ingresar al MULC, totalizado y detallado por proveedor
+  function mulcCanon(n) {
+    return norm(String(n || '').replace(/\([^)]*\)/g, ' ')).replace(/[^a-z0-9]+/g, ' ')
+      .replace(/\b(co|ltd|limited|company|llc|inc|corp|sa)\b/g, ' ').replace(/\s+/g, ' ').trim() || 'sin proveedor';
+  }
+  function dashMulc() {
+    E.sol = 'dash';
+    var cab = '<h2 class="vt">Comex</h2>' + solapas('dash') + subdash('mulc');
+    $('vImport').innerHTML = cab + '<div class="vacio">Calculando…</div>';
+    mulcCargar().then(function () {
+      var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;min-width:0;overflow-wrap:anywhere';
+      var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8';
+      var pv = {}, orden = [], T = { pend: 0, apl: 0, ini: 0, n: 0 };
+      MC.d.forEach(function (x) {
+        var k = mulcCanon(x.proveedor), sd = Math.max(0, Number(x.saldo));
+        if (!pv[k]) { pv[k] = { n: x.proveedor || 'Sin proveedor', pend: 0, apl: 0, ini: 0, np: 0, l: [] }; orden.push(k); }
+        var g = pv[k]; g.pend += sd; g.apl += Number(x.aplicado); g.ini += Number(x.saldo_inicial); g.l.push(x);
+        if (sd > 0.005) { g.np++; T.n++; }
+        T.pend += sd; T.apl += Number(x.aplicado); T.ini += Number(x.saldo_inicial);
+      });
+      orden.sort(function (a, b) { return pv[b].pend - pv[a].pend; });
+      var bloque = function (rot, v, mal) { return '<div style="flex:1;min-width:0"><div class="ped-sub" style="margin:0">' + rot + '</div><div style="font-size:19px;font-weight:800;line-height:1.2;color:' + (mal && v > 0.005 ? 'var(--bad,#e5484d)' : 'inherit') + '">' + fmt(v) + '</div></div>'; };
+      var h = cab + '<div style="' + tit + ';margin:8px 0 6px">Pendiente de ingresar al MULC · total (USD)</div>' +
+        '<div style="' + rec + ';display:flex;gap:12px">' + bloque('Pendiente', T.pend, true) + '<div style="width:1px;background:var(--line,#d5deea)"></div>' + bloque('Pagos aplicados', T.apl, false) + '</div>' +
+        '<div class="ped-sub" style="margin:4px 2px 0">' + T.n + ' despachos con saldo · ' + orden.filter(function (k) { return pv[k].pend > 0.005; }).length + ' proveedores con saldo · saldo al cargarlo ' + fmt(T.ini) + '</div>' +
+        '<div style="' + tit + ';margin:14px 0 6px">Por proveedor</div>';
+      h += orden.map(function (k) {
+        var g = pv[k], st = g.pend <= 0.005 ? ['Pagado', 'var(--ok,#2e9e5b)'] : (g.apl > 0 ? ['Parcial', '#d98a00'] : ['Pendiente', 'var(--bad,#e5484d)']);
+        var ls = g.l.slice().sort(function (a, b) { return String(a.fecha_oficializacion).localeCompare(String(b.fecha_oficializacion)); });
+        return '<div style="' + rec + ';margin-bottom:8px"><details><summary style="cursor:pointer;list-style:none"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b style="font-size:15px">' + esc(g.n) + '</b>' +
+          '<b style="white-space:nowrap">' + fmt(g.pend) + '</b></div>' +
+          '<div class="ped-sub" style="margin:2px 0 0">' + g.np + ' de ' + g.l.length + ' despachos con saldo · aplicado ' + fmt(g.apl) + ' · <b style="color:' + st[1] + '">' + st[0] + '</b> · ver detalle ▾</div></summary>' +
+          ls.map(function (x) {
+            var sd = Math.max(0, Number(x.saldo));
+            return '<div style="padding:7px 0;border-top:1px solid var(--line,#d5deea);cursor:pointer" onclick="IMP.mulcVer(\'' + x.id + '\')"><div style="display:flex;gap:8px;align-items:baseline"><b style="flex:1;overflow-wrap:anywhere">' + esc(x.numero) + '</b><b style="white-space:nowrap">' + fmt(sd) + '</b></div>' +
+              '<div class="ped-sub" style="margin:1px 0 0">' + esc(fecha(x.fecha_oficializacion)) + ' · ' + (x.op_texto ? 'OP ' + esc(x.op_texto) : 'sin operación') + ' · FOB ' + fmt(x.importe_fob) + (Number(x.aplicado) > 0 ? ' · pagado ' + fmt(x.aplicado) : '') + (sd <= 0.005 ? ' · <b style="color:var(--ok,#2e9e5b)">Pagado</b>' : '') + '</div></div>';
+          }).join('') + '</details></div>';
+      }).join('');
+      h += '<div class="ped-sub" style="margin:6px 2px 0">Saldo de los despachos según el régimen informativo de Macro, menos los pagos al exterior ya aplicados. Los proveedores con nombres parecidos se agrupan juntos. Tocá un despacho para ver el detalle o aplicar un pago.</div>';
       $('vImport').innerHTML = h;
     }).catch(function (e) { $('vImport').innerHTML = cab + '<div class="vacio">' + esc(e.message || e) + '</div>'; });
   }
@@ -1811,17 +1854,20 @@ var IMP = (function () {
 
   // ------------------------------------------------------------ MULC: despachos pendientes de ingresar al MULC
   var MC = { d: [], p: {}, q: '', f: 'pend' };
-  function mulc() {
-    E.sol = 'mulc';
-    $('vImport').innerHTML = '<div class="vacio">Cargando MULC…</div>';
-    Promise.all([
+  function mulcCargar() {
+    return Promise.all([
       rest('v_despachos_mulc?select=id,numero,fecha_oficializacion,cond_venta,importe_fob,saldo_inicial,transferido_excel,proveedor,trader_txt,op_texto,operacion_ids,observacion,aplicado,saldo&order=fecha_oficializacion.asc,numero&limit=3000'),
       rest('despachos_mulc_pagos?select=id,despacho_id,fecha,importe_usd,nota&order=fecha,creado_en&limit=5000')
     ]).then(function (r) {
       MC.d = r[0]; MC.p = {};
       r[1].forEach(function (x) { (MC.p[x.despacho_id] = MC.p[x.despacho_id] || []).push(x); });
-      mulcPintar();
-    }).catch(function (e) { $('vImport').innerHTML = '<div class="vacio">' + esc(e.message === 'sin_sesion' ? 'Cerrá sesión y volvé a entrar para conectar Comex.' : e.message) + '</div>'; });
+    });
+  }
+  function mulcRefrescar() { if (E.sol === 'dash') dash(); else mulc(); }
+  function mulc() {
+    E.sol = 'mulc';
+    $('vImport').innerHTML = '<div class="vacio">Cargando MULC…</div>';
+    mulcCargar().then(mulcPintar).catch(function (e) { $('vImport').innerHTML = '<div class="vacio">' + esc(e.message === 'sin_sesion' ? 'Cerrá sesión y volvé a entrar para conectar Comex.' : e.message) + '</div>'; });
   }
   function mulcEstado(x) {
     var s = Number(x.saldo), a = Number(x.aplicado);
@@ -1897,12 +1943,12 @@ var IMP = (function () {
     rest('despachos_mulc_pagos', { metodo: 'POST', cuerpo: { despacho_id: id, fecha: f, importe_usd: imp, nota: vv('mcNota') || 'Cargado a mano', creado_por: ses && ses.uid } })
       .then(function () {
         (x.operacion_ids || []).slice(0, 1).forEach(function (op) { bitacora(op, 'mulc: pago aplicado a despacho', { despacho: x.numero, importe: imp, fecha: f }); });
-        cerrarHoja(); toast('Pago aplicado'); mulc();
+        cerrarHoja(); toast('Pago aplicado'); mulcRefrescar();
       }).catch(function (e) { toast(e.message || e); });
   }
   function mulcQuitar(pid, did) {
     if (!confirm('¿Quitar este pago del despacho? Vuelve a quedar pendiente ese importe.')) return;
-    rest('despachos_mulc_pagos?id=eq.' + pid, { metodo: 'DELETE' }).then(function () { cerrarHoja(); toast('Pago quitado'); mulc(); }).catch(function (e) { toast(e.message || e); });
+    rest('despachos_mulc_pagos?id=eq.' + pid, { metodo: 'DELETE' }).then(function () { cerrarHoja(); toast('Pago quitado'); mulcRefrescar(); }).catch(function (e) { toast(e.message || e); });
   }
 
   return { login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
