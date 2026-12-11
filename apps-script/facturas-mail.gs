@@ -23,7 +23,7 @@ function llamar_(cuerpo) {
 }
 
 function carpetaOp_(item) {
-  var n = String(item.op_numero || '').split('-')[0];
+  var n = (String(item.op_numero || '').match(/\d{5}/) || [''])[0];
   var it = DriveApp.searchFolders("title contains '" + n + "' and trashed = false");
   while (it.hasNext()) {
     var f = it.next();
@@ -32,7 +32,7 @@ function carpetaOp_(item) {
   var padre = DriveApp.getFolderById(prop_('UNIDAD_ID'));
   var sc = padre.getFoldersByName('Sin clasificar');
   var destino = sc.hasNext() ? sc.next() : padre.createFolder('Sin clasificar');
-  return { f: destino.createFolder(item.carpeta_nombre || ('op ' + n)), creada: true };
+  return { f: destino.createFolder(String(item.carpeta_nombre || '').replace(/\s*op .*$/i, '') + ' op ' + n), creada: true };
 }
 
 function subir_(carpeta, blob, nombre) {
