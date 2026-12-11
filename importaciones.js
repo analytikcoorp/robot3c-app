@@ -1007,9 +1007,13 @@ var IMP = (function () {
     if (o.flete == null) return '';
     var f = Number(o.flete || 0), x = ed ? '<td></td>' : '', hueco = '<td></td><td></td>';
     var celda = FL
-      ? '<input id="impFlete" type="number" step="any" min="0" value="' + esc(f) + '" class="cel" style="width:90px"> <button class="chip" style="padding:2px 9px" onclick="IMP.fleteGuardar(\'' + o.fleteId + '\')">Guardar</button> <button class="chip" style="padding:2px 9px" onclick="IMP.fleteEditar(false)">Cancelar</button>'
+      ? '<input id="impFlete" type="number" step="any" min="0" value="' + esc(f) + '" class="cel" style="width:90px">'
       : fmt(f);
-    return '<tr style="color:#5b7fa8"><td colspan="4">Flete interno' + (o.fleteId && !FL && !ed ? ' <button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none" title="Editar flete interno" onclick="IMP.fleteEditar(true)">✎</button>' : '') + '</td>' + hueco + '<td class="n">' + celda + '</td>' + x + '</tr>' +
+    // Los botones van en una fila propia (ancho completo) para que no se corten en pantallas angostas.
+    var botones = FL
+      ? '<tr><td colspan="' + (ed ? 8 : 7) + '" style="text-align:right;white-space:normal"><button class="chip" style="padding:6px 14px" onclick="IMP.fleteGuardar(\'' + o.fleteId + '\')">Guardar</button> <button class="chip" style="padding:6px 14px" onclick="IMP.fleteEditar(false)">Cancelar</button></td></tr>'
+      : '';
+    return '<tr style="color:#5b7fa8"><td colspan="4">Flete interno' + (o.fleteId && !FL && !ed ? ' <button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none" title="Editar flete interno" onclick="IMP.fleteEditar(true)">✎</button>' : '') + '</td>' + hueco + '<td class="n">' + celda + '</td>' + x + '</tr>' + botones +
       '<tr style="color:#5b7fa8"><td colspan="4">TOTAL FOB</td>' + hueco + '<td class="n">' + fmt(t + f) + '</td>' + x + '</tr>';
   }
   function fleteEditar(v) { FL = !!v; repintar(); }
