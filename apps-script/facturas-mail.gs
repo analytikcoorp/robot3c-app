@@ -1,0 +1,105 @@
+/**
+ * Facturas y documentos del mail -> Drive de cada op + app (Comex).
+ * Va en el Apps Script de brandingcomex@gmail.com (proyecto "Brandingcomex"), como archivo nuevo.
+ *
+ * Propiedades del script (Configuración del proyecto > Propiedades del script). NO van en el código:
+ *   FACTURAS_TOKEN   token de la función facturas-mail (tabla secretos_integracion, nombre 'facturas_mail')
+ *   FACTURAS_URL     https://grxseblrkyrholsrqxbq.supabase.co/functions/v1/facturas-mail
+ *   UNIDAD_ID        0AJ0uNIIhM-mUUk9PVA   (unidad compartida Importaciones)
+ *   QUERY_FACTURAS   (opcional) búsqueda de Gmail, ver abajo
+ *
+ * Requisito: brandingcomex@gmail.com tiene que ser miembro de la unidad compartida Importaciones.
+ * Después correr una vez instalarTriggerFacturas() y autorizar. Corre cada 15 minutos.
+ */
+var ETIQ_OK = 'facturas-guardadas';
+
+function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
+
+function llamar_(cuerpo) {
+  cuerpo.token = prop_('FACTURAS_TOKEN');
+  var r = UrlFetchApp.fetch(prop_('FACTURAS_URL'), { method: 'post', contentType: 'application/json', payload: JSON.stringify(cuerpo), muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('facturas-mail ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 200));
+  return JSON.parse(r.getContentText());
+}
+
+function carpetaOp_(item) {
+  var n = String(item.op_numero || '').split('-')[0];
+  var it = DriveApp.searchFolders("title contains '" + n + "' and trashed = false");
+  while (it.hasNext()) {
+    var f = it.next();
+    if (new RegExp('op\\s*' + n + '(\\D|$)', 'i').test(f.getName())) return { f: f, creada: false };
+  }
+  var padre = DriveApp.getFolderById(prop_('UNIDAD_ID'));
+  var sc = padre.getFoldersByName('Sin clasificar');
+  var destino = sc.hasNext() ? sc.next() : padre.createFolder('Sin clasificar');
+  return { f: destino.createFolder(item.carpeta_nombre || ('op ' + n)), creada: true };
+}
+
+function subir_(carpeta, blob, nombre) {
+  var ex = carpeta.getFilesByName(nombre);
+  if (ex.hasNext()) return ex.next();
+  return carpeta.createFile(blob.setName(nombre));
+}
+
+function procesarFacturas() {
+  var etiq = GmailApp.getUserLabelByName(ETIQ_OK) || GmailApp.createLabel(ETIQ_OK);
+  var q = prop_('QUERY_FACTURAS') || '(from:canalverde.com.ar OR from:camcomext.com.ar OR subject:"TEXMOOD" subject:Fac) has:attachment newer_than:7d -label:' + ETIQ_OK;
+  var hilos = GmailApp.search(q, 0, 30), avisosLocales = [];
+  hilos.forEach(function (h) {
+    var ok = true;
+    h.getMessages().forEach(function (m) {
+      var adj = m.getAttachments({ includeInlineImages: false, includeAttachments: true }).filter(function (a) { return /pdf$/i.test(a.getContentType()) || /\.pdf$/i.test(a.getName()); });
+      if (!adj.length) return;
+      try {
+        var res = llamar_({ accion: 'clasificar', mensaje: { id: m.getId(), asunto: m.getSubject(), de: m.getFrom(), adjuntos: adj.map(function (a) { return { nombre: a.getName(), base64: Utilities.base64Encode(a.getBytes()) }; }) } });
+        res.archivos.forEach(function (it, i) {
+          if (!it.operacion_id) { avisosLocales.push('Sin op identificada: ' + it.nombre); ok = false; return; }
+          var c = carpetaOp_(it), f = subir_(c.f, adj[i].copyBlob(), it.nombre);
+          if (c.creada) avisosLocales.push('Carpeta creada en "Sin clasificar": ' + c.f.getName());
+          llamar_({ accion: 'registrar', registro: { nombre: it.nombre, tipo: it.tipo, operacion_id: it.operacion_id, drive_file_id: f.getId(), drive_url: f.getUrl(), carpeta: c.f.getName(), mime: 'application/pdf', gmail_msg_id: m.getId(), factura_pendiente_id: it.factura_pendiente_id || null } });
+        });
+      } catch (e) { ok = false; Logger.log(e); }
+    });
+    if (ok) h.addLabel(etiq);
+  });
+  var av = llamar_({ accion: 'avisar' });
+  if (av.avisos.length) enviarPush_(av.avisos, av.destinatarios);
+  if (avisosLocales.length) enviarPush_([{ clave: 'fm' + Date.now(), titulo: 'Documentos para revisar', texto: avisosLocales.slice(0, 4).join(' · ') }], av.destinatarios.length ? av.destinatarios : []);
+}
+
+// Comprobantes del banco (SWIFT + liquidación) de los envíos que ya confirmaste en la app -> carpeta de la op
+function guardarComprobantes() {
+  var r = llamar_({ accion: 'comprobantes_pendientes' });
+  r.envios.forEach(function (e) {
+    if (!e.operacion_id) return;
+    var c = carpetaOp_(e), todo = true;
+    [e.swift_mail_id, e.liq_mail_id].forEach(function (id) {
+      if (!id) return;
+      var m = GmailApp.getMessageById(id);
+      m.getAttachments().forEach(function (a) {
+        if (!/pdf$/i.test(a.getContentType()) && !/\.pdf$/i.test(a.getName())) return;
+        var nombre = e.clave + ' - ' + a.getName(), f = subir_(c.f, a.copyBlob(), nombre);
+        llamar_({ accion: 'registrar', registro: { nombre: nombre, tipo: 'comprobante_pago', operacion_id: e.operacion_id, drive_file_id: f.getId(), drive_url: f.getUrl(), carpeta: c.f.getName(), mime: 'application/pdf', gmail_msg_id: id } });
+      });
+    });
+    if (todo) llamar_({ accion: 'comprobantes_listo', id: e.id });
+  });
+}
+
+function ciclo() { procesarFacturas(); guardarComprobantes(); }
+
+function instalarTriggerFacturas() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'ciclo') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('ciclo').timeBased().everyMinutes(15).create();
+}
+
+/** PUSH: reutilizá acá la misma función de envío que ya usa comprobantes-banco.gs (OneSignal).
+ *  avisos = [{clave, titulo, texto}], destinatarios = [emails]. La clave de OneSignal queda en las propiedades del script. */
+function enviarPush_(avisos, destinatarios) {
+  var appId = prop_('ONESIGNAL_APP_ID'), key = prop_('ONESIGNAL_REST_KEY');
+  if (!appId || !key || !destinatarios || !destinatarios.length) return;
+  avisos.forEach(function (a) {
+    UrlFetchApp.fetch('https://api.onesignal.com/notifications', { method: 'post', contentType: 'application/json', headers: { Authorization: 'Key ' + key },
+      payload: JSON.stringify({ app_id: appId, target_channel: 'push', include_aliases: { external_id: destinatarios }, headings: { en: a.titulo, es: a.titulo }, contents: { en: a.texto, es: a.texto } }), muteHttpExceptions: true });
+  });
+}
