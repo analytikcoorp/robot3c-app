@@ -1617,7 +1617,8 @@ var IMP = (function () {
     lista.forEach(function (m) { t[m.tipo] = (t[m.tipo] || 0) + Number(m.importe); });
     E.sol = 'caja';
     var h = '<h2 class="vt" style="display:flex;align-items:center;gap:8px">Comex' +
-      (E.perm.dinero ? '<button class="chip" style="margin-left:auto;padding:2px 11px;font-size:19px;line-height:1.2;text-transform:none" title="Nuevo movimiento" onclick="IMP.cajaEditar(\'\')">＋</button>' : '') + '</h2>' + solapas('caja');
+      (E.perm.dinero ? '<button class="chip" style="margin-left:auto;padding:4px 11px;font-size:13px;line-height:1.2;text-transform:none" title="Generar un PDF de la caja en un período" onclick="IMP.cajaPdf()">PDF</button>' +
+        '<button class="chip" style="margin-left:0;padding:2px 11px;font-size:19px;line-height:1.2;text-transform:none" title="Nuevo movimiento" onclick="IMP.cajaEditar(\'\')">＋</button>' : '') + '</h2>' + solapas('caja');
     h += '<div style="' + rec + '"><div style="' + tit + '">Cuenta</div>' +
       '<select style="width:100%" onchange="IMP.cajaCuenta(this.value)">' + CJ.cuentas.map(function (c) {
         return '<option value="' + c.id + '"' + (c.id === CJ.cuenta ? ' selected' : '') + '>' + esc(c.nombre) + ' · ' + fmt(CJ.saldos[c.id] || 0) + ' ' + esc(c.moneda) + '</option>'; }).join('') + '</select>' +
@@ -1853,6 +1854,59 @@ var IMP = (function () {
     rest('caja_movimientos?id=eq.' + id, { metodo: 'DELETE' }).then(function () { cerrarHoja(); toast('Movimiento quitado'); caja(); }).catch(function (e) { toast(e.message || e); });
   }
 
+  // ---- PDF de la caja en un período (lo arma la función caja-pdf en el servidor)
+  function fLocal(d) { var z = function (n) { return (n < 10 ? '0' : '') + n; }; return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); }
+  function cajaPdf() {
+    var cu = CJ.cuentas.filter(function (x) { return x.id === CJ.cuenta; })[0] || {}, hoy = new Date(), d, h;
+    if (CJ.mes) { var a = Number(CJ.mes.slice(0, 4)), m = Number(CJ.mes.slice(5, 7)); d = CJ.mes + '-01'; h = fLocal(new Date(a, m, 0)); }
+    else { d = fLocal(new Date(hoy.getFullYear(), hoy.getMonth(), 1)); h = fLocal(hoy); }
+    CJ.pdf = null;
+    $('hoja').innerHTML = '<h2 class="vt">PDF de la caja' + CRUZ + '</h2>' +
+      '<div class="ped-sub" style="margin:0 0 6px">' + esc(cu.nombre || '') + ' · incluye saldo inicial, movimientos del período, totales y saldo final.</div>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0"><button class="chip" onclick="IMP.cajaPdfRango(\'mes\')">Este mes</button><button class="chip" onclick="IMP.cajaPdfRango(\'ant\')">Mes anterior</button><button class="chip" onclick="IMP.cajaPdfRango(\'anio\')">Este año</button><button class="chip" onclick="IMP.cajaPdfRango(\'todo\')">Todo</button></div>' +
+      dato('cpD', 'Desde', d, 'date') + dato('cpH', 'Hasta', h, 'date') +
+      '<div id="cpRes" style="margin-top:10px"></div>' +
+      '<div class="acciones" style="margin-top:14px"><button class="btn" id="cpGo" onclick="IMP.cajaPdfGenerar()">Generar PDF</button><button class="btn sec" onclick="cerrarHoja()">Cerrar</button></div>';
+    $('velo').style.display = 'block'; requestAnimationFrame(function () { $('hoja').className = 'hoja abierta'; });
+  }
+  function cajaPdfRango(k) {
+    var n = new Date(), a = n.getFullYear(), m = n.getMonth(), d, h;
+    if (k === 'mes') { d = new Date(a, m, 1); h = n; }
+    else if (k === 'ant') { d = new Date(a, m - 1, 1); h = new Date(a, m, 0); }
+    else if (k === 'anio') { d = new Date(a, 0, 1); h = n; }
+    else { d = new Date(2000, 0, 1); h = n; }
+    $('cpD').value = fLocal(d); $('cpH').value = fLocal(h);
+  }
+  function cajaPdfGenerar() {
+    var d = vv('cpD'), h = vv('cpH'), cu = CJ.cuentas.filter(function (x) { return x.id === CJ.cuenta; })[0] || {};
+    if (!d || !h) { toast('Poné las dos fechas'); return; }
+    if (d > h) { toast('La fecha "Desde" no puede ser posterior a "Hasta"'); return; }
+    var res = $('cpRes'), go = $('cpGo'); res.innerHTML = '<div class="ped-sub">Generando el PDF…</div>'; go.disabled = true;
+    acceso().then(function (tok) {
+      return fetch(CONFIG.supabase_url + '/functions/v1/caja-pdf', { method: 'POST', headers: { apikey: CONFIG.supabase_key, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cuenta_id: CJ.cuenta, desde: d, hasta: h }) });
+    }).then(function (r) {
+      if (!r.ok) return r.text().then(function (t) { var m = ''; try { m = JSON.parse(t).error; } catch (e) { m = ''; } throw new Error(m || 'No se pudo generar el PDF'); });
+      return r.blob();
+    }).then(function (b) {
+      var base = String(cu.nombre || 'cuenta').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), nombre = (/^caja/.test(base) ? '' : 'caja-') + base + '-' + d + '_' + h + '.pdf';
+      if (CJ.pdf && CJ.pdf.url) { try { URL.revokeObjectURL(CJ.pdf.url); } catch (e) { /* nada */ } }
+      CJ.pdf = { blob: b, nombre: nombre, url: URL.createObjectURL(b) };
+      res.innerHTML = '<div style="font-weight:700;color:var(--ok,#2e9e5b)">PDF listo ✔</div><div class="ped-sub" style="margin:2px 0 6px">' + esc(nombre) + '</div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" style="text-decoration:none;text-align:center" href="' + CJ.pdf.url + '" target="_blank" rel="noopener" download="' + esc(nombre) + '">Abrir / descargar</a>' +
+        '<button class="btn sec" onclick="IMP.cajaPdfCompartir()">Compartir</button></div>';
+      go.disabled = false; go.textContent = 'Generar de nuevo';
+    }).catch(function (e) { res.innerHTML = '<div class="ped-sub" style="color:var(--bad,#e5484d)">' + esc(e.message || e) + '</div>'; go.disabled = false; });
+  }
+  function cajaPdfCompartir() {
+    var p = CJ.pdf; if (!p) return;
+    try {
+      var f = new File([p.blob], p.nombre, { type: 'application/pdf' });
+      if (navigator.canShare && navigator.canShare({ files: [f] })) { navigator.share({ files: [f], title: p.nombre }).catch(function () { /* cancelado */ }); return; }
+    } catch (e) { /* sigue abajo */ }
+    toast('Este dispositivo no permite compartir: usá "Abrir / descargar"');
+  }
+
   // ------------------------------------------------------------ MULC: despachos pendientes de ingresar al MULC
   var MC = { d: [], p: {}, q: '', f: 'pend' };
   function mulcCargar() {
@@ -1956,6 +2010,6 @@ var IMP = (function () {
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
            caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaBorrar: cajaBorrar,
-           mulc: mulc, mulcBuscar: mulcBuscar, mulcFiltro: mulcFiltro, mulcVer: mulcVer, mulcPagar: mulcPagar, mulcQuitar: mulcQuitar,
+           cajaPdf: cajaPdf, cajaPdfRango: cajaPdfRango, cajaPdfGenerar: cajaPdfGenerar, cajaPdfCompartir: cajaPdfCompartir, mulc: mulc, mulcBuscar: mulcBuscar, mulcFiltro: mulcFiltro, mulcVer: mulcVer, mulcPagar: mulcPagar, mulcQuitar: mulcQuitar,
            pendDest: pendDest, pendMas: pendMas, pendQuitar: pendQuitar, pendOk: pendOk, pendDescartar: pendDescartar, pendSug: pendSug };
 })();

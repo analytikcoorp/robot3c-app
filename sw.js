@@ -11,7 +11,7 @@ var CACHE = 'robot3c-v5';
 // Con la misma versión en la dirección que pide index.html: si no coincide, la copia
 // guardada no se usa nunca y la app no abre bien sin internet.
 var ARCHIVOS = ['./', './index.html', './config.js?v=01-37', './proforma.js?v=01-37',
-                './importaciones.js?v=02-08', './manifest.json', './icono-192.png',
+                './importaciones.js?v=02-09', './manifest.json', './icono-192.png',
                 './icono-512.png', './logo-jc-blanco.png'];
 
 self.addEventListener('install', function (e) {
