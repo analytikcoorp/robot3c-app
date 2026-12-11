@@ -187,8 +187,9 @@ var IMP = (function () {
       var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8';
       var pv = {}, orden = [], T = { pend: 0, apl: 0, ini: 0, n: 0 };
       MC.d.forEach(function (x) {
-        var k = mulcCanon(x.proveedor), sd = Math.max(0, Number(x.saldo));
-        if (!pv[k]) { pv[k] = { n: x.proveedor || 'Sin proveedor', pend: 0, apl: 0, ini: 0, np: 0, l: [] }; orden.push(k); }
+        // con trade: se totaliza bajo la trade; directo con el proveedor: bajo el proveedor
+        var k = x.trader_app ? 'trade:' + mulcCanon(x.trader_app) : mulcCanon(x.proveedor), sd = Math.max(0, Number(x.saldo));
+        if (!pv[k]) { pv[k] = { n: x.trader_app || x.proveedor || 'Sin proveedor', trade: !!x.trader_app, pend: 0, apl: 0, ini: 0, np: 0, l: [] }; orden.push(k); }
         var g = pv[k]; g.pend += sd; g.apl += Number(x.aplicado); g.ini += Number(x.saldo_inicial); g.l.push(x);
         if (sd > 0.005) { g.np++; T.n++; }
         T.pend += sd; T.apl += Number(x.aplicado); T.ini += Number(x.saldo_inicial);
@@ -198,7 +199,7 @@ var IMP = (function () {
       var h = cab + '<div style="' + tit + ';margin:8px 0 6px">Pendiente de ingresar al MULC · total (USD)</div>' +
         '<div style="' + rec + ';display:flex;gap:12px">' + bloque('Pendiente', T.pend, true) + '<div style="width:1px;background:var(--line,#d5deea)"></div>' + bloque('Pagos aplicados', T.apl, false) + '</div>' +
         '<div class="ped-sub" style="margin:4px 2px 0">' + T.n + ' despachos con saldo · ' + orden.filter(function (k) { return pv[k].pend > 0.005; }).length + ' proveedores con saldo · saldo al cargarlo ' + fmt(T.ini) + '</div>' +
-        '<div style="' + tit + ';margin:14px 0 6px">Por proveedor</div>';
+        '<div style="' + tit + ';margin:14px 0 6px">Por trade / proveedor</div>';
       h += orden.map(function (k) {
         var g = pv[k], st = g.pend <= 0.005 ? ['Pagado', 'var(--ok,#2e9e5b)'] : (g.apl > 0 ? ['Parcial', '#d98a00'] : ['Pendiente', 'var(--bad,#e5484d)']);
         var ls = g.l.slice().sort(function (a, b) { return String(a.fecha_oficializacion).localeCompare(String(b.fecha_oficializacion)); });
@@ -208,10 +209,10 @@ var IMP = (function () {
           ls.map(function (x) {
             var sd = Math.max(0, Number(x.saldo));
             return '<div style="padding:7px 0;border-top:1px solid var(--line,#d5deea);cursor:pointer" onclick="IMP.mulcVer(\'' + x.id + '\')"><div style="display:flex;gap:8px;align-items:baseline"><b style="flex:1;overflow-wrap:anywhere">' + esc(x.numero) + '</b><b style="white-space:nowrap">' + fmt(sd) + '</b></div>' +
-              '<div class="ped-sub" style="margin:1px 0 0">' + esc(fecha(x.fecha_oficializacion)) + ' · ' + (x.op_texto ? 'OP ' + esc(x.op_texto) : 'sin operación') + ' · FOB ' + fmt(x.importe_fob) + (Number(x.aplicado) > 0 ? ' · pagado ' + fmt(x.aplicado) : '') + (sd <= 0.005 ? ' · <b style="color:var(--ok,#2e9e5b)">Pagado</b>' : '') + '</div></div>';
+              '<div class="ped-sub" style="margin:1px 0 0">' + esc(fecha(x.fecha_oficializacion)) + ' · ' + (g.trade && x.proveedor ? esc(x.proveedor) + ' · ' : '') + (x.op_texto ? 'OP ' + esc(x.op_texto) : 'sin operación') + ' · FOB ' + fmt(x.importe_fob) + (Number(x.aplicado) > 0 ? ' · pagado ' + fmt(x.aplicado) : '') + (sd <= 0.005 ? ' · <b style="color:var(--ok,#2e9e5b)">Pagado</b>' : '') + '</div></div>';
           }).join('') + '</details></div>';
       }).join('');
-      h += '<div class="ped-sub" style="margin:6px 2px 0">Saldo de los despachos según el régimen informativo de Macro, menos los pagos al exterior ya aplicados. Los proveedores con nombres parecidos se agrupan juntos. Tocá un despacho para ver el detalle o aplicar un pago.</div>';
+      h += '<div class="ped-sub" style="margin:6px 2px 0">Saldo de los despachos según el régimen informativo de Macro, menos los pagos al exterior ya aplicados. Los despachos de operaciones con trade se totalizan bajo la trade; los directos con el proveedor, bajo el proveedor (los nombres parecidos se agrupan juntos). Tocá un despacho para ver el detalle o aplicar un pago.</div>';
       $('vImport').innerHTML = h;
     }).catch(function (e) { $('vImport').innerHTML = cab + '<div class="vacio">' + esc(e.message || e) + '</div>'; });
   }
@@ -1856,7 +1857,7 @@ var IMP = (function () {
   var MC = { d: [], p: {}, q: '', f: 'pend' };
   function mulcCargar() {
     return Promise.all([
-      rest('v_despachos_mulc?select=id,numero,fecha_oficializacion,cond_venta,importe_fob,saldo_inicial,transferido_excel,proveedor,trader_txt,op_texto,operacion_ids,observacion,aplicado,saldo&order=fecha_oficializacion.asc,numero&limit=3000'),
+      rest('v_despachos_mulc?select=id,numero,fecha_oficializacion,cond_venta,importe_fob,saldo_inicial,transferido_excel,proveedor,trader_txt,op_texto,operacion_ids,observacion,aplicado,saldo,trader_app&order=fecha_oficializacion.asc,numero&limit=3000'),
       rest('despachos_mulc_pagos?select=id,despacho_id,fecha,importe_usd,nota&order=fecha,creado_en&limit=5000')
     ]).then(function (r) {
       MC.d = r[0]; MC.p = {};
