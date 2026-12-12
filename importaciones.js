@@ -1680,8 +1680,9 @@ var IMP = (function () {
     if (!E.perm.dinero) { CJ.pend = []; CJ.fpend = []; return Promise.resolve(); }
     return Promise.all([rest('envios_pendientes?estado=in.(incompleto,listo)&order=creado_en&select=*'),
       CJ.provs || rest('proveedores?select=id,nombre&order=nombre'), CJ.trs || rest('traders?select=id,nombre&order=nombre'),
-      rest('facturas_pendientes?estado=eq.pendiente&order=creado_en&select=*').catch(function () { return []; })]).then(function (r) {
-      CJ.fpend = r[3]; CJ.pend = r[0]; CJ.provs = r[1]; CJ.trs = r[2]; CJ.pf = CJ.pf || {};
+      rest('facturas_pendientes?estado=eq.pendiente&order=creado_en&select=*').catch(function () { return []; }),
+      rest('v_despachos_mulc?select=id,numero,fecha_oficializacion,proveedor,trader_app,op_texto,saldo&saldo=gt.0.005&order=fecha_oficializacion.asc,numero&limit=1500').catch(function () { return []; })]).then(function (r) {
+      CJ.desp = r[4] || []; CJ.fpend = r[3]; CJ.pend = r[0]; CJ.provs = r[1]; CJ.trs = r[2]; CJ.pf = CJ.pf || {};
       r[0].forEach(function (p) { if (!CJ.pf[p.id]) CJ.pf[p.id] = pfDeSug(p); });
     }).catch(function () { CJ.pend = []; });
   }
@@ -1693,6 +1694,32 @@ var IMP = (function () {
     if (!f.pagos.length) f.pagos = [{ operacion_id: '', concepto: 'Pago', monto: imp }];
     if (!f.bcra.length) f.bcra = [{ operacion_id: '', importe: imp }];
     return f;
+  }
+  // despachos MULC con saldo que corresponden al destino del envío (proveedor directo o trade), del más viejo al más nuevo
+  function despDelGrupo(f) {
+    var nom = '';
+    if (f.destino === 'proveedor') nom = ((CJ.provs || []).filter(function (x) { return x.id === f.proveedor_id; })[0] || {}).nombre;
+    else if (f.destino === 'trader') nom = ((CJ.trs || []).filter(function (x) { return x.id === f.trader_id; })[0] || {}).nombre;
+    if (!nom) return [];
+    var c = mulcCanon(nom);
+    return (CJ.desp || []).filter(function (d) {
+      return f.destino === 'trader' ? (d.trader_app && mulcCanon(d.trader_app) === c) : (!d.trader_app && mulcCanon(d.proveedor) === c);
+    });
+  }
+  function despSug(f, imp) {
+    var resto = Number(imp) || 0, out = [];
+    despDelGrupo(f).forEach(function (d) {
+      if (resto <= 0.005) return;
+      var a = Math.min(resto, Number(d.saldo)); out.push({ despacho_id: d.id, importe: Math.round(a * 100) / 100 }); resto -= a;
+    });
+    return out;
+  }
+  function despOpts(f, sel) {
+    var g = despDelGrupo(f), ids = {}; g.forEach(function (d) { ids[d.id] = 1; });
+    var op = function (d) { return '<option value="' + d.id + '"' + (d.id === sel ? ' selected' : '') + '>' + esc(d.numero + ' · ' + fecha(d.fecha_oficializacion) + ' · ' + (d.trader_app || d.proveedor || '') + ' · saldo ' + fmt(d.saldo)) + '</option>'; };
+    return '<option value="">— elegir despacho —</option>' +
+      (g.length ? '<optgroup label="De este ' + (f.destino === 'trader' ? 'trade' : 'proveedor') + '">' + g.map(op).join('') + '</optgroup>' : '') +
+      '<optgroup label="Otros despachos con saldo">' + (CJ.desp || []).filter(function (d) { return !ids[d.id]; }).map(op).join('') + '</optgroup>';
   }
   function pendOps(sel) {
     return '<option value="">— elegir operación —</option>' + (E.ops || []).map(function (o) {
@@ -1742,7 +1769,7 @@ var IMP = (function () {
       (f.avisos || []).forEach(function (a) { h += '<div class="ped-sub" style="color:#b7791f">⚠ ' + esc(a) + '</div>'; });
       h += '<select id="pfd_' + id + '" ' + inp + ' onchange="IMP.pendDest(\'' + id + '\')"><option value="">¿A quién va el envío?</option><option value="proveedor"' + (f.destino === 'proveedor' ? ' selected' : '') + '>Proveedor directo</option><option value="trader"' + (f.destino === 'trader' ? ' selected' : '') + '>Trade</option></select>';
       if (f.destino === 'proveedor') {
-        h += '<select id="pfp_' + id + '" ' + inp + '><option value="">— proveedor —</option>' + CJ.provs.map(function (x) { return '<option value="' + x.id + '"' + (x.id === f.proveedor_id ? ' selected' : '') + '>' + esc(x.nombre) + '</option>'; }).join('') + '</select>' +
+        h += '<select id="pfp_' + id + '" ' + inp + ' onchange="IMP.pendDest(\'' + id + '\',1)"><option value="">— proveedor —</option>' + CJ.provs.map(function (x) { return '<option value="' + x.id + '"' + (x.id === f.proveedor_id ? ' selected' : '') + '>' + esc(x.nombre) + '</option>'; }).join('') + '</select>' +
           '<div class="ped-sub" style="margin:4px 0 0"><b>Paga</b></div>';
         f.pagos.forEach(function (x, k) {
           h += '<div style="display:flex;gap:4px;align-items:center"><select id="pfo_' + id + '_' + k + '" style="flex:1;min-width:0">' + pendOps(x.operacion_id) + '</select>' +
@@ -1752,7 +1779,7 @@ var IMP = (function () {
         });
         h += '<button class="chip" style="margin:3px 0" onclick="IMP.pendMas(\'' + id + '\')">＋ Dividir en otra operación</button>';
       } else if (f.destino === 'trader') {
-        h += '<select id="pft_' + id + '" ' + inp + '><option value="">— trade —</option>' + CJ.trs.map(function (x) { return '<option value="' + x.id + '"' + (x.id === f.trader_id ? ' selected' : '') + '>' + esc(x.nombre) + '</option>'; }).join('') + '</select>' +
+        h += '<select id="pft_' + id + '" ' + inp + ' onchange="IMP.pendDest(\'' + id + '\',1)"><option value="">— trade —</option>' + CJ.trs.map(function (x) { return '<option value="' + x.id + '"' + (x.id === f.trader_id ? ' selected' : '') + '>' + esc(x.nombre) + '</option>'; }).join('') + '</select>' +
           '<div class="ped-sub" style="margin:2px 0">No se registra como pago de una operación. Se suma el costo de transferencia 5% en ambas cajas.</div>';
       }
       if (f.destino) {
@@ -1762,6 +1789,16 @@ var IMP = (function () {
             '<input id="pbm_' + id + '_' + k + '" type="number" step="any" value="' + esc(x.importe) + '" style="width:92px" oninput="IMP.pendHint2(\'' + id + '\',' + k + ')"></div>' +
             '<div class="ped-sub" id="pbh_' + id + '_' + k + '" style="margin:1px 0 4px">' + pendHint(x.operacion_id, x.importe) + '</div>';
         });
+        if (f.desp == null) f.desp = despSug(f, p.importe_usd);
+        h += '<div class="ped-sub" style="margin:6px 0 0"><b>Baja el saldo de despachos MULC</b> <button class="chip" style="padding:1px 8px;margin-left:6px" onclick="IMP.pendDespSug(\'' + id + '\')">Sugerir</button><button class="chip" style="padding:1px 8px;margin-left:4px" onclick="IMP.pendDespMas(\'' + id + '\')">＋</button></div>';
+        var dsum = 0;
+        f.desp.forEach(function (x, k) {
+          dsum += Number(x.importe) || 0;
+          h += '<div style="display:flex;gap:4px;align-items:center"><select id="pdd_' + id + '_' + k + '" style="flex:1;min-width:0">' + despOpts(f, x.despacho_id) + '</select>' +
+            '<input id="pdm_' + id + '_' + k + '" type="number" step="any" value="' + esc(x.importe) + '" style="width:92px">' +
+            '<button class="chip" style="color:#e5484d;padding:2px 8px" onclick="IMP.pendDespQuitar(\'' + id + '\',' + k + ')">✕</button></div>';
+        });
+        h += '<div class="ped-sub" style="margin:1px 0 4px">' + (f.desp.length ? 'Se aplican ' + fmt(dsum) + ' de ' + fmt(p.importe_usd) + ' USD' + (p.importe_usd - dsum > 0.01 ? ' · ' + fmt(p.importe_usd - dsum) + ' quedan sin aplicar a un despacho' : '') : (despDelGrupo(f).length ? 'Sin despachos: el saldo MULC no baja.' : 'No hay despachos con saldo de este ' + (f.destino === 'trader' ? 'trade' : 'proveedor') + '. Podés elegir otro a mano.')) + '</div>';
         h += '<div style="display:flex;gap:6px;margin-top:6px"><button class="btn" style="flex:1" onclick="IMP.pendOk(\'' + id + '\')">Confirmar</button>' +
           '<button class="chip" onclick="IMP.pendSug(\'' + id + '\')">Sugerir de nuevo</button><button class="chip" style="color:#e5484d" onclick="IMP.pendDescartar(\'' + id + '\')">Descartar</button></div>';
       }
@@ -1788,9 +1825,13 @@ var IMP = (function () {
     if ($('pft_' + id)) f.trader_id = v('pft_' + id);
     f.pagos.forEach(function (x, k) { if ($('pfo_' + id + '_' + k)) { x.operacion_id = v('pfo_' + id + '_' + k); x.concepto = v('pfc_' + id + '_' + k) || x.concepto; x.monto = v('pfm_' + id + '_' + k); } });
     f.bcra.forEach(function (x, k) { if ($('pbo_' + id + '_' + k)) { x.operacion_id = v('pbo_' + id + '_' + k); x.importe = v('pbm_' + id + '_' + k); } });
+    (f.desp || []).forEach(function (x, k) { if ($('pdd_' + id + '_' + k)) { x.despacho_id = v('pdd_' + id + '_' + k); x.importe = v('pdm_' + id + '_' + k); } });
     return f;
   }
-  function pendDest(id) { pendLeer(id); cajaPintar(); }
+  function pendDest(id) { var f = pendLeer(id); if (f) f.desp = null; cajaPintar(); }   // al cambiar destino, proveedor o trade se vuelven a sugerir los despachos
+  function pendDespSug(id) { var f = pendLeer(id), p = (CJ.pend || []).filter(function (x) { return x.id === id; })[0]; if (!f || !p) return; f.desp = despSug(f, p.importe_usd); cajaPintar(); }
+  function pendDespMas(id) { var f = pendLeer(id); f.desp.push({ despacho_id: '', importe: 0 }); cajaPintar(); }
+  function pendDespQuitar(id, k) { var f = pendLeer(id); f.desp.splice(k, 1); cajaPintar(); }
   function pendMas(id) { var f = pendLeer(id); f.pagos.push({ operacion_id: '', concepto: 'Pago', monto: 0 }); cajaPintar(); }
   function pendQuitar(id, k) { var f = pendLeer(id); f.pagos.splice(k, 1); cajaPintar(); }
   function pendOk(id) {
@@ -1806,7 +1847,10 @@ var IMP = (function () {
       if (!f.trader_id) { toast('Elegí la trade'); return; } pl.trader_id = f.trader_id;
     } else { toast('Elegí a quién va el envío'); return; }
     pl.bcra = f.bcra.filter(function (x) { return x.operacion_id && Number(x.importe) > 0; }).map(function (x) { return { operacion_id: x.operacion_id, importe: Number(x.importe) }; });
-    if (!confirm('Vas a cargar el envío ' + p.clave + ' por ' + fmt(imp) + ' USD en Caja' + (pl.bcra.length ? '' : ' (sin cancelación BCRA: queda pendiente)') + '. ¿Confirmás?')) return;
+    pl.despachos = (f.desp || []).filter(function (x) { return x.despacho_id && Number(x.importe) > 0; }).map(function (x) { return { despacho_id: x.despacho_id, importe: Number(x.importe) }; });
+    var dTot = 0; pl.despachos.forEach(function (x) { dTot += x.importe; });
+    if (dTot > imp + 0.01) { toast('Los despachos suman ' + fmt(dTot) + ' y el envío es de ' + fmt(imp)); return; }
+    if (!confirm('Vas a cargar el envío ' + p.clave + ' por ' + fmt(imp) + ' USD en Caja' + (pl.bcra.length ? '' : ' (sin cancelación BCRA: queda pendiente)') + (pl.despachos.length ? ' y bajar ' + fmt(dTot) + ' del saldo de despachos MULC' : ' (el saldo de despachos MULC no baja)') + '. ¿Confirmás?')) return;
     rest('rpc/aplicar_envio_pendiente', { metodo: 'POST', cuerpo: { p_id: id, p: pl } })
       .then(function () { delete CJ.pf[id]; toast('Envío cargado'); caja(); })
       .catch(function (e) { toast(e.message || e); });
@@ -2089,7 +2133,7 @@ var IMP = (function () {
   return { factOk: factOk, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
-           caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaBorrar: cajaBorrar,
+           caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaBorrar: cajaBorrar,
            cajaPdf: cajaPdf, cajaPdfRango: cajaPdfRango, cajaPdfGenerar: cajaPdfGenerar, cajaPdfCompartir: cajaPdfCompartir, mulc: mulc, mulcBuscar: mulcBuscar, mulcFiltro: mulcFiltro, mulcVer: mulcVer, mulcPagar: mulcPagar, mulcQuitar: mulcQuitar,
            pendDest: pendDest, pendMas: pendMas, pendQuitar: pendQuitar, pendOk: pendOk, pendDescartar: pendDescartar, pendSug: pendSug };
 })();
