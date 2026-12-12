@@ -430,6 +430,13 @@ var IMP = (function () {
   function dato(id, tit, val, tipo) { return '<div class="sub">' + tit + '</div><input id="' + id + '" type="' + (tipo || 'text') + '" value="' + esc(val == null ? '' : val) + '" style="width:100%">'; }
   function vv(id) { return ($(id).value || '').trim(); }
   function nul(v) { return v === '' ? null : v; }
+  // borra un registro dejando en la bitácora de la operación una copia de lo que había (para poder rehacerlo si fue un error)
+  function delConCopia(tabla, id, opId, ev) {
+    return rest(tabla + '?id=eq.' + id + '&select=*').then(function (r) {
+      var fila = (r && r[0]) || null;
+      return rest(tabla + '?id=eq.' + id, { metodo: 'DELETE' }).then(function (x) { if (opId) bitacora(opId, ev, { id: id, copia: fila }); return x; });
+    });
+  }
   function bitacora(id, ev, det) { rest('eventos', { metodo: 'POST', cuerpo: { operacion_id: id, evento: ev, detalle: det || {}, usuario: ses && ses.uid } }).catch(function () {}); }
   function editarDatos(id) {
     $('hoja').innerHTML = '<div class="vacio">Cargando…</div>';
@@ -818,7 +825,7 @@ var IMP = (function () {
   function tribGuardar() {
     leerTE(); var ps = [], mal = false, mx = 0, orig = {}; CA.trib.forEach(function (t) { orig[t.id] = t; if (t.orden > mx) mx = t.orden; });
     TE.rows.forEach(function (t) {
-      if (t._del) { ps.push(rest('tributos_operacion?id=eq.' + t.id, { metodo: 'DELETE' })); return; }
+      if (t._del) { ps.push(delConCopia('tributos_operacion', t.id, CA.id, 'tributo quitado')); return; }
       var c = { tributo: (t.tributo || '').trim(), base_tipo: t.base_tipo, base_imponible: Number(t.base_imponible || 0), alicuota: t.alicuota, es_credito: t.es_credito };
       if (!c.tributo) { mal = true; return; }
       if (!t.id) { c.operacion_id = CA.id; c.orden = ++mx; ps.push(rest('tributos_operacion', { metodo: 'POST', cuerpo: c })); return; }
@@ -884,7 +891,7 @@ var IMP = (function () {
     if (!(glob >= 1)) { toast('La cantidad global tiene que ser 1 o más'); return; }
     var nul0 = function (v) { return v == null ? null : Number(v); };
     GE.rows.forEach(function (x) {
-      if (x._del) { ps.push(rest('obligaciones?id=eq.' + x.id, { metodo: 'DELETE' })); return; }
+      if (x._del) { ps.push(delConCopia('obligaciones', x.id, CA.id, 'gasto quitado')); return; }
       if (x.monto === '' || isNaN(Number(x.monto))) { mal = true; return; }
       var mu = Number(x.monto), cu = x.credito_fiscal === '' || x.credito_fiscal == null ? r2(mu * 0.21) : Number(x.credito_fiscal), c;
       if (CA.mult[x.concepto]) {
@@ -935,7 +942,7 @@ var IMP = (function () {
   }
   function borrarTributo(tid) {
     if (!confirm('¿Sacar este tributo?')) return;
-    rest('tributos_operacion?id=eq.' + tid, { metodo: 'DELETE' }).then(function () { bitacora(CA.id, 'tributo quitado', { id: tid }); calculos(CA.id); }).catch(function (e) { toast(e.message || e); });
+    delConCopia('tributos_operacion', tid, CA.id, 'tributo quitado').then(function () { calculos(CA.id); }).catch(function (e) { toast(e.message || e); });
   }
   function editarGasto(gid) {
     var x = CA.obl.filter(function (y) { return y.id === gid; })[0], nuevo = !x;
@@ -955,7 +962,7 @@ var IMP = (function () {
   }
   function borrarGasto(gid) {
     if (!confirm('¿Sacar este gasto?')) return;
-    rest('obligaciones?id=eq.' + gid, { metodo: 'DELETE' }).then(function () { bitacora(CA.id, 'gasto quitado', { id: gid }); calculos(CA.id); })
+    delConCopia('obligaciones', gid, CA.id, 'gasto quitado').then(function () { calculos(CA.id); })
       .catch(function (e) { toast(/foreign|aplicaciones/i.test(e.message) ? 'Tiene pagos aplicados: no se puede sacar' : e.message); });
   }
 
@@ -1462,7 +1469,7 @@ var IMP = (function () {
   }
   function nacBorrar(opId, fid) {
     if (!confirm('¿Sacar esta factura?')) return;
-    rest('facturas_nacionalizacion?id=eq.' + fid, { metodo: 'DELETE' }).then(function () { bitacora(opId, 'factura quitada', { id: fid }); pagos(opId); }).catch(function (e) { toast(e.message || e); });
+    delConCopia('facturas_nacionalizacion', fid, opId, 'factura quitada').then(function () { pagos(opId); }).catch(function (e) { toast(e.message || e); });
   }
 
   // ------------------------------------------------------------ pagos al proveedor
@@ -1484,7 +1491,7 @@ var IMP = (function () {
   }
   function borrarPago(opId, pid) {
     if (!confirm('¿Sacar este pago?')) return;
-    rest('pagos_operacion?id=eq.' + pid, { metodo: 'DELETE' }).then(function () { bitacora(opId, 'pago quitado', { id: pid }); pagos(opId); }).catch(function (e) { toast(e.message || e); });
+    delConCopia('pagos_operacion', pid, opId, 'pago quitado').then(function () { pagos(opId); }).catch(function (e) { toast(e.message || e); });
   }
 
   // ------------------------------------------------------------ valores por defecto del cálculo (admin)
@@ -1975,7 +1982,7 @@ var IMP = (function () {
   function cajaBorrar(id) {
     var x = CJ.movs.filter(function (k) { return k.id === id; })[0];
     if (!confirm(x && x.pago_id ? '¿Sacar este movimiento? El pago de la operación no se borra.' : '¿Sacar este movimiento?')) return;
-    rest('caja_movimientos?id=eq.' + id, { metodo: 'DELETE' }).then(function () { cerrarHoja(); toast('Movimiento quitado'); caja(); }).catch(function (e) { toast(e.message || e); });
+    delConCopia('caja_movimientos', id, x && x.operacion_id, 'caja: movimiento quitado').then(function () { cerrarHoja(); toast('Movimiento quitado'); caja(); }).catch(function (e) { toast(e.message || e); });
   }
 
   // ---- PDF de la caja en un período (lo arma la función caja-pdf en el servidor)
