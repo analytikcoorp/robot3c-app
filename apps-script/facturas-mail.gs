@@ -22,17 +22,50 @@ function llamar_(cuerpo) {
   return JSON.parse(r.getContentText());
 }
 
+// Índice nº de op -> carpeta, recorriendo la unidad (hasta 4 niveles). Se guarda 10 min en caché.
+function indiceOps_(forzar) {
+  var cache = CacheService.getScriptCache(), c = forzar ? null : cache.get('indiceOps');
+  if (c) return JSON.parse(c);
+  var idx = {}, t0 = Date.now();
+  (function rec(f, nivel) {
+    var it = f.getFolders();
+    while (it.hasNext() && Date.now() - t0 < 240000) {
+      var h = it.next();
+      (h.getName().match(/\bop\s*(\d{5})/i) || []).length && (idx[h.getName().match(/\bop\s*(\d{5})/i)[1]] = h.getId());
+      var todos = h.getName().match(/\b(\d{5})\b/g) || [];
+      if (/\bop\b/i.test(h.getName())) todos.forEach(function (n) { if (!idx[n]) idx[n] = h.getId(); });
+      if (nivel < 4) rec(h, nivel + 1);
+    }
+  })(DriveApp.getFolderById(prop_('UNIDAD_ID')), 1);
+  try { cache.put('indiceOps', JSON.stringify(idx), 600); } catch (e) {}
+  return idx;
+}
+
 function carpetaOp_(item) {
-  var n = (String(item.op_numero || '').match(/\d{5}/) || [''])[0];
-  var it = DriveApp.searchFolders("title contains '" + n + "' and trashed = false");
-  while (it.hasNext()) {
-    var f = it.next();
-    if (new RegExp('op\\s*' + n + '(\\D|$)', 'i').test(f.getName())) return { f: f, creada: false };
-  }
+  var n = (String(item.op_numero || '').match(/\d{5}/) || [''])[0], idx = indiceOps_(false);
+  if (!idx[n]) idx = indiceOps_(true);
+  if (idx[n]) return { f: DriveApp.getFolderById(idx[n]), creada: false };
   var padre = DriveApp.getFolderById(prop_('UNIDAD_ID'));
   var sc = padre.getFoldersByName('Sin clasificar');
   var destino = sc.hasNext() ? sc.next() : padre.createFolder('Sin clasificar');
-  return { f: destino.createFolder(String(item.carpeta_nombre || '').replace(/\s*op .*$/i, '') + ' op ' + n), creada: true };
+  var nueva = destino.createFolder(String(item.carpeta_nombre || '').replace(/\s*op .*$/i, '') + ' op ' + n);
+  CacheService.getScriptCache().remove('indiceOps');
+  return { f: nueva, creada: true };
+}
+
+// Una sola vez: mueve a la carpeta real los archivos que quedaron en carpetas creadas por error y borra las vacías.
+function repararCarpetasCreadas() {
+  var padre = DriveApp.getFolderById(prop_('UNIDAD_ID')), sc = padre.getFoldersByName('Sin clasificar');
+  if (!sc.hasNext()) return;
+  var idx = indiceOps_(true), it = sc.next().getFolders();
+  while (it.hasNext()) {
+    var f = it.next(), n = (f.getName().match(/op\s*(\d{5})/i) || [])[1];
+    if (!n || !idx[n] || idx[n] === f.getId()) continue;
+    var destino = DriveApp.getFolderById(idx[n]), fs = f.getFiles();
+    while (fs.hasNext()) { var a = fs.next(); a.moveTo(destino); }
+    if (!f.getFiles().hasNext() && !f.getFolders().hasNext()) f.setTrashed(true);
+    Logger.log('Movida ' + f.getName() + ' -> ' + destino.getName());
+  }
 }
 
 function subir_(carpeta, blob, nombre) {
