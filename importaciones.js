@@ -1794,7 +1794,7 @@ var IMP = (function () {
       dato('cjFec', 'Fecha', x.fecha, 'date') + dato('cjImp', 'Importe (USD)' + (x.tipo === 'ajuste' ? ' · con signo' : ''), v, 'number') + dato('cjDet', 'Detalle', x.detalle) + dato('cjGrp', 'Referencia del envío (une en una sola tarjeta los movimientos del mismo envío)', x.grupo || '') +
       '<div id="cjIng">' + dato('cjArs', 'Pesos enviados (ARS), si corresponde', x.importe_ars, 'number') + dato('cjTc', 'Tipo de cambio (se calcula si dejás vacío)', x.tipo_cambio, 'number') + '</div>' +
       '<div id="cjEgr"><div class="sub">Operación</div><div id="cjOpSel"></div><input id="cjOpQ" type="search" autocomplete="off" placeholder="Escribí número, producto o código…" oninput="IMP.cajaOpBuscar()" style="width:100%"><div id="cjOpLista"></div>' +
-      (!x.pago_id ? '<div id="cjPg" style="margin-top:8px"><label style="display:flex;align-items:center;gap:8px;font-size:14px"><input type="checkbox" id="cjTrade" style="width:18px;height:18px" onchange="IMP.cajaTrade()"> Envío a la trade: solo afecta el saldo, no se registra como pago de la operación</label>' +
+      (!x.pago_id ? '<div id="cjPg" style="margin-top:8px"><label id="cjTradeLb" style="display:flex;align-items:center;gap:8px;font-size:14px"><input type="checkbox" id="cjTrade" style="width:18px;height:18px" onchange="IMP.cajaTrade()"> <span id="cjTradeTx">Envío a la trade: solo afecta el saldo, no se registra como pago de la operación</span></label>' +
         '<div id="cjPgBox" style="margin-top:6px"><label style="display:flex;align-items:center;gap:8px;font-size:14px"><input type="checkbox" id="cjPgOn" style="width:18px;height:18px" checked> Registrar también como pago al proveedor de esa operación</label>' +
         '<div class="sub">Tipo de pago</div><select id="cjPgCon" style="width:100%"><option>Seña</option><option>Pago</option><option>Saldo</option></select></div></div>'
         : '<div class="ped-sub" style="margin:8px 0 0">Vinculado a un pago de la operación: si cambiás la fecha o el importe, se actualiza también el pago.</div>') + '</div>' +
@@ -1836,9 +1836,20 @@ var IMP = (function () {
   }
   // si la operación elegida tiene trade, lo que se envía va a la trade: no se imputa como pago, solo cuenta para el saldo
   function cajaTradeAuto() {
-    var t = $('cjTrade'); if (!t || !CJ.op) { cajaTrade(); return; }
-    var k = (E.ops || []).filter(function (o) { return o.id === CJ.op; })[0];
-    if (k && k.pedido) t.checked = !!k.pedido.trader_id;
+    var t = $('cjTrade'), lb = $('cjTradeLb'), tx = $('cjTradeTx'); if (!t) { cajaTrade(); return; }
+    var k = CJ.op ? (E.ops || []).filter(function (o) { return o.id === CJ.op; })[0] : null;
+    if (k && k.pedido) {
+      // con trade: tildado y bloqueado; directo con el proveedor: no se muestra
+      var tr = !!k.pedido.trader_id;
+      t.checked = tr; t.disabled = tr;
+      if (tx) tx.textContent = 'Va a la trade: solo afecta el saldo, no se registra como pago de la operación';
+      if (lb) lb.style.display = tr ? 'flex' : 'none';
+    } else {
+      // sin operación elegida: queda como estaba, a elección
+      t.disabled = false;
+      if (tx) tx.textContent = 'Envío a la trade: solo afecta el saldo, no se registra como pago de la operación';
+      if (lb) lb.style.display = 'flex';
+    }
     cajaTrade();
   }
   function cajaTrade() { var t = $('cjTrade'), b = $('cjPgBox'); if (b) b.style.display = (t && t.checked) ? 'none' : 'block'; }
