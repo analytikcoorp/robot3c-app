@@ -106,12 +106,26 @@ var IMP = (function () {
       rest('estados?select=id,nombre,orden,es_final,activo&order=orden'),
       rest('operaciones?select=id,op_numero,eta,etd,transporte,flete_interno,declarado_bcra,estado_id,estado:estados(nombre,orden,es_final),' +
            'pedido:pedidos(codigo_interno,producto,trader_id,proveedor:proveedores(nombre),importador:importadores(nombre))' +
-           '&order=creado_en.desc')
-    ]).then(function (r) { E.estados = r[0]; E.ops = r[1]; if (E.sol === 'caja') return caja(); if (E.sol === 'mulc') return mulc(); if (E.sol === 'imp') return pintar(); return dash(); })
+           '&order=creado_en.desc'),
+      E.perm.dinero ? rest('v_bcra_estado_ops?select=operacion_id,alta_usd,cancelado_usd&limit=3000').catch(function () { return []; }) : Promise.resolve([])
+    ]).then(function (r) { E.estados = r[0]; E.ops = r[1]; E.bc = {}; (r[2] || []).forEach(function (x) { E.bc[x.operacion_id] = x; }); if (E.sol === 'caja') return caja(); if (E.sol === 'mulc') return mulc(); if (E.sol === 'imp') return pintar(); return dash(); })
       .catch(function (e) {
         s.innerHTML = '<div class="vacio">' + esc(e.message === 'sin_sesion'
           ? 'Cerrá sesión y volvé a entrar para conectar Comex.' : e.message) + '</div>';
       });
+  }
+  // estado de la cancelación BCRA de una operación: alta (FOB imponible o total FOB) contra lo cancelado por transferencias al exterior
+  function bcraEst(opId, extra) {
+    var x = (E.bc || {})[opId]; if (!x) return null;
+    var alta = Number(x.alta_usd || 0), canc = Number(x.cancelado_usd || 0) + Number(extra || 0), resto = alta - canc;
+    return { alta: alta, canc: canc, resto: resto, est: canc <= 0.005 ? 'sin' : (resto <= 0.01 ? 'total' : 'parcial') };
+  }
+  function bcraMarca(opId) {
+    if (!E.perm.dinero) return '';
+    var b = bcraEst(opId); if (!b || b.est === 'sin') return '';
+    return b.est === 'total'
+      ? '<span class="badge" style="background:var(--ok,#2e9e5b);color:#fff">BCRA cancelada</span>'
+      : '<span class="badge" style="background:#d98a00;color:#fff">BCRA parcial · resta ' + fmt(b.resto) + '</span>';
   }
   function solapas(act) {
     var t = [['dash', 'Informes'], ['imp', 'Importaciones']].concat(E.perm.dinero ? [['caja', 'Caja'], ['mulc', 'Mulc']] : []);
@@ -142,8 +156,9 @@ var IMP = (function () {
       E.ops.forEach(function (o) {
         if (o.estado && norm(o.estado.nombre) === 'canceladas') return;
         var p = o.pedido || {}, nom = (p.importador || {}).nombre || 'Sin empresa', v = r2((fob[o.id] || 0) + Number(o.flete_interno || 0)), k = o.declarado_bcra ? 'si' : 'no';
-        if (!emp[nom]) { emp[nom] = { n: nom, si: { n: 0, v: 0 }, no: { n: 0, v: 0, l: [] } }; orden.push(nom); }
+        if (!emp[nom]) { emp[nom] = { n: nom, si: { n: 0, v: 0 }, no: { n: 0, v: 0, l: [] }, c: { total: 0, parcial: 0, sin: 0, resto: 0, l: [] } }; orden.push(nom); }
         emp[nom][k].n++; emp[nom][k].v += v; T[k].n++; T[k].v += v;
+        if (k === 'si') { var be = bcraEst(o.id); if (be) { emp[nom].c[be.est]++; if (be.est === 'parcial') { emp[nom].c.resto += be.resto; emp[nom].c.l.push({ o: o, b: be }); } } }
         if (k === 'no') emp[nom].no.l.push({ o: o, v: v, prov: (p.proveedor || {}).nombre || '' });
       });
       orden.sort(function (a, b) { return (emp[b].si.n + emp[b].no.n) - (emp[a].si.n + emp[a].no.n); });
@@ -157,6 +172,17 @@ var IMP = (function () {
         '<div style="' + rec + ';display:flex;gap:12px">' + bloque('Informadas', T.si, false) + '<div style="width:1px;background:var(--line,#d5deea)"></div>' + bloque('Sin informar', T.no, true) + '</div>' +
         '<div style="' + tit + ';margin:14px 0 6px">Por empresa</div><div style="display:grid;grid-template-columns:minmax(0,1fr);gap:8px">' +
         orden.map(function (k) { var e = emp[k]; return '<div style="' + rec + '"><div style="font-weight:800;font-size:15px;margin-bottom:6px">' + esc(e.n) + '</div><div style="display:flex;gap:12px">' + bloque('Informadas', e.si, false) + '<div style="width:1px;background:var(--line,#d5deea)"></div>' + bloque('Sin informar', e.no, true) + '</div></div>'; }).join('') + '</div>';
+      if (din) {
+        h += '<div style="' + tit + ';margin:14px 0 6px">Cancelaciones · operaciones informadas</div>';
+        orden.forEach(function (k) {
+          var c = emp[k].c; if (!(emp[k].si.n)) return;
+          h += '<div style="' + rec + ';margin-bottom:8px"><div style="display:flex;align-items:baseline;gap:8px;margin-bottom:4px"><span style="flex:1;font-weight:800;font-size:15px">' + esc(k) + '</span>' + (c.resto > 0.01 ? '<b>resta USD ' + fmt(c.resto) + '</b>' : '') + '</div>' +
+            '<div class="ped-sub" style="margin:0"><b style="color:var(--ok,#2e9e5b)">' + c.total + '</b> canceladas · <b style="color:#d98a00">' + c.parcial + '</b> parciales · <b>' + c.sin + '</b> sin cancelaciones</div>' +
+            c.l.sort(function (a, b) { return String(b.o.op_numero || '').localeCompare(String(a.o.op_numero || ''), 'es', { numeric: true }); }).map(function (x) {
+              return '<div style="padding:6px 0;border-top:1px solid var(--line,#d5deea);cursor:pointer;margin-top:6px" onclick="IMP.ficha(\'' + x.o.id + '\')"><div style="display:flex;gap:8px;align-items:baseline"><b style="white-space:nowrap">OP ' + esc(x.o.op_numero || '') + '</b><span style="flex:1;min-width:0;font-size:13px">' + esc(((x.o.pedido || {}).proveedor || {}).nombre || '') + '</span><span class="ped-sub" style="margin:0">' + fmt(x.b.canc) + ' de ' + fmt(x.b.alta) + '</span></div><div class="ped-sub" style="margin:1px 0 0">Parcial · resta <b>' + fmt(x.b.resto) + '</b></div></div>';
+            }).join('') + '</div>';
+        });
+      }
       h += '<div style="' + tit + ';margin:14px 0 6px">Sin informar · detalle por empresa</div>';
       orden.forEach(function (k) {
         var l = emp[k].no.l; if (!l.length) return;
@@ -322,7 +348,7 @@ var IMP = (function () {
       var p = o.pedido || {};
       return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:pointer">' +
         '<div class="ped-top"><span class="ped-nom">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno || 'Sin OP')) + '</span>' +
-        '<span style="display:flex;align-items:center;gap:8px"><span class="badge">' + esc(o.estado.nombre) + '</span>' +
+        '<span style="display:flex;align-items:center;gap:8px">' + bcraMarca(o.id) + '<span class="badge">' + esc(o.estado.nombre) + '</span>' +
         (E.perm.admin ? '<button class="chip" title="Eliminar operación" style="padding:2px 10px;color:#e5484d" onclick="event.stopPropagation();IMP.eliminar(\'' + o.id + '\')">✕</button>' : '') + '</span></div>' +
         '<div class="ped-sub">' + esc(p.producto || '') + ((p.proveedor || {}).nombre ? ' · ' + esc(p.proveedor.nombre) : '') + '</div>' +
         '<div class="ped-sub">ETA ' + fecha(o.eta) + (o.transporte ? ' · ' + esc(o.transporte) : '') + '</div></div>';
@@ -1732,8 +1758,9 @@ var IMP = (function () {
       if (f.destino) {
         h += '<div class="ped-sub" style="margin:4px 0 0"><b>Cancela BCRA</b></div>';
         f.bcra.forEach(function (x, k) {
-          h += '<div style="display:flex;gap:4px;align-items:center"><select id="pbo_' + id + '_' + k + '" style="flex:1;min-width:0">' + pendOps(x.operacion_id) + '</select>' +
-            '<input id="pbm_' + id + '_' + k + '" type="number" step="any" value="' + esc(x.importe) + '" style="width:92px"></div>';
+          h += '<div style="display:flex;gap:4px;align-items:center"><select id="pbo_' + id + '_' + k + '" style="flex:1;min-width:0" onchange="IMP.pendHint2(\'' + id + '\',' + k + ')">' + pendOps(x.operacion_id) + '</select>' +
+            '<input id="pbm_' + id + '_' + k + '" type="number" step="any" value="' + esc(x.importe) + '" style="width:92px" oninput="IMP.pendHint2(\'' + id + '\',' + k + ')"></div>' +
+            '<div class="ped-sub" id="pbh_' + id + '_' + k + '" style="margin:1px 0 4px">' + pendHint(x.operacion_id, x.importe) + '</div>';
         });
         h += '<div style="display:flex;gap:6px;margin-top:6px"><button class="btn" style="flex:1" onclick="IMP.pendOk(\'' + id + '\')">Confirmar</button>' +
           '<button class="chip" onclick="IMP.pendSug(\'' + id + '\')">Sugerir de nuevo</button><button class="chip" style="color:#e5484d" onclick="IMP.pendDescartar(\'' + id + '\')">Descartar</button></div>';
@@ -1741,6 +1768,18 @@ var IMP = (function () {
       h += '</div>';
     });
     return h + '</div>';
+  }
+  // qué pasa con la cancelación BCRA de la operación si se confirma este envío
+  function pendHint(opId, imp) {
+    if (!opId) return '';
+    var b = bcraEst(opId, Number(imp) || 0), b0 = bcraEst(opId); if (!b) return '';
+    var antes = b0.est === 'sin' ? 'sin cancelaciones' : (b0.est === 'total' ? 'ya cancelada' : 'cancelada ' + fmt(b0.canc));
+    var desp = b.est === 'total' ? '<b style="color:var(--ok,#2e9e5b)">queda cancelada total</b>' : (b.est === 'parcial' ? '<b style="color:#d98a00">queda parcial · resta ' + fmt(b.resto) + '</b>' : 'sin cancelar');
+    return 'Alta ' + fmt(b.alta) + ' · ' + antes + ' → ' + desp + (b.resto < -0.01 ? ' <b style="color:var(--bad,#e5484d)">(se pasa por ' + fmt(-b.resto) + ')</b>' : '');
+  }
+  function pendHint2(id, k) {
+    var h = $('pbh_' + id + '_' + k), o = $('pbo_' + id + '_' + k), m = $('pbm_' + id + '_' + k);
+    if (h && o && m) h.innerHTML = pendHint(o.value, m.value);
   }
   function pendLeer(id) {
     var f = CJ.pf[id]; if (!f) return null; var v = function (n) { var e = $(n); return e ? e.value : ''; };
@@ -2050,7 +2089,7 @@ var IMP = (function () {
   return { factOk: factOk, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
-           caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaBorrar: cajaBorrar,
+           caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaBorrar: cajaBorrar,
            cajaPdf: cajaPdf, cajaPdfRango: cajaPdfRango, cajaPdfGenerar: cajaPdfGenerar, cajaPdfCompartir: cajaPdfCompartir, mulc: mulc, mulcBuscar: mulcBuscar, mulcFiltro: mulcFiltro, mulcVer: mulcVer, mulcPagar: mulcPagar, mulcQuitar: mulcQuitar,
            pendDest: pendDest, pendMas: pendMas, pendQuitar: pendQuitar, pendOk: pendOk, pendDescartar: pendDescartar, pendSug: pendSug };
 })();
