@@ -780,19 +780,52 @@
 <div class="toast" id="toast"></div>
 
 <script src="config.js?v=01-37"></script>
-<script src="proforma.js?v=01-37"></script>
-<script src="importaciones.js?v=02-16"></script>
-<script src="cajachica.js?v=01-01"></script>
+<!-- Proforma, Importaciones y Caja Chica NO se cargan acá: ver cargarModulos() más abajo.
+     Si alguna vez hay que volver atrás, alcanza con poner de nuevo los tres <script src>
+     en este lugar y borrar la llamada a cargarModulos(). -->
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-13 · 3';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-13 · 4';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
 var PUBLICADO_APP = (function () { var d = new Date(document.lastModified); return isNaN(d) ? null : d; })();
+
+/* Los módulos grandes (Proforma, Importaciones, Caja Chica) suman unos 260 KB. Hasta el
+   13/12/2026 venían como <script src> antes de este bloque, así que el teléfono tenía que
+   bajarlos y leerlos ENTEROS antes de correr una sola línea de la app, los usara o no quien
+   entró. Ahora se piden recién cuando la app ya está en pantalla.
+   La solapa de cada módulo la sigue prendiendo su propio iniciar(), que consulta el permiso
+   en la base: aparece un instante después, igual que antes.
+   Las direcciones llevan la misma versión que la lista del service worker (ARCHIVOS en
+   sw.js): si no coinciden, la copia guardada no se usa y la app no abre sin internet. */
+var MODULOS = { proforma: 'proforma.js?v=01-37',
+                importaciones: 'importaciones.js?v=02-16',
+                cajachica: 'cajachica.js?v=01-01' };
+var CARGADOS = {};
+function cargarModulo(nombre) {
+  if (CARGADOS[nombre]) return CARGADOS[nombre];
+  CARGADOS[nombre] = new Promise(function (listo, falla) {
+    var s = document.createElement('script');
+    s.src = MODULOS[nombre];
+    s.onload = function () { listo(); };
+    // Si falla, se olvida: el próximo intento vuelve a probar en vez de quedar roto para siempre.
+    s.onerror = function () { CARGADOS[nombre] = null; falla(new Error('No pude cargar ' + nombre)); };
+    document.head.appendChild(s);
+  });
+  return CARGADOS[nombre];
+}
+/** Los tres juntos. Importaciones usa Proforma, pero solo adentro de funciones que dispara
+ *  la persona, y esto recién resuelve cuando llegaron los tres: para cuando se puede tocar
+ *  algo, están todos. */
+function cargarModulos() {
+  return Promise.all([cargarModulo('proforma'), cargarModulo('importaciones'),
+                      cargarModulo('cajachica')])
+    .catch(function (e) { console.warn(e); });   // sin módulos la app igual sirve
+}
 var AUTOS = null, USU = null, EDIT = null, PREGS = [], timerPreg = null;
 var HILO = '';        // la charla que sigue lo que se escriba; vacío = empieza una nueva
 var ADENTRO = false;  // la app ya está abierta: no volver a elegir pantalla de arranque
@@ -1009,8 +1042,10 @@ function entrarApp(d) {
   // llamar (Google que entra solo, una sesión renovada), mover la pantalla sacaría a la
   // persona de donde estaba.
   if (primeraVez) pantallaDeArranque(d);
-  if (window.IMP) IMP.iniciar();
-  if (window.CC) CC.iniciar();
+  cargarModulos().then(function () {
+    if (window.IMP) IMP.iniciar();
+    if (window.CC) CC.iniciar();
+  });
   prepararAvisos(d.push, d.usuario.email);
 }
 
@@ -1504,8 +1539,10 @@ function ver(v) {
   if (v === 'preguntar') { pintarPreguntas(); cargarPreguntas(); }
   if (v === 'usuarios') cargarUsuarios();
   if (v === 'actividad') cargarActividad();
-  if (v === 'import' && window.IMP) IMP.abrir('dash');
-  if (v === 'caja' && window.CC) CC.abrir();
+  // Para llegar acá la solapa ya tiene que estar prendida, o sea que el módulo ya cargó.
+  // Igual se pide por las dudas: cargarModulo() recuerda lo ya cargado, así que no cuesta nada.
+  if (v === 'import') cargarModulos().then(function () { if (window.IMP) IMP.abrir('dash'); });
+  if (v === 'caja') cargarModulos().then(function () { if (window.CC) CC.abrir(); });
   alPrincipio();
 }
 
