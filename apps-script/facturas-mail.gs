@@ -121,6 +121,16 @@ function guardarComprobantes() {
 
 function ciclo() { procesarFacturas(); guardarComprobantes(); }
 
+// Plazos de aduana: avisos a 10, 5 y 2 días hábiles, el día del vencimiento y al vencer. El servidor decide qué avisar y no repite; solo corre en días hábiles.
+function avisarPlazos() {
+  var r = llamar_({ accion: 'plazos' });
+  if (r && r.avisos && r.avisos.length) enviarPush_(r.avisos, r.destinatarios);
+}
+function instalarTriggerPlazos() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'avisarPlazos') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('avisarPlazos').timeBased().everyDays(1).atHour(9).create();
+}
+
 function instalarTriggerFacturas() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'ciclo') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('ciclo').timeBased().everyMinutes(15).create();
