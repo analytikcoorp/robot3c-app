@@ -788,7 +788,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-13 · 2';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-13 · 3';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -1872,24 +1872,50 @@ function guardarLocal(prefijo, obj) {
 }
 
 /** Rehace el tablero en el momento, sin esperar a que lo haga solo. Sirve cuando el
- *  informe llegó tarde (04/11/2026: el Excel apareció recién a las 06:38). */
+ *  informe llegó tarde (04/11/2026: el Excel apareció recién a las 06:38).
+ *
+ *  13/12/2026. Este botón tenía dos defectos que juntos lo hacían parecer roto:
+ *   - no avisaba que estaba trabajando. A diferencia de actualizarTab(), no ponía
+ *     "Actualizando…" ni deshabilitaba nada, así que quedaba idéntico al tocarlo;
+ *   - al terminar decía siempre "Tablero al día", aunque lo que hubiera levantado fuera
+ *     de anteayer.
+ *  Ese día la entrega del informe del 12/12 se colgó y el Excel nunca llegó a Drive. El
+ *  botón releía el del 11/12, redibujaba los mismos números y avisaba que estaba al día:
+ *  no se veía que hiciera nada, y encima el mensaje contradecía al cartel de atraso que
+ *  la misma pantalla estaba mostrando. Ahora avisa mientras trabaja y dice la fecha real
+ *  de lo que levantó. */
 function rearmarAhora(cual) {
   // Antes salía de la pestaña; ahora lo dice quien llama, porque Principal también lo usa
   // y no es una pestaña del tablero.
   cual = cual || (TAB_VISTA === 'dia' ? 'dia' : 'proy');
-  var b = $('bRearmar') || { };
+  var b = $('bRearmar');
+  if (b) {
+    if (b.disabled) return;          // ya está buscando: dos pedidos encimados no ayudan
+    b.disabled = true;
+    b.textContent = 'Actualizando…';
+  }
+  /* pintarPanel() y pintarTablero() redibujan la barra entera, así que el botón pasa a ser
+     otro elemento y el de arriba queda huérfano: hay que volver a buscarlo. */
+  function devolverBoton(texto) {
+    var bb = $('bRearmar') || b;
+    if (bb) { bb.disabled = false; bb.textContent = texto; }
+  }
   api('rearmar', { cual: cual }).then(function (d) {
     if (cual === 'dia' && d.panel) {
-      PANEL = d.panel; guardarLocal('panel_', PANEL); pintarPanel(); toast('Tablero al día');
+      PANEL = d.panel; guardarLocal('panel_', PANEL); pintarPanel();
+      devolverBoton('Actualizar ahora');
+      toast(diasAtraso(d.panel.fecha) ? 'Lo más nuevo que hay es el informe del ' + d.panel.fecha
+                                      : 'Tablero al día');
     } else if (cual === 'proy' && d.tablero) {
       TAB = d.tablero; TAB_MES = -1; TAB_VIG = TAB.pct; guardarLocal('tablero_', TAB); pintarTablero();
+      devolverBoton('Actualizar ahora');
       toast('Tablero al día');
     } else {
-      b.disabled = false; b.textContent = '↻ Buscar el informe nuevo';
+      devolverBoton('↻ Buscar el informe nuevo');
       toast('No encontré un informe nuevo');
     }
   }).catch(function (e) {
-    b.disabled = false; b.textContent = '↻ Buscar el informe nuevo';
+    devolverBoton('↻ Buscar el informe nuevo');
     toast(e.message || e);
   });
 }
@@ -1986,17 +2012,25 @@ function enLetras(f) {                      // "02/11/2026" -> "2 de noviembre d
 function sinAnio(r) { return String(r || '').replace(/\/\d{4} al /, ' al '); }
 function anioDe(r) { var m = String(r || '').match(/(\d{4})\s*$/); return m ? m[1] : ''; }
 
-/** Si el informe que estamos mostrando no es el de ayer, decirlo: es la diferencia entre
- *  mirar un número viejo sin darse cuenta y saber que todavía no llegó. */
-function avisoAtraso(fechaTxt) {
+/** Días de atraso de un informe fechado "dd/mm/aaaa", contra ayer: 0 = al día, null = no
+ *  pude leer la fecha. Lo miran el cartel de arriba del tablero y el mensaje del botón
+ *  Actualizar, para que no puedan decir cosas distintas (13/12/2026: el cartel avisaba
+ *  que el informe era del 11/12 y el botón contestaba "Tablero al día"). */
+function diasAtraso(fechaTxt) {
   var m = String(fechaTxt || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  if (!m) return '';
+  if (!m) return null;
   var dato = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
   var ayer = new Date();
   ayer.setHours(0, 0, 0, 0);
   ayer.setDate(ayer.getDate() - 1);
-  var dias = Math.round((ayer - dato) / 86400000);
-  if (dias <= 0) return '';
+  return Math.max(0, Math.round((ayer - dato) / 86400000));
+}
+
+/** Si el informe que estamos mostrando no es el de ayer, decirlo: es la diferencia entre
+ *  mirar un número viejo sin darse cuenta y saber que todavía no llegó. */
+function avisoAtraso(fechaTxt) {
+  var dias = diasAtraso(fechaTxt);
+  if (!dias) return '';                   // 0 = al día, null = sin fecha legible
   return '<div class="atrasado">Este informe es del ' + esc(fechaTxt) + '. Todavía no llegó el de ' +
     (dias === 1 ? 'ayer' : 'los últimos ' + dias + ' días') +
     ': el proceso de la notebook puede estar demorado.</div>';
