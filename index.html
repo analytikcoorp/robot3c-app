@@ -466,6 +466,11 @@
   .hoy-barra button { border: 0; background: var(--brand); color: var(--brand-ink); border-radius: 10px;
                       padding: 9px 14px; font-weight: 700; font-size: 13.5px; cursor: pointer; }
   .hoy-barra button[disabled] { opacity: .6; cursor: default; }
+  /* Los botones van juntos a la derecha; el sello queda solo a la izquierda. Sin esto,
+     con dos botones el space-between los separaba uno a cada punta. */
+  .hoy-barra .hb-btns { display: flex; gap: 8px; margin-left: auto; }
+  .hoy-barra .bcomp { background: var(--card); color: var(--brand);
+                      border: 1px solid var(--line-fuerte); }
   .hoy-barra .sello-tab { margin: 0; }
   /* cuándo llegó el tablero que se está viendo; "viejo" = de anteayer o antes */
   .sello-tab { margin: 0 0 6px; font-size: 12.5px; color: var(--muted);
@@ -701,6 +706,7 @@
   @media (prefers-color-scheme: dark) {
     .hoy-barra button { background: var(--accent); color: #0e1620; }
     .hoy-barra button[disabled] { opacity: .45; }
+    .hoy-barra .bcomp { background: var(--card); color: var(--accent); }
     .btn { color: #0e1620; }
     .btn.sec { background: var(--card); color: var(--accent); }
     .btn.peligro { background: var(--bad); color: #2a0f0e; }
@@ -788,7 +794,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-13 · 4';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-13 · 5';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -2823,7 +2829,152 @@ function puedeActualizar(clave) {
     (DATA.usuario && (DATA.usuario.puede_actualizar || DATA.usuario.rol === 'admin')));
 }
 
-/** El renglón de arriba de todo tablero: cuándo se actualizó, a la izquierda; el botón, a
+/* ---------------------------------------------------------- compartir un tablero en PDF
+   Botón "Compartir" de la barra: arma un PDF con lo que estás viendo y lo manda al menú de
+   compartir del teléfono (en la computadora lo descarga).
+   Las dos librerías suman 564 KB, así que NO entran en cargarModulos(): se bajan recién la
+   primera vez que se toca el botón y de ahí en más las deja guardadas el service worker. Por
+   eso tampoco están en ARCHIVOS de sw.js: no tiene sentido que todos se las bajen al instalar.
+   Se usan html2canvas y jsPDF por separado, y no el paquete html2pdf que los junta, porque
+   ese arma la hoja con su propia receta y salía recortada y ampliada; armándola a mano el
+   tamaño y los cortes de página son predecibles. Además pesa menos (564 KB contra 884).
+   Cada tablero guarda su HTML en su propia variable; htmlTablero() las unifica. Resumen de
+   vta y Proyección no tienen HTML propio —los dibuja la app—, así que de esos se copia lo
+   que hay en pantalla. */
+MODULOS.lienzo = 'vendor/html2canvas.min.js?v=01-00';
+MODULOS.pdf = 'vendor/jspdf.umd.min.js?v=01-00';
+
+var ANCHO_PDF = 820;      // ancho de hoja y no de teléfono, para que las tablas no se apreten
+var NOMBRE_TAB = {};
+for (var _i = 0; _i < VISTAS_TAB.length; _i++) NOMBRE_TAB[VISTAS_TAB[_i][0]] = VISTAS_TAB[_i][1];
+
+function htmlTablero(clave) {
+  var v = { mes: MES_HTML, bancos: BANCOS_HTML, mp: MP_HTML, cheques: CHQ_HTML, hoy: HOY_HTML }[clave];
+  if (v === undefined) v = HTML_TAB[clave];
+  return (v && v.html) || null;
+}
+
+/** El HTML del tablero, en un iframe aparte para poder medirlo y dibujarlo. Va con
+ *  sandbox="allow-same-origin" y SIN allow-scripts: no corre nada de adentro, pero la app
+ *  puede leer el contenido, que con el sandbox de siempre (origen "null") no se puede.
+ *  Ancho de hoja y no de teléfono, para que las tablas no salgan apretadas. */
+function lienzoDesdeHtml(html) {
+  return new Promise(function (listo) {
+    var f = document.createElement('iframe');
+    f.setAttribute('sandbox', 'allow-same-origin');
+    // Arranca con 10 px de alto a propósito: el documento nunca mide menos que su ventana,
+    // así que con un iframe alto el scrollHeight da ese alto y el PDF termina con media hoja
+    // vacía. Chiquito, scrollHeight es el alto real del contenido; recién ahí se agranda.
+    f.style.cssText = 'position:fixed;left:-10000px;top:0;width:' + ANCHO_PDF + 'px;height:10px;border:0;';
+    // El orden importa: meterlo en la página dispara un "load" del about:blank vacío. Si el
+    // onload se engancha antes, resuelve con el documento todavía sin nada y el PDF sale en
+    // blanco (pasó el 13/12/2026). Por eso primero se agrega, después se engancha y recién
+    // al final se le pone el contenido.
+    document.body.appendChild(f);
+    f.onload = function () {
+      var d = f.contentDocument;
+      // El alto sale del contenido, no del iframe: si se deja el alto de arranque, el PDF
+      // termina con un montón de hoja vacía abajo.
+      var alto = Math.max(200, d.documentElement.scrollHeight);
+      f.style.height = alto + 'px';
+      // un respiro para que termine de acomodar el alto nuevo antes de dibujar
+      setTimeout(function () {
+        listo({ nodo: d.body, alto: Math.max(200, d.documentElement.scrollHeight),
+                limpiar: function () { f.parentNode && f.parentNode.removeChild(f); } });
+      }, 150);
+    };
+    f.srcdoc = html;
+  });
+}
+
+/** Resumen de vta y Proyección no tienen HTML propio: los dibuja la app. De esos se arma un
+ *  documento con lo que hay en pantalla —sin las pestañas ni la barra de botones, que en un
+ *  PDF no sirven— más los estilos de la app, y se manda por el mismo camino que los demás.
+ *  Al principio se intentó copiarlos a un div fuera de la pantalla: salía en blanco, porque
+ *  html2canvas no mide bien un elemento corrido a -10000px. Con el iframe anda igual que el
+ *  resto y encima no hay un solo camino que mantener. */
+function htmlDesdePantalla() {
+  var o = $('vTablero') || $('vPrincipal');
+  if (!o || !o.innerHTML.trim()) return null;
+  var c = document.createElement('div');
+  c.innerHTML = o.innerHTML;
+  var fuera = c.querySelectorAll('.cual-tab, .hoy-barra');
+  for (var i = 0; i < fuera.length; i++) fuera[i].parentNode.removeChild(fuera[i]);
+  if (!c.innerHTML.trim()) return null;
+  var e = document.querySelectorAll('style'), css = '';
+  for (var j = 0; j < e.length; j++) css += e[j].textContent;
+  return '<!doctype html><html><head><meta charset="utf-8"><style>' + css +
+         '\nhtml,body{background:#fff;margin:0}body{padding:16px;width:788px}</style></head>' +
+         '<body>' + c.innerHTML + '</body></html>';
+}
+
+/** El lienzo pasado a hoja A4: el ancho se lleva al ancho útil de la hoja y el alto se corta
+ *  en rebanadas de una página. Hecho a mano a propósito (ver el comentario de arriba). */
+function pdfDeLienzo(canvas) {
+  var pdf = new jspdf.jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait' });
+  var m = 24, anchoHoja = pdf.internal.pageSize.getWidth(), altoHoja = pdf.internal.pageSize.getHeight();
+  var ancho = anchoHoja - m * 2, escala = ancho / canvas.width;
+  var rebanada = Math.floor((altoHoja - m * 2) / escala);   // una hoja, medida en píxeles del lienzo
+  var corte = document.createElement('canvas'), g = corte.getContext('2d');
+  for (var y = 0, hoja = 0; y < canvas.height; y += rebanada, hoja++) {
+    var alto = Math.min(rebanada, canvas.height - y);
+    corte.width = canvas.width; corte.height = alto;
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, corte.width, corte.height);
+    g.drawImage(canvas, 0, y, canvas.width, alto, 0, 0, canvas.width, alto);
+    if (hoja) pdf.addPage();
+    pdf.addImage(corte.toDataURL('image/jpeg', 0.94), 'JPEG', m, m, ancho, alto * escala);
+  }
+  return pdf.output('blob');
+}
+
+function compartirTablero(clave, boton) {
+  if (boton) {
+    if (boton.disabled) return;
+    boton.disabled = true; boton.textContent = 'Armando…';
+  }
+  function fin(aviso) {
+    if (boton) { boton.disabled = false; boton.textContent = 'Compartir'; }
+    if (aviso) toast(aviso);
+  }
+  var html = htmlTablero(clave) || htmlDesdePantalla();
+  if (!html) { fin('Todavía no hay nada para compartir'); return; }
+  var h = new Date();
+  var nombre = (NOMBRE_TAB[clave] || 'Tablero') + ' ' + ('0' + h.getDate()).slice(-2) + '-' +
+               ('0' + (h.getMonth() + 1)).slice(-2) + '-' + h.getFullYear() + '.pdf';
+  Promise.all([cargarModulo('lienzo'), cargarModulo('pdf')]).then(function () {
+    return lienzoDesdeHtml(html);
+  }).then(function (l) {
+    if (!l) throw new Error('no encontré el tablero en pantalla');
+    // Safari tiene un tope de tamaño de lienzo: con un tablero largo, en vez de fallar se
+    // baja la definición. 16 millones de píxeles es el límite prudente.
+    var alto = l.alto;
+    var def = Math.min(2, Math.max(1, Math.sqrt(16000000 / (ANCHO_PDF * alto))));
+    // el lienzo se saca de la página pase lo que pase, para no dejarlo colgado
+    return html2canvas(l.nodo, { scale: def, backgroundColor: '#ffffff', useCORS: true,
+                                 width: ANCHO_PDF, windowWidth: ANCHO_PDF,
+                                 height: alto, windowHeight: alto })
+      .then(function (c) { l.limpiar(); return pdfDeLienzo(c); },
+            function (e) { l.limpiar(); throw e; });
+  }).then(function (blob) {
+    var file = null;
+    try { file = new File([blob], nombre, { type: 'application/pdf' }); } catch (e) { /* navegador viejo */ }
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      // cancelar el menú de compartir no es un error: se vuelve igual sin decir nada
+      return navigator.share({ files: [file], title: nombre })
+        .then(function () { fin(); }, function () { fin(); });
+    }
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = nombre; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    fin('PDF descargado');
+  }).catch(function (e) {
+    fin('No pude armar el PDF: ' + (e.message || e));
+  });
+}
+
+/** El renglón de arriba de todo tablero: cuándo se actualizó, a la izquierda; los botones, a
  *  la derecha. Se usa en los diez, para que estén todos iguales. */
 function barraSello(clave, pub, enEspera, alToque) {
   var hay = clave && (CON_BOTON[clave] ? puedeActualizar(clave) : !!alToque);
@@ -2834,8 +2985,12 @@ function barraSello(clave, pub, enEspera, alToque) {
     ' onclick="' + (alToque || ("actualizarTab('" + clave + "')")) + '"' +
     (enEspera ? ' disabled' : '') + '>' +
     (enEspera ? 'Actualizando…' : 'Actualizar ahora') + '</button>';
+  // Compartir va en los diez tableros, tengan o no botón de actualizar.
+  var cmp = !clave ? '' :
+    '<button class="bcomp" onclick="compartirTablero(\'' + clave + '\', this)">Compartir</button>';
   var izq = selloHtml(pub) || (enEspera && c.espera ? '<span>' + esc(c.espera) + '</span>' : '<span></span>');
-  return (izq || btn) ? '<div class="hoy-barra">' + izq + btn + '</div>' : '';
+  var der = (cmp || btn) ? '<span class="hb-btns">' + cmp + btn + '</span>' : '';
+  return (izq || der) ? '<div class="hoy-barra">' + izq + der + '</div>' : '';
 }
 
 function barraTablero(clave) {
