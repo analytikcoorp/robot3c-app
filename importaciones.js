@@ -107,8 +107,9 @@ var IMP = (function () {
       rest('operaciones?select=id,op_numero,eta,etd,transporte,flete_interno,declarado_bcra,estado_id,estado:estados(nombre,orden,es_final),' +
            'pedido:pedidos(codigo_interno,producto,trader_id,proveedor:proveedores(nombre),importador:importadores(nombre))' +
            '&order=creado_en.desc'),
-      E.perm.dinero ? rest('v_bcra_estado_ops?select=operacion_id,alta_usd,cancelado_usd&limit=3000').catch(function () { return []; }) : Promise.resolve([])
-    ]).then(function (r) { E.estados = r[0]; E.ops = r[1]; E.bc = {}; (r[2] || []).forEach(function (x) { E.bc[x.operacion_id] = x; }); if (E.sol === 'caja') return caja(); if (E.sol === 'mulc') return mulc(); if (E.sol === 'imp') return pintar(); return dash(); })
+      E.perm.dinero ? rest('v_bcra_estado_ops?select=operacion_id,alta_usd,cancelado_usd&limit=3000').catch(function () { return []; }) : Promise.resolve([]),
+      rest('v_plazos_aduana?select=*&limit=500').catch(function () { return []; })
+    ]).then(function (r) { E.estados = r[0]; E.ops = r[1]; E.bc = {}; (r[2] || []).forEach(function (x) { E.bc[x.operacion_id] = x; }); E.pz = {}; (r[3] || []).forEach(function (x) { E.pz[x.operacion_id] = x; }); if (E.sol === 'caja') return caja(); if (E.sol === 'mulc') return mulc(); if (E.sol === 'imp') return pintar(); return dash(); })
       .catch(function (e) {
         s.innerHTML = '<div class="vacio">' + esc(e.message === 'sin_sesion'
           ? 'Cerrá sesión y volvé a entrar para conectar Comex.' : e.message) + '</div>';
@@ -126,6 +127,25 @@ var IMP = (function () {
     return b.est === 'total'
       ? '<span class="badge" style="background:var(--ok,#2e9e5b);color:#fff">BCRA cancelada</span>'
       : '<span class="badge" style="background:#d98a00;color:#fff">BCRA parcial · resta ' + fmt(b.resto) + '</span>';
+  }
+  // plazos de aduana: 15 días hábiles desde el arribo a depósito fiscal; luego 1 mes (terrestre/aérea) o 3 (marítima) desde la IDA4
+  function pzTxt(x) {
+    var d = Number(x.dias_restantes), alm = x.plazo_vigente === 'almacenamiento', n = Math.abs(d);
+    var que = alm ? 'Depósito de almacenamiento' : 'Despacho a plaza';
+    var t = d < 0 ? 'vencido hace ' + n + ' día' + (n === 1 ? '' : 's') + ' háb.' : d === 0 ? 'vence hoy' : 'vence en ' + d + ' día' + (d === 1 ? '' : 's') + ' háb.';
+    var col = d < 0 ? '#e5484d' : d <= 2 ? '#e5484d' : d <= 5 ? '#d98a00' : d <= 10 ? '#b59a00' : '#5b7fa8';
+    return { que: que, t: t, col: col, d: d, alm: alm };
+  }
+  function pzMarca(opId) {
+    var x = (E.pz || {})[opId]; if (!x) return '';
+    var z = pzTxt(x);
+    return '<span class="badge" style="background:' + z.col + ';color:#fff" title="' + esc(z.que + ' · ' + fecha(x.vence)) + '">' + (z.alm ? 'Almac. ' : 'Aduana ') + (z.d < 0 ? 'vencida' : z.d === 0 ? 'vence hoy' : z.d + ' d.h.') + '</span>';
+  }
+  function pzFicha(opId) {
+    var x = (E.pz || {})[opId]; if (!x) return '';
+    var z = pzTxt(x), mu = x.multa_estimada_usd != null ? ' · multa 1% estimada USD ' + fmt(Number(x.multa_estimada_usd)) : '';
+    return '<div style="margin-top:8px;padding:8px 10px;border-radius:10px;border:1px solid ' + z.col + ';color:' + z.col + ';font-size:13px;font-weight:600">' + esc(z.que) + ': ' + z.t + ' (' + fecha(x.vence) + ')' + mu +
+      (z.alm || !x.ida4_fecha ? '' : '') + '</div>';
   }
   function solapas(act) {
     var t = [['dash', 'Informes'], ['imp', 'Importaciones']].concat(E.perm.dinero ? [['caja', 'Caja'], ['mulc', 'Mulc']] : []);
@@ -287,7 +307,19 @@ var IMP = (function () {
           (din ? '<div style="display:flex;justify-content:space-between;gap:6px;font-size:12px"><span class="ped-sub" style="margin:0">Proveedor</span><b style="color:' + col(pv) + '">' + fmt(pv) + '</b></div>' +
             '<div style="display:flex;justify-content:space-between;gap:6px;font-size:12px"><span class="ped-sub" style="margin:0">Impuestos</span><b style="color:' + col(im) + '">' + fmt(im) + '</b></div>' : '') + '</div>';
       };
-      var h = '<h2 class="vt">Comex</h2>' + solapas('dash') + subdash('ops') +
+      var pzL = Object.keys(E.pz || {}).map(function (k) { return E.pz[k]; }).sort(function (a, b) { return a.dias_restantes - b.dias_restantes; });
+      var sinArr = E.ops.filter(function (o) { return o.estado && o.estado.orden === 60 && !(E.pz || {})[o.id]; });
+      var opx = function (id) { return E.ops.filter(function (o) { return o.id === id; })[0]; };
+      var bloquePz = (pzL.length || sinArr.length) ? '<div style="' + tit + ';margin:8px 0 6px">Plazos de aduana</div><div style="' + rec + ';margin:0 0 6px">' +
+        pzL.map(function (x) {
+          var z = pzTxt(x), o = opx(x.operacion_id) || {}, p = o.pedido || {};
+          return '<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line,#d5deea);cursor:pointer" onclick="IMP.ficha(\'' + x.operacion_id + '\')">' +
+            '<span style="flex:1;min-width:0"><b>OP ' + esc(x.op_numero || '') + '</b><span class="ped-sub" style="margin:0;display:block">' + esc(z.que) + ' · ' + fecha(x.vence) + (x.multa_estimada_usd != null ? ' · multa est. USD ' + fmt(Number(x.multa_estimada_usd)) : '') + '</span></span>' +
+            '<span class="badge" style="background:' + z.col + ';color:#fff;white-space:nowrap">' + (z.d < 0 ? 'vencido ' + Math.abs(z.d) + ' d.h.' : z.d === 0 ? 'vence hoy' : z.d + ' d.h.') + '</span></div>';
+        }).join('') +
+        (sinArr.length ? '<div class="ped-sub" style="margin:8px 0 0">Sin fecha de arribo a depósito fiscal (no corre el plazo): ' + sinArr.map(function (o) { return '<a href="#" onclick="IMP.ficha(\'' + o.id + '\');return false">OP ' + esc(o.op_numero || '') + '</a>'; }).join(', ') + '</div>' : '') +
+        '</div><div class="ped-sub" style="margin:0 2px 8px">d.h. = días hábiles administrativos. 15 desde el arribo a depósito fiscal (25 con «ignorando contenido»); la IDA4 abre 1 mes (terrestre/aérea) o 3 (marítima). Vencido el plazo: multa 1% del valor en aduana y rezago.</div>' : '';
+      var h = '<h2 class="vt">Comex</h2>' + solapas('dash') + subdash('ops') + bloquePz +
         '<div style="' + tit + ';margin:8px 0 6px">Operaciones vigentes</div>' +
         '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">' +
         cuadro(-1, 'Total vigentes', tot.n, tot.prov, tot.imp, true) +
@@ -348,7 +380,7 @@ var IMP = (function () {
       var p = o.pedido || {};
       return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:pointer">' +
         '<div class="ped-top"><span class="ped-nom">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno || 'Sin OP')) + '</span>' +
-        '<span style="display:flex;align-items:center;gap:8px">' + bcraMarca(o.id) + '<span class="badge">' + esc(o.estado.nombre) + '</span>' +
+        '<span style="display:flex;align-items:center;gap:8px">' + pzMarca(o.id) + bcraMarca(o.id) + '<span class="badge">' + esc(o.estado.nombre) + '</span>' +
         (E.perm.admin ? '<button class="chip" title="Eliminar operación" style="padding:2px 10px;color:#e5484d" onclick="event.stopPropagation();IMP.eliminar(\'' + o.id + '\')">✕</button>' : '') + '</span></div>' +
         '<div class="ped-sub">' + esc(p.producto || '') + ((p.proveedor || {}).nombre ? ' · ' + esc(p.proveedor.nombre) : '') + '</div>' +
         '<div class="ped-sub">ETA ' + fecha(o.eta) + (o.transporte ? ' · ' + esc(o.transporte) : '') + '</div></div>';
@@ -406,7 +438,7 @@ var IMP = (function () {
         fila('Puerto de carga', p.puerto_carga) + fila('Puerto de destino', p.puerto_destino) + fila('Comentario del pedido', p.comentario) +
         fila('Transporte', o.transporte) + fila('Tracking', o.tracking) +
         fila('ETD', o.etd ? fecha(o.etd) : '') + fila('ETA', o.eta ? fecha(o.eta) : '') +
-        fila('Fecha de arribo', o.fecha_arribo ? fecha(o.fecha_arribo) : '') + fila('Fecha de liberación', o.fecha_liberacion ? fecha(o.fecha_liberacion) : '') +
+        fila('Arribo a depósito fiscal', o.fecha_arribo ? fecha(o.fecha_arribo) : '') + fila('Oficialización IDA4 (almacenamiento)', o.ida4_fecha ? fecha(o.ida4_fecha) : '') + fila('Vía de transporte (aduana)', o.via_transporte) + fila('Ignorando contenido solicitado', o.ignorando_contenido_fecha ? fecha(o.ignorando_contenido_fecha) : '') + fila('Fecha de liberación', o.fecha_liberacion ? fecha(o.fecha_liberacion) : '') +
         (E.perm.dinero ? fila('Transferido al proveedor', o.transferido_usd != null ? fmt(o.transferido_usd) + ' USD' : '') + fila('Fecha wire', o.fecha_wire ? fecha(o.fecha_wire) : '') +
           fila('Declarado en BCRA', o.declarado_bcra ? 'Sí' : 'No') : '') +
         fila('Comentario de la operación', o.comentario) +
@@ -415,7 +447,7 @@ var IMP = (function () {
       '<select id="impEst" style="width:100%;background-color:transparent;border:0;box-shadow:none;padding:0;color:#5b7fa8;font-weight:600" onchange="IMP.estado(\'' + o.id + '\',this.value)">' +
         E.estados.filter(function (x) { return x.activo; }).map(function (x) {
           return '<option value="' + x.id + '"' + (x.id === o.estado_id ? ' selected' : '') + '>' + esc(x.nombre) + '</option>';
-        }).join('') + '</select>' : '<div class="ped-sub" style="margin:0"><b>' + esc(o.estado.nombre) + '</b></div>') + '</div>';
+        }).join('') + '</select>' : '<div class="ped-sub" style="margin:0"><b>' + esc(o.estado.nombre) + '</b></div>') + pzFicha(o.id) + '</div>';
     var cMail = '<div style="' + rec + '"><div style="' + tit + '">Mail de alta al despachante</div>' + estadoMail(o) + '</div>';
     h += '<div style="display:flex;flex-direction:column;gap:8px;margin:10px 0">' + cDatos + cMail + cEstado + '</div>';
     h += '<div class="sub" style="display:flex;align-items:center;gap:6px;font-size:11.5px;letter-spacing:.02em"><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Productos (' + (o.items || []).length + ' líneas · total ' + fmt(tot) + ' ' + esc(p.moneda || 'USD') + ')</span>' +
@@ -461,7 +493,10 @@ var IMP = (function () {
       '<div class="sub" style="margin-top:14px">Operación</div>' +
       dato('edTr', 'Transporte (marítimo, aéreo…)', o.transporte) + dato('edTk', 'Tracking', o.tracking) +
       dato('edEtd', 'ETD (salida)', o.etd, 'date') + dato('edEta', 'ETA (llegada estimada)', o.eta, 'date') +
-      dato('edArr', 'Fecha de arribo', o.fecha_arribo, 'date') + dato('edLib', 'Fecha de liberación', o.fecha_liberacion, 'date') +
+      dato('edArr', 'Arribo a depósito fiscal (según mail del transporte)', o.fecha_arribo, 'date') +
+      dato('edIda4', 'Oficialización de IDA4 (depósito de almacenamiento)', o.ida4_fecha, 'date') +
+      '<div class="sub">Vía de transporte (define el plazo tras la IDA4)</div><select id="edVia" style="width:100%"><option value=""' + (o.via_transporte ? '' : ' selected') + '>Sin definir (1 mes)</option><option value="terrestre"' + (o.via_transporte === 'terrestre' ? ' selected' : '') + '>Terrestre (1 mes)</option><option value="aerea"' + (o.via_transporte === 'aerea' ? ' selected' : '') + '>Aérea (1 mes)</option><option value="maritima"' + (o.via_transporte === 'maritima' ? ' selected' : '') + '>Marítima / fluvial (3 meses)</option></select>' +
+      dato('edIgn', 'Pedido de «ignorando contenido» (dentro de los 10 días hábiles → plazo de 25)', o.ignorando_contenido_fecha, 'date') + dato('edLib', 'Fecha de liberación', o.fecha_liberacion, 'date') +
       dato('edOc', 'Comentario de la operación', o.comentario) +
       (E.perm.dinero ? '<div class="sub" style="margin-top:14px">Transferencia al proveedor</div>' +
         dato('edTrf', 'Transferido (USD)', o.transferido_usd, 'number') + dato('edWire', 'Fecha wire', o.fecha_wire, 'date') +
@@ -475,7 +510,7 @@ var IMP = (function () {
     var ped = { producto: vv('edProd') || (o.pedido || {}).producto, incoterm: nul(vv('edInc')), forma_pago: nul(vv('edPago')),
       moneda: vv('edMon') || (o.pedido || {}).moneda || 'USD', puerto_carga: nul(vv('edPc')), puerto_destino: nul(vv('edPd')), comentario: nul(vv('edCom')) };
     var op = { transporte: nul(vv('edTr')), tracking: nul(vv('edTk')), etd: nul(vv('edEtd')), eta: nul(vv('edEta')),
-      fecha_arribo: nul(vv('edArr')), fecha_liberacion: nul(vv('edLib')), comentario: nul(vv('edOc')) };
+      fecha_arribo: nul(vv('edArr')), ida4_fecha: nul(vv('edIda4')), via_transporte: nul(vv('edVia')), ignorando_contenido_fecha: nul(vv('edIgn')), fecha_liberacion: nul(vv('edLib')), comentario: nul(vv('edOc')) };
     if ($('edTrf')) { op.transferido_usd = vv('edTrf') === '' ? null : Number(vv('edTrf')); op.fecha_wire = nul(vv('edWire')); op.declarado_bcra = $('edBcra').value === '1'; }
     var imp = $('edImp') ? $('edImp').value : null, impNuevo = imp === '__nuevo' ? vv('edImpNuevo') : '';
     if (imp === '__nuevo' && !impNuevo) { toast('Poné el nombre del importador'); return; }
