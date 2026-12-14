@@ -1845,7 +1845,7 @@ var IMP = (function () {
     return Promise.all([rest('envios_pendientes?estado=in.(incompleto,listo)&order=creado_en&select=*'),
       CJ.provs || rest('proveedores?select=id,nombre&order=nombre'), CJ.trs || rest('traders?select=id,nombre&order=nombre'),
       rest('facturas_pendientes?estado=eq.pendiente&order=creado_en&select=*').catch(function () { return []; }),
-      rest('v_despachos_mulc?select=id,numero,fecha_oficializacion,proveedor,trader_app,op_texto,saldo&saldo=gt.0.005&order=fecha_oficializacion.asc,numero&limit=1500').catch(function () { return []; })]).then(function (r) {
+      rest('v_despachos_mulc?select=id,numero,fecha_oficializacion,proveedor,trader_app,op_texto,operacion_ids,saldo&saldo=gt.0.005&order=fecha_oficializacion.asc,numero&limit=1500').catch(function () { return []; })]).then(function (r) {
       CJ.desp = r[4] || []; CJ.fpend = r[3]; CJ.pend = r[0]; CJ.provs = r[1]; CJ.trs = r[2]; CJ.pf = CJ.pf || {};
       r[0].forEach(function (p) { if (!CJ.pf[p.id]) CJ.pf[p.id] = pfDeSug(p); });
     }).catch(function () { CJ.pend = []; });
@@ -1870,6 +1870,21 @@ var IMP = (function () {
       return f.destino === 'trader' ? (d.trader_app && mulcCanon(d.trader_app) === c) : (!d.trader_app && mulcCanon(d.proveedor) === c);
     });
   }
+  // despachos con saldo de las operaciones que cancela el BCRA: la baja del MULC y la del BCRA van atadas a la misma op
+  function despDeOps(f) {
+    var usado = {}, out = [];
+    (f.bcra || []).forEach(function (b) {
+      var resto = Number(b.importe) || 0; if (!b.operacion_id) return;
+      (CJ.desp || []).forEach(function (d) {
+        if (resto <= 0.005 || (d.operacion_ids || []).indexOf(b.operacion_id) < 0) return;
+        var libre = Number(d.saldo) - (usado[d.id] || 0); if (libre <= 0.005) return;
+        var a = Math.min(resto, libre); usado[d.id] = (usado[d.id] || 0) + a; resto -= a;
+        out.push({ despacho_id: d.id, importe: Math.round(a * 100) / 100 });
+      });
+    });
+    return out;
+  }
+  function bcraSum(f) { var t = 0; (f.bcra || []).forEach(function (b) { if (b.operacion_id) t += Number(b.importe) || 0; }); return t; }
   function despSug(f, imp) {
     var resto = Number(imp) || 0, out = [];
     despDelGrupo(f).forEach(function (d) {
@@ -1879,9 +1894,12 @@ var IMP = (function () {
     return out;
   }
   function despOpts(f, sel) {
-    var g = despDelGrupo(f), ids = {}; g.forEach(function (d) { ids[d.id] = 1; });
+    var g = despDelGrupo(f), ids = {}, ops = {}; (f.bcra || []).forEach(function (b) { if (b.operacion_id) ops[b.operacion_id] = 1; });
+    var go = (CJ.desp || []).filter(function (d) { return (d.operacion_ids || []).some(function (i) { return ops[i]; }); });
+    go.forEach(function (d) { ids[d.id] = 1; }); g = g.filter(function (d) { return !ids[d.id]; }); g.forEach(function (d) { ids[d.id] = 1; });
     var op = function (d) { return '<option value="' + d.id + '"' + (d.id === sel ? ' selected' : '') + '>' + esc(d.numero + ' · ' + fecha(d.fecha_oficializacion) + ' · ' + (d.trader_app || d.proveedor || '') + ' · saldo ' + fmt(d.saldo)) + '</option>'; };
     return '<option value="">— elegir despacho —</option>' +
+      (go.length ? '<optgroup label="De la operación que cancela el BCRA">' + go.map(op).join('') + '</optgroup>' : '') +
       (g.length ? '<optgroup label="De este ' + (f.destino === 'trader' ? 'trade' : 'proveedor') + '">' + g.map(op).join('') + '</optgroup>' : '') +
       '<optgroup label="Otros despachos con saldo">' + (CJ.desp || []).filter(function (d) { return !ids[d.id]; }).map(op).join('') + '</optgroup>';
   }
@@ -1959,11 +1977,11 @@ var IMP = (function () {
       if (f.destino) {
         h += '<div class="ped-sub" style="margin:4px 0 0"><b>Cancela BCRA</b></div>';
         f.bcra.forEach(function (x, k) {
-          h += bq('pbo_' + id + '_' + k) + '<div style="display:flex;gap:4px;align-items:center"><select id="pbo_' + id + '_' + k + '" style="flex:1;min-width:0" onchange="IMP.pendHint2(\'' + id + '\',' + k + ')">' + pendOps(x.operacion_id) + '</select>' +
-            '<input id="pbm_' + id + '_' + k + '" type="number" step="any" value="' + esc(x.importe) + '" style="width:92px" oninput="IMP.pendHint2(\'' + id + '\',' + k + ')"></div>' +
+          h += bq('pbo_' + id + '_' + k) + '<div style="display:flex;gap:4px;align-items:center"><select id="pbo_' + id + '_' + k + '" style="flex:1;min-width:0" onchange="IMP.pendBcra(\'' + id + '\',' + k + ')">' + pendOps(x.operacion_id) + '</select>' +
+            '<input id="pbm_' + id + '_' + k + '" type="number" step="any" value="' + esc(x.importe) + '" style="width:92px" oninput="IMP.pendHint2(\'' + id + '\',' + k + ')" onchange="IMP.pendBcra(\'' + id + '\',' + k + ')"></div>' +
             '<div class="ped-sub" id="pbh_' + id + '_' + k + '" style="margin:1px 0 4px">' + pendHint(x.operacion_id, x.importe) + '</div>';
         });
-        if (f.desp == null) f.desp = despSug(f, p.importe_usd);
+        if (f.desp == null) { f.desp = despDeOps(f); if (!f.desp.length) f.desp = despSug(f, p.importe_usd); }
         h += '<div class="ped-sub" style="margin:6px 0 0"><b>Baja el saldo de despachos MULC</b> <button class="chip" style="padding:1px 8px;margin-left:6px" onclick="IMP.pendDespSug(\'' + id + '\')">Sugerir</button><button class="chip" style="padding:1px 8px;margin-left:4px" onclick="IMP.pendDespMas(\'' + id + '\')">＋</button></div>';
         var dsum = 0;
         f.desp.forEach(function (x, k) {
@@ -1972,7 +1990,7 @@ var IMP = (function () {
             '<input id="pdm_' + id + '_' + k + '" type="number" step="any" value="' + esc(x.importe) + '" style="width:92px">' +
             '<button class="chip" style="color:#e5484d;padding:2px 8px" onclick="IMP.pendDespQuitar(\'' + id + '\',' + k + ')">✕</button></div>';
         });
-        h += '<div class="ped-sub" style="margin:1px 0 4px">' + (f.desp.length ? 'Se aplican ' + fmt(dsum) + ' de ' + fmt(p.importe_usd) + ' USD' + (p.importe_usd - dsum > 0.01 ? ' · ' + fmt(p.importe_usd - dsum) + ' quedan sin aplicar a un despacho' : '') : (despDelGrupo(f).length ? 'Sin despachos: el saldo MULC no baja.' : 'No hay despachos con saldo de este ' + (f.destino === 'trader' ? 'trade' : 'proveedor') + '. Podés elegir otro a mano.')) + '</div>';
+        h += '<div class="ped-sub" style="margin:1px 0 4px">' + (f.desp.length ? 'Se aplican ' + fmt(dsum) + ' de ' + fmt(p.importe_usd) + ' USD' + (p.importe_usd - dsum > 0.01 ? ' · ' + fmt(p.importe_usd - dsum) + ' quedan sin aplicar a un despacho' : '') + (bcraSum(f) > 0 && Math.abs(bcraSum(f) - dsum) > 0.01 ? ' · <b style="color:var(--bad,#e5484d)">BCRA cancela ' + fmt(bcraSum(f)) + ' y los despachos bajan ' + fmt(dsum) + ': no coinciden</b>' : (bcraSum(f) > 0 ? ' · <b style="color:var(--ok,#2e9e5b)">coincide con el BCRA</b>' : '')) : (despDelGrupo(f).length ? 'Sin despachos: el saldo MULC no baja.' : 'No hay despachos con saldo de este ' + (f.destino === 'trader' ? 'trade' : 'proveedor') + '. Podés elegir otro a mano.')) + '</div>';
         h += '<div style="display:flex;gap:6px;margin-top:6px"><button class="btn" style="flex:1" onclick="IMP.pendOk(\'' + id + '\')">Confirmar</button>' +
           '<button class="chip" onclick="IMP.pendSug(\'' + id + '\')">Sugerir de nuevo</button><button class="chip" style="color:#e5484d" onclick="IMP.pendDescartar(\'' + id + '\')">Descartar</button></div>';
       }
@@ -1987,6 +2005,13 @@ var IMP = (function () {
     var antes = b0.est === 'sin' ? 'sin cancelaciones' : (b0.est === 'total' ? 'ya cancelada' : 'cancelada ' + fmt(b0.canc));
     var desp = b.est === 'total' ? '<b style="color:var(--ok,#2e9e5b)">queda cancelada total</b>' : (b.est === 'parcial' ? '<b style="color:#d98a00">queda parcial · resta ' + fmt(b.resto) + '</b>' : 'sin cancelar');
     return 'Alta ' + fmt(b.alta) + ' · ' + antes + ' → ' + desp + (b.resto < -0.01 ? ' <b style="color:var(--bad,#e5484d)">(se pasa por ' + fmt(-b.resto) + ')</b>' : '');
+  }
+  // al elegir la op (o cambiar el importe) de Cancela BCRA, los despachos pasan a ser los de esa misma op
+  function pendBcra(id, k) {
+    var f = pendLeer(id); if (!f) return;
+    var d = despDeOps(f);
+    if (d.length) f.desp = d; else { var p = (CJ.pend || []).filter(function (x) { return x.id === id; })[0]; f.desp = despSug(f, p ? p.importe_usd : 0); toast('Esa operación no tiene despachos con saldo: se sugieren los más viejos del grupo'); }
+    cajaPintar();
   }
   function pendHint2(id, k) {
     var h = $('pbh_' + id + '_' + k), o = $('pbo_' + id + '_' + k), m = $('pbm_' + id + '_' + k);
@@ -2003,7 +2028,7 @@ var IMP = (function () {
     return f;
   }
   function pendDest(id) { var f = pendLeer(id); if (f) f.desp = null; cajaPintar(); }   // al cambiar destino, proveedor o trade se vuelven a sugerir los despachos
-  function pendDespSug(id) { var f = pendLeer(id), p = (CJ.pend || []).filter(function (x) { return x.id === id; })[0]; if (!f || !p) return; f.desp = despSug(f, p.importe_usd); cajaPintar(); }
+  function pendDespSug(id) { var f = pendLeer(id), p = (CJ.pend || []).filter(function (x) { return x.id === id; })[0]; if (!f || !p) return; f.desp = despDeOps(f); if (!f.desp.length) f.desp = despSug(f, p.importe_usd); cajaPintar(); }
   function pendDespMas(id) { var f = pendLeer(id); f.desp.push({ despacho_id: '', importe: 0 }); cajaPintar(); }
   function pendDespQuitar(id, k) { var f = pendLeer(id); f.desp.splice(k, 1); cajaPintar(); }
   function pendMas(id) { var f = pendLeer(id); f.pagos.push({ operacion_id: '', concepto: 'Pago', monto: 0 }); cajaPintar(); }
@@ -2023,6 +2048,8 @@ var IMP = (function () {
     pl.bcra = f.bcra.filter(function (x) { return x.operacion_id && Number(x.importe) > 0; }).map(function (x) { return { operacion_id: x.operacion_id, importe: Number(x.importe) }; });
     pl.despachos = (f.desp || []).filter(function (x) { return x.despacho_id && Number(x.importe) > 0; }).map(function (x) { return { despacho_id: x.despacho_id, importe: Number(x.importe) }; });
     var dTot = 0; pl.despachos.forEach(function (x) { dTot += x.importe; });
+    var bTot = 0; pl.bcra.forEach(function (x) { bTot += x.importe; });
+    if (bTot > 0 && Math.abs(bTot - dTot) > 0.01 && !confirm('Atención: el BCRA cancela ' + fmt(bTot) + ' y los despachos MULC bajan ' + fmt(dTot) + '. Deberían coincidir (misma operación). ¿Seguís igual?')) return;
     if (dTot > imp + 0.01) { toast('Los despachos suman ' + fmt(dTot) + ' y el envío es de ' + fmt(imp)); return; }
     if (!confirm('Vas a cargar el envío ' + p.clave + ' por ' + fmt(imp) + ' USD en Caja' + (pl.bcra.length ? '' : ' (sin cancelación BCRA: queda pendiente)') + (pl.despachos.length ? ' y bajar ' + fmt(dTot) + ' del saldo de despachos MULC' : ' (el saldo de despachos MULC no baja)') + '. ¿Confirmás?')) return;
     rest('rpc/aplicar_envio_pendiente', { metodo: 'POST', cuerpo: { p_id: id, p: pl } })
@@ -2330,7 +2357,7 @@ var IMP = (function () {
            factOk: factOk, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
-           caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaBorrar: cajaBorrar,
+           caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendBcra: pendBcra, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaBorrar: cajaBorrar,
            cajaPdf: cajaPdf, cajaPdfRango: cajaPdfRango, cajaPdfGenerar: cajaPdfGenerar, cajaPdfCompartir: cajaPdfCompartir, mulc: mulc, mulcBuscar: mulcBuscar, mulcFiltro: mulcFiltro, mulcVer: mulcVer, mulcPagar: mulcPagar, mulcQuitar: mulcQuitar,
            selFiltro: selFiltro, pendDest: pendDest, pendMas: pendMas, pendQuitar: pendQuitar, pendOk: pendOk, pendDescartar: pendDescartar, pendSug: pendSug };
 })();
