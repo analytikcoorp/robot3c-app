@@ -1887,7 +1887,17 @@ var IMP = (function () {
   }
   function pendOps(sel) {
     return '<option value="">— elegir operación —</option>' + (E.ops || []).map(function (o) {
-      return '<option value="' + o.id + '"' + (o.id === sel ? ' selected' : '') + '>' + esc(cajaOpTxt(o) + ' · ' + String((o.pedido || {}).producto || '').slice(0, 30)) + '</option>'; }).join('');
+      return '<option value="' + o.id + '"' + (o.id === sel ? ' selected' : '') + '>' + esc(cajaOpTxt(o) + ' · ' + String((o.pedido || {}).producto || '').slice(0, 30) + ((o.pedido || {}).proveedor ? ' · ' + String(o.pedido.proveedor.nombre || '').slice(0, 24) : '')) + '</option>'; }).join('');
+  }
+  // caja de búsqueda para un desplegable largo: filtra las opciones al escribir (en el iPhone el desplegable nativo no deja escribir)
+  function bq(sid) { return '<input placeholder="🔎 Buscar…" oninput="IMP.selFiltro(this,\'' + sid + '\')" style="width:100%;margin:2px 0 0;box-sizing:border-box;font-size:14px;padding:4px 8px">'; }
+  function selFiltro(inp, sid) {
+    var s = $(sid); if (!s) return;
+    if (!s._all) s._all = Array.prototype.map.call(s.options, function (o) { return { v: o.value, t: o.text }; });
+    var q = norm(inp.value), cur = s.value;
+    var l = s._all.filter(function (o) { return !o.v || !q || o.v === cur || norm(o.t).indexOf(q) >= 0; });
+    s.innerHTML = l.map(function (o) { return '<option value="' + esc(o.v) + '"' + (o.v === cur ? ' selected' : '') + '>' + esc(o.t) + '</option>'; }).join('');
+    s.value = cur;
   }
   function pendHtml(rec, tit) { return pendHtmlEnv(rec, tit) + factHtml(rec, tit); }
   function factHtml(rec, tit) {
@@ -1898,7 +1908,7 @@ var IMP = (function () {
       var id = f.id;
       h += '<div style="border-top:1px solid var(--line,#d5deea);padding:8px 0"><b>' + esc(f.descripcion || f.clave) + '</b>' + (f.drive_url ? ' · <a href="' + esc(f.drive_url) + '" target="_blank" rel="noopener">PDF</a>' : '') + '</div>';
       (f.avisos || []).forEach(function (a) { h += '<div class="ped-sub" style="color:#b7791f">⚠ ' + esc(a) + '</div>'; });
-      h += '<select id="fpo_' + id + '" ' + inp + '>' + pendOps(f.operacion_id) + '</select>' +
+      h += bq('fpo_' + id) + '<select id="fpo_' + id + '" ' + inp + '>' + pendOps(f.operacion_id) + '</select>' +
         '<select id="fpg_' + id + '" ' + inp + '>' + G.map(function (g) { return '<option value="' + g[0] + '"' + (g[0] === f.grupo ? ' selected' : '') + '>' + g[1] + '</option>'; }).join('') + '</select>' +
         '<div style="display:flex;gap:4px"><input id="fpu_' + id + '" type="number" step="any" placeholder="USD" value="' + esc(f.importe_usd == null ? '' : f.importe_usd) + '" style="flex:1;min-width:0">' +
         '<input id="fpa_' + id + '" type="number" step="any" placeholder="Pesos" value="' + esc(f.importe_ars == null ? '' : f.importe_ars) + '" style="flex:1;min-width:0">' +
@@ -1933,10 +1943,10 @@ var IMP = (function () {
       (f.avisos || []).forEach(function (a) { h += '<div class="ped-sub" style="color:#b7791f">⚠ ' + esc(a) + '</div>'; });
       h += '<select id="pfd_' + id + '" ' + inp + ' onchange="IMP.pendDest(\'' + id + '\')"><option value="">¿A quién va el envío?</option><option value="proveedor"' + (f.destino === 'proveedor' ? ' selected' : '') + '>Proveedor directo</option><option value="trader"' + (f.destino === 'trader' ? ' selected' : '') + '>Trade</option></select>';
       if (f.destino === 'proveedor') {
-        h += '<select id="pfp_' + id + '" ' + inp + ' onchange="IMP.pendDest(\'' + id + '\',1)"><option value="">— proveedor —</option>' + CJ.provs.map(function (x) { return '<option value="' + x.id + '"' + (x.id === f.proveedor_id ? ' selected' : '') + '>' + esc(x.nombre) + '</option>'; }).join('') + '</select>' +
+        h += bq('pfp_' + id) + '<select id="pfp_' + id + '" ' + inp + ' onchange="IMP.pendDest(\'' + id + '\',1)"><option value="">— proveedor —</option>' + CJ.provs.map(function (x) { return '<option value="' + x.id + '"' + (x.id === f.proveedor_id ? ' selected' : '') + '>' + esc(x.nombre) + '</option>'; }).join('') + '</select>' +
           '<div class="ped-sub" style="margin:4px 0 0"><b>Paga</b></div>';
         f.pagos.forEach(function (x, k) {
-          h += '<div style="display:flex;gap:4px;align-items:center"><select id="pfo_' + id + '_' + k + '" style="flex:1;min-width:0">' + pendOps(x.operacion_id) + '</select>' +
+          h += bq('pfo_' + id + '_' + k) + '<div style="display:flex;gap:4px;align-items:center"><select id="pfo_' + id + '_' + k + '" style="flex:1;min-width:0">' + pendOps(x.operacion_id) + '</select>' +
             '<select id="pfc_' + id + '_' + k + '">' + ['Seña', 'Pago', 'Saldo'].map(function (c) { return '<option' + (c === x.concepto ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select>' +
             '<input id="pfm_' + id + '_' + k + '" type="number" step="any" value="' + esc(x.monto) + '" style="width:92px">' +
             (f.pagos.length > 1 ? '<button class="chip" style="color:#e5484d;padding:2px 8px" onclick="IMP.pendQuitar(\'' + id + '\',' + k + ')">✕</button>' : '') + '</div>';
@@ -1949,7 +1959,7 @@ var IMP = (function () {
       if (f.destino) {
         h += '<div class="ped-sub" style="margin:4px 0 0"><b>Cancela BCRA</b></div>';
         f.bcra.forEach(function (x, k) {
-          h += '<div style="display:flex;gap:4px;align-items:center"><select id="pbo_' + id + '_' + k + '" style="flex:1;min-width:0" onchange="IMP.pendHint2(\'' + id + '\',' + k + ')">' + pendOps(x.operacion_id) + '</select>' +
+          h += bq('pbo_' + id + '_' + k) + '<div style="display:flex;gap:4px;align-items:center"><select id="pbo_' + id + '_' + k + '" style="flex:1;min-width:0" onchange="IMP.pendHint2(\'' + id + '\',' + k + ')">' + pendOps(x.operacion_id) + '</select>' +
             '<input id="pbm_' + id + '_' + k + '" type="number" step="any" value="' + esc(x.importe) + '" style="width:92px" oninput="IMP.pendHint2(\'' + id + '\',' + k + ')"></div>' +
             '<div class="ped-sub" id="pbh_' + id + '_' + k + '" style="margin:1px 0 4px">' + pendHint(x.operacion_id, x.importe) + '</div>';
         });
@@ -1958,7 +1968,7 @@ var IMP = (function () {
         var dsum = 0;
         f.desp.forEach(function (x, k) {
           dsum += Number(x.importe) || 0;
-          h += '<div style="display:flex;gap:4px;align-items:center"><select id="pdd_' + id + '_' + k + '" style="flex:1;min-width:0">' + despOpts(f, x.despacho_id) + '</select>' +
+          h += bq('pdd_' + id + '_' + k) + '<div style="display:flex;gap:4px;align-items:center"><select id="pdd_' + id + '_' + k + '" style="flex:1;min-width:0">' + despOpts(f, x.despacho_id) + '</select>' +
             '<input id="pdm_' + id + '_' + k + '" type="number" step="any" value="' + esc(x.importe) + '" style="width:92px">' +
             '<button class="chip" style="color:#e5484d;padding:2px 8px" onclick="IMP.pendDespQuitar(\'' + id + '\',' + k + ')">✕</button></div>';
         });
@@ -2322,5 +2332,5 @@ var IMP = (function () {
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
            caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaBorrar: cajaBorrar,
            cajaPdf: cajaPdf, cajaPdfRango: cajaPdfRango, cajaPdfGenerar: cajaPdfGenerar, cajaPdfCompartir: cajaPdfCompartir, mulc: mulc, mulcBuscar: mulcBuscar, mulcFiltro: mulcFiltro, mulcVer: mulcVer, mulcPagar: mulcPagar, mulcQuitar: mulcQuitar,
-           pendDest: pendDest, pendMas: pendMas, pendQuitar: pendQuitar, pendOk: pendOk, pendDescartar: pendDescartar, pendSug: pendSug };
+           selFiltro: selFiltro, pendDest: pendDest, pendMas: pendMas, pendQuitar: pendQuitar, pendOk: pendOk, pendDescartar: pendDescartar, pendSug: pendSug };
 })();
