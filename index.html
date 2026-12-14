@@ -794,7 +794,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-13 · 5';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-13 · 6';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -934,7 +934,11 @@ function iniciarGoogle() {
 }
 function conCredencial(resp) {
   $('loginErr').textContent = '';
-  if (window.IMP) IMP.login(resp.credential);      // misma identidad de Google para la base de Importaciones
+  // Misma identidad de Google para la base de Importaciones y Caja Chica. Desde el 13/12/2026
+  // los módulos se cargan después del arranque, así que acá IMP puede no existir todavía: si
+  // se llamaba suelto, la credencial se perdía en silencio y esas dos pantallas quedaban sin
+  // sesión contra la base. Se espera a que estén.
+  cargarModulos().then(function () { if (window.IMP) IMP.login(resp.credential); });
   fetch(CONFIG.servidor, { method: 'POST', redirect: 'follow',
                            body: JSON.stringify({ accion: 'entrar', id_token: resp.credential }) })
     .then(function (r) { return r.json(); })
@@ -954,8 +958,13 @@ function conCredencial(resp) {
 function salir(msg) {
   SESION = null; ADENTRO = false; clearTimeout(timer);
   try { localStorage.removeItem('sesion'); } catch (e) {}
-  if (window.IMP) IMP.salir();
-  if (window.CC) CC.salir();
+  // Lo mismo que en conCredencial, y acá importa más: estos módulos guardan su propia sesión
+  // contra la base. Si al salir no estaban cargados, no se limpiaba y la sesión quedaba viva
+  // para el que abriera la app después en ese teléfono.
+  cargarModulos().then(function () {
+    if (window.IMP) IMP.salir();
+    if (window.CC) CC.salir();
+  });
   if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect();
   $('login').style.display = 'flex';
   cerrarTodo();
