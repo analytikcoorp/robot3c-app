@@ -468,9 +468,25 @@
   .hoy-barra button[disabled] { opacity: .6; cursor: default; }
   /* Los botones van juntos a la derecha; el sello queda solo a la izquierda. Sin esto,
      con dos botones el space-between los separaba uno a cada punta. */
-  .hoy-barra .hb-btns { display: flex; gap: 8px; margin-left: auto; }
-  .hoy-barra .bcomp { background: var(--card); color: var(--brand);
-                      border: 1px solid var(--line-fuerte); }
+  .hoy-barra .hb-btns { display: flex; gap: 10px; margin-left: auto; }
+  /* Botones de símbolo con la palabra abajo (14/12/2026). Antes decían "Actualizar ahora" y
+     "Compartir" y entre los dos se comían el ancho del teléfono. El dibujo manda, pero la
+     palabra queda: un ícono solo se aprende con el uso, y estos tableros los mira gente que
+     entra poco. */
+  .hoy-barra .bico { background: transparent; border: 0; color: var(--accent);
+                     display: flex; flex-direction: column; align-items: center; gap: 2px;
+                     padding: 2px 6px; font-weight: 700; line-height: 1; }
+  .hoy-barra .bico span { font-size: 10px; letter-spacing: .3px; }
+  .hoy-barra .bico svg { display: block; }
+  /* Mientras trabaja: apagado y moviéndose. Es lo que reemplaza al "Actualizando…". */
+  .hoy-barra .bico.ocupado { opacity: .6; cursor: default; }
+  .hoy-barra .bico.ocupado.gira svg { animation: giro .9s linear infinite; }
+  .hoy-barra .bico.ocupado:not(.gira) svg { animation: late 1.1s ease-in-out infinite; }
+  @keyframes giro { to { transform: rotate(360deg); } }
+  @keyframes late { 50% { opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) {
+    .hoy-barra .bico.ocupado svg { animation: none; }
+  }
   .hoy-barra .sello-tab { margin: 0; }
   /* cuándo llegó el tablero que se está viendo; "viejo" = de anteayer o antes */
   .sello-tab { margin: 0 0 6px; font-size: 12.5px; color: var(--muted);
@@ -706,7 +722,9 @@
   @media (prefers-color-scheme: dark) {
     .hoy-barra button { background: var(--accent); color: #0e1620; }
     .hoy-barra button[disabled] { opacity: .45; }
-    .hoy-barra .bcomp { background: var(--card); color: var(--accent); }
+    /* los de símbolo no llevan fondo, ni en claro ni en oscuro */
+    .hoy-barra .bico { background: transparent; color: var(--accent); }
+    .hoy-barra .bico[disabled] { opacity: .6; }
     .btn { color: #0e1620; }
     .btn.sec { background: var(--card); color: var(--accent); }
     .btn.peligro { background: var(--bad); color: #2a0f0e; }
@@ -794,7 +812,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-13 · 7';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-14 · 1';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -1941,33 +1959,29 @@ function rearmarAhora(cual) {
   // y no es una pestaña del tablero.
   cual = cual || (TAB_VISTA === 'dia' ? 'dia' : 'proy');
   var b = $('bRearmar');
-  if (b) {
-    if (b.disabled) return;          // ya está buscando: dos pedidos encimados no ayudan
-    b.disabled = true;
-    b.textContent = 'Actualizando…';
-  }
+  if (b && b.disabled) return;       // ya está buscando: dos pedidos encimados no ayudan
+  botonOcupado(b, true);
   /* pintarPanel() y pintarTablero() redibujan la barra entera, así que el botón pasa a ser
      otro elemento y el de arriba queda huérfano: hay que volver a buscarlo. */
-  function devolverBoton(texto) {
-    var bb = $('bRearmar') || b;
-    if (bb) { bb.disabled = false; bb.textContent = texto; }
+  function devolverBoton() {
+    botonOcupado($('bRearmar') || b, false);
   }
   api('rearmar', { cual: cual }).then(function (d) {
     if (cual === 'dia' && d.panel) {
       PANEL = d.panel; guardarLocal('panel_', PANEL); pintarPanel();
-      devolverBoton('Actualizar ahora');
+      devolverBoton();
       toast(diasAtraso(d.panel.fecha) ? 'Lo más nuevo que hay es el informe del ' + d.panel.fecha
                                       : 'Tablero al día');
     } else if (cual === 'proy' && d.tablero) {
       TAB = d.tablero; TAB_MES = -1; TAB_VIG = TAB.pct; guardarLocal('tablero_', TAB); pintarTablero();
-      devolverBoton('Actualizar ahora');
+      devolverBoton();
       toast('Tablero al día');
     } else {
-      devolverBoton('↻ Buscar el informe nuevo');
+      devolverBoton();
       toast('No encontré un informe nuevo');
     }
   }).catch(function (e) {
-    devolverBoton('↻ Buscar el informe nuevo');
+    devolverBoton();
     toast(e.message || e);
   });
 }
@@ -2854,6 +2868,25 @@ MODULOS.lienzo = 'vendor/html2canvas.min.js?v=01-00';
 MODULOS.pdf = 'vendor/jspdf.umd.min.js?v=01-00';
 
 var ANCHO_PDF = 820;      // ancho de hoja y no de teléfono, para que las tablas no se apreten
+
+/* Los dos símbolos de la barra de los tableros. Son los de uso común: la flecha que sale de
+   la cajita es compartir (el mismo del iPhone) y la flecha en círculo es actualizar. Van
+   dibujados acá adentro y no como imagen para que tomen el color del tema y no haya que
+   bajar nada. */
+var _SVG = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"' +
+           ' stroke-width="2" stroke-linecap="round" stroke-linejoin="round">';
+var ICO_ACTUALIZAR = _SVG + '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>';
+var ICO_COMPARTIR = _SVG + '<path d="M12 16V4"/><path d="m7 9 5-5 5 5"/>' +
+                    '<path d="M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>';
+
+/** Prende o apaga el "está trabajando" de un botón de símbolo. Reemplaza al cambio de texto
+ *  que se usaba cuando los botones tenían palabras: tocarles el texto ahora borraría el
+ *  dibujo, que es parte del contenido del botón. */
+function botonOcupado(b, si) {
+  if (!b) return;
+  b.disabled = !!si;
+  if (si) b.classList.add('ocupado'); else b.classList.remove('ocupado');
+}
 var NOMBRE_TAB = {};
 for (var _i = 0; _i < VISTAS_TAB.length; _i++) NOMBRE_TAB[VISTAS_TAB[_i][0]] = VISTAS_TAB[_i][1];
 
@@ -2945,12 +2978,10 @@ function pdfDeLienzo(canvas) {
 var PDF_LISTO = null;     // { clave, nombre, blob, cuando }
 
 function compartirTablero(clave, boton) {
-  if (boton) {
-    if (boton.disabled) return;
-    boton.disabled = true; boton.textContent = 'Armando…';
-  }
+  if (boton && boton.disabled) return;
+  botonOcupado(boton, true);
   function fin(aviso) {
-    if (boton) { boton.disabled = false; boton.textContent = 'Compartir'; }
+    botonOcupado(boton, false);
     if (aviso) toast(aviso);
   }
   /** Reparte el PDF: menú de compartir si se puede, descarga si no. */
@@ -3012,13 +3043,14 @@ function barraSello(clave, pub, enEspera, alToque) {
   var c = CON_BOTON[clave] || {};
   var esRearmar = !!alToque && alToque.indexOf('rearmarAhora') === 0;
   var btn = !hay ? '' :
-    '<button' + (esRearmar ? ' id="bRearmar"' : '') +
+    '<button class="bico gira' + (enEspera ? ' ocupado' : '') + '"' +
+    (esRearmar ? ' id="bRearmar"' : '') +
     ' onclick="' + (alToque || ("actualizarTab('" + clave + "')")) + '"' +
-    (enEspera ? ' disabled' : '') + '>' +
-    (enEspera ? 'Actualizando…' : 'Actualizar ahora') + '</button>';
-  // Compartir va en los diez tableros, tengan o no botón de actualizar.
+    (enEspera ? ' disabled' : '') + '>' + ICO_ACTUALIZAR + '<span>Actualizar</span></button>';
+  // Compartir va en los doce tableros, tengan o no botón de actualizar.
   var cmp = !clave ? '' :
-    '<button class="bcomp" onclick="compartirTablero(\'' + clave + '\', this)">Compartir</button>';
+    '<button class="bico" onclick="compartirTablero(\'' + clave + '\', this)">' +
+    ICO_COMPARTIR + '<span>Compartir</span></button>';
   var izq = selloHtml(pub) || (enEspera && c.espera ? '<span>' + esc(c.espera) + '</span>' : '<span></span>');
   var der = (cmp || btn) ? '<span class="hb-btns">' + cmp + btn + '</span>' : '';
   return (izq || der) ? '<div class="hoy-barra">' + izq + der + '</div>' : '';
