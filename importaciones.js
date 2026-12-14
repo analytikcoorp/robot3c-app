@@ -2100,32 +2100,53 @@ var IMP = (function () {
     var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px';
     var q = norm(MC.q), pend = 0, apl = 0, nPend = 0;
     MC.d.forEach(function (x) { var s = Number(x.saldo); if (s > 0.005) { pend += s; nPend++; } apl += Number(x.aplicado); });
+    // empresa (Murano / Texmood) = importador de la(s) operación(es) del despacho
+    var opsPorId = {}; (E.ops || []).forEach(function (o) { opsPorId[o.id] = o; });
+    var empDe = function (x) {
+      var n = []; (x.operacion_ids || []).forEach(function (id) { var o = opsPorId[id], e = o && o.pedido && o.pedido.importador && o.pedido.importador.nombre; if (e && n.indexOf(e) < 0) n.push(e); });
+      return n.join(' / ');
+    };
+    // búsqueda por monto: acepta 1234, 1.234,56 o 1234.56 (contra saldo, FOB, saldo inicial y pagos aplicados)
+    var qd = String(MC.q || '').replace(/[\s$.,]/g, ''), qNum = /^\d{2,}$/.test(qd) ? qd : '';
+    var montoOk = function (x) {
+      if (!qNum) return false;
+      return [x.saldo, x.importe_fob, x.saldo_inicial, x.aplicado].some(function (m) {
+        m = Math.abs(Number(m)); if (!isFinite(m)) return false;
+        return String(Math.round(m * 100)).indexOf(qNum) >= 0 || String(Math.round(m)).indexOf(qNum) >= 0;
+      });
+    };
     var lista = MC.d.filter(function (x) {
       var s = Number(x.saldo);
       if (MC.f === 'pend' && !(s > 0.005)) return false;
       if (MC.f === 'pag' && s > 0.005) return false;
-      return !q || norm([x.numero, x.proveedor, x.op_texto, x.trader_txt].join(' ')).indexOf(q) >= 0;
+      return !q || norm([x.numero, x.proveedor, x.op_texto, x.trader_txt, x.trader_app, empDe(x)].join(' ')).indexOf(q) >= 0 || montoOk(x);
     });
+    // agrupa por la trade; si es directa con el proveedor, por el proveedor
     var grupos = [], gi = {};
-    lista.forEach(function (x) { var k = x.op_texto || 'Sin operación'; if (gi[k] == null) { gi[k] = grupos.length; grupos.push({ k: k, xs: [] }); } grupos[gi[k]].xs.push(x); });
+    lista.forEach(function (x) {
+      var k = x.trader_app ? 'trade:' + mulcCanon(x.trader_app) : 'prov:' + mulcCanon(x.proveedor);
+      if (gi[k] == null) { gi[k] = grupos.length; grupos.push({ k: k, n: x.trader_app || x.proveedor || 'Sin proveedor', trade: !!x.trader_app, xs: [], sg: 0 }); }
+      var g = grupos[gi[k]]; g.xs.push(x); g.sg += Math.max(0, Number(x.saldo));
+    });
+    grupos.sort(function (a, b) { return (b.sg - a.sg) || (a.n < b.n ? -1 : 1); });
     var h = '<h2 class="vt">Comex</h2>' + solapas('mulc');
     h += '<div style="' + rec + '"><div style="' + tit + '">Pendiente de ingresar al MULC</div>' +
       '<div style="font-size:22px;font-weight:800">' + fmt(pend) + ' USD</div>' +
       '<div class="ped-sub" style="margin:2px 0 0">' + nPend + ' despachos con saldo · ya aplicado con pagos registrados: ' + fmt(apl) + ' USD</div></div>';
-    h += '<input class="buscar" placeholder="Buscar despacho, OP o proveedor" value="' + esc(MC.q) + '" oninput="IMP.mulcBuscar(this.value)" id="mcQ">' +
+    h += '<input class="buscar" placeholder="Buscar despacho, OP, proveedor, empresa o monto" value="' + esc(MC.q) + '" oninput="IMP.mulcBuscar(this.value)" id="mcQ">' +
       '<select style="width:100%;margin:6px 0" onchange="IMP.mulcFiltro(this.value)">' +
       [['pend', 'Con saldo pendiente'], ['pag', 'Pagados'], ['todos', 'Todos']].map(function (k) { return '<option value="' + k[0] + '"' + (MC.f === k[0] ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select>';
     h += grupos.length ? grupos.map(function (g) {
-      var sg = 0; g.xs.forEach(function (x) { sg += Math.max(0, Number(x.saldo)); });
-      var prov = g.xs[0].proveedor || '';
       return '<div style="border:1px solid var(--line,#d5deea);border-radius:12px;padding:6px 8px;margin:8px 0;background:var(--card-2,#f3f8ff)">' +
-        '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:0 2px"><b style="font-size:13px;overflow-wrap:anywhere">' + (g.k === 'Sin operación' ? 'Sin operación' : 'OP ' + esc(g.k)) + (prov ? ' · ' + esc(prov) : '') + '</b>' +
-        '<span class="ped-sub" style="margin:0;white-space:nowrap">pendiente <b>' + fmt(sg) + '</b></span></div>' +
+        '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:0 2px"><span style="min-width:0"><b style="font-size:14px;overflow-wrap:anywhere">' + esc(g.n) + '</b>' +
+        '<span class="ped-sub" style="margin:0;display:block">' + (g.trade ? 'Trade' : 'Proveedor directo') + ' · ' + g.xs.length + (g.xs.length === 1 ? ' despacho' : ' despachos') + '</span></span>' +
+        '<span class="ped-sub" style="margin:0;white-space:nowrap">pendiente <b>' + fmt(g.sg) + '</b></span></div>' +
         g.xs.map(function (x) {
-          var st = mulcEstado(x), a = Number(x.aplicado);
+          var st = mulcEstado(x), a = Number(x.aplicado), emp = empDe(x);
           return '<div class="pedido" onclick="IMP.mulcVer(\'' + x.id + '\')" style="cursor:pointer;margin:4px 0">' +
             '<div class="ped-top"><span class="ped-nom" style="font-size:14px">' + esc(x.numero) + '</span>' +
             '<span style="font-weight:800;white-space:nowrap">' + fmt(Math.max(0, Number(x.saldo))) + '</span></div>' +
+            '<div class="ped-sub"><b>' + (x.op_texto ? 'OP ' + esc(x.op_texto) : 'Sin operación') + '</b>' + (x.proveedor ? ' · ' + esc(x.proveedor) : '') + (emp ? ' · <b>' + esc(emp) + '</b>' : '') + '</div>' +
             '<div class="ped-sub">' + esc(fecha(x.fecha_oficializacion)) + ' · ' + esc(x.cond_venta || '') + ' · FOB ' + fmt(x.importe_fob) + (a > 0 ? ' · pagado ' + fmt(a) : '') +
             ' · <b style="color:' + st[1] + '">' + st[0] + '</b></div></div>';
         }).join('') + '</div>';
