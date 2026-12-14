@@ -1897,25 +1897,55 @@ var IMP = (function () {
     var g = despDelGrupo(f), ids = {}, ops = {}; (f.bcra || []).forEach(function (b) { if (b.operacion_id) ops[b.operacion_id] = 1; });
     var go = (CJ.desp || []).filter(function (d) { return (d.operacion_ids || []).some(function (i) { return ops[i]; }); });
     go.forEach(function (d) { ids[d.id] = 1; }); g = g.filter(function (d) { return !ids[d.id]; }); g.forEach(function (d) { ids[d.id] = 1; });
-    var op = function (d) { return '<option value="' + d.id + '"' + (d.id === sel ? ' selected' : '') + '>' + esc(d.numero + ' · ' + fecha(d.fecha_oficializacion) + ' · ' + (d.trader_app || d.proveedor || '') + ' · saldo ' + fmt(d.saldo)) + '</option>'; };
-    return '<option value="">— elegir despacho —</option>' +
-      (go.length ? '<optgroup label="De la operación que cancela el BCRA">' + go.map(op).join('') + '</optgroup>' : '') +
-      (g.length ? '<optgroup label="De este ' + (f.destino === 'trader' ? 'trade' : 'proveedor') + '">' + g.map(op).join('') + '</optgroup>' : '') +
-      '<optgroup label="Otros despachos con saldo">' + (CJ.desp || []).filter(function (d) { return !ids[d.id]; }).map(op).join('') + '</optgroup>';
+    var op = function (gr) { return function (d) { return { v: d.id, g: gr, t: d.numero + ' · ' + fecha(d.fecha_oficializacion) + ' · ' + (d.trader_app || d.proveedor || '') + ' · saldo ' + fmt(d.saldo) }; }; };
+    return go.map(op('De la operación que cancela el BCRA')).concat(g.map(op('De este ' + (f.destino === 'trader' ? 'trade' : 'proveedor'))),
+      (CJ.desp || []).filter(function (d) { return !ids[d.id]; }).map(op('Otros despachos con saldo')));
+  }
+  function pendOpsD() {
+    return (E.ops || []).map(function (o) {
+      return { v: o.id, t: cajaOpTxt(o) + ' · ' + String((o.pedido || {}).producto || '').slice(0, 30) + ((o.pedido || {}).proveedor ? ' · ' + String(o.pedido.proveedor.nombre || '').slice(0, 24) : '') };
+    });
   }
   function pendOps(sel) {
     return '<option value="">— elegir operación —</option>' + (E.ops || []).map(function (o) {
       return '<option value="' + o.id + '"' + (o.id === sel ? ' selected' : '') + '>' + esc(cajaOpTxt(o) + ' · ' + String((o.pedido || {}).producto || '').slice(0, 30) + ((o.pedido || {}).proveedor ? ' · ' + String(o.pedido.proveedor.nombre || '').slice(0, 24) : '')) + '</option>'; }).join('');
   }
-  // caja de búsqueda para un desplegable largo: filtra las opciones al escribir (en el iPhone el desplegable nativo no deja escribir)
-  function bq(sid) { return '<input placeholder="🔎 Buscar…" oninput="IMP.selFiltro(this,\'' + sid + '\')" style="width:100%;margin:2px 0 0;box-sizing:border-box;font-size:14px;padding:4px 8px">'; }
-  function selFiltro(inp, sid) {
-    var s = $(sid); if (!s) return;
-    if (!s._all) s._all = Array.prototype.map.call(s.options, function (o) { return { v: o.value, t: o.text }; });
-    var q = norm(inp.value), cur = s.value;
-    var l = s._all.filter(function (o) { return !o.v || !q || o.v === cur || norm(o.t).indexOf(q) >= 0; });
-    s.innerHTML = l.map(function (o) { return '<option value="' + esc(o.v) + '"' + (o.v === cur ? ' selected' : '') + '>' + esc(o.t) + '</option>'; }).join('');
-    s.value = cur;
+  // Selector con búsqueda en el mismo campo: se escribe ahí mismo y la lista se filtra. Criterio para TODOS los selectores de la app.
+  var CB = {};
+  function cb(id, opts, sel, onch, st) {
+    CB[id] = { o: opts, on: onch || '' };
+    var cur = opts.filter(function (o) { return o.v === sel; })[0];
+    return '<div style="position:relative;' + (st || 'width:100%;margin:2px 0') + '"><input type="hidden" id="' + id + '" value="' + esc(sel || '') + '">' +
+      '<input id="' + id + '_t" autocomplete="off" placeholder="Escribí para buscar…" value="' + esc(cur ? cur.t : '') + '" onfocus="IMP.cbAbrir(\'' + id + '\',this)" oninput="IMP.cbFiltrar(\'' + id + '\',this)" onblur="IMP.cbCerrar(\'' + id + '\')" style="width:100%;box-sizing:border-box">' +
+      '<div id="' + id + '_l" style="display:none;position:absolute;z-index:30;left:0;right:0;top:100%;max-height:220px;overflow:auto;background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.18)"></div></div>';
+  }
+  function cbLista(id, q) {
+    var c = CB[id], l = $(id + '_l'); if (!c || !l) return;
+    var toks = norm(q || '').split(' ').filter(Boolean), cur = ($(id) || {}).value, g = null, n = 0, h = '';
+    c.o.forEach(function (o) {
+      if (n >= 60) return;
+      var t = norm(o.t); if (toks.some(function (k) { return t.indexOf(k) < 0; })) return;
+      if (o.g && o.g !== g) { g = o.g; h += '<div style="padding:4px 10px;font-size:11px;font-weight:700;color:var(--mut,#5b6b82);background:var(--bg2,#eef2f8)">' + esc(g) + '</div>'; }
+      h += '<div onclick="IMP.cbPick(\'' + id + '\',\'' + o.v + '\')" style="padding:9px 10px;font-size:14px;border-top:1px solid var(--line,#e3e9f2)' + (o.v === cur ? ';font-weight:700' : '') + '">' + esc(o.t) + '</div>'; n++;
+    });
+    l.innerHTML = h || '<div style="padding:9px 10px;font-size:13px;color:var(--mut,#5b6b82)">Sin resultados</div>';
+    l.style.display = 'block';
+  }
+  function cbAbrir(id, inp) { try { inp.select(); } catch (e) { } cbLista(id, ''); }
+  function cbFiltrar(id, inp) { cbLista(id, inp.value); }
+  function cbPick(id, v) {
+    var c = CB[id], h = $(id), t = $(id + '_t'), l = $(id + '_l'); if (!c || !h) return;
+    var o = c.o.filter(function (x) { return x.v === v; })[0];
+    h.value = v; if (t) t.value = o ? o.t : ''; if (l) l.style.display = 'none';
+    if (c.on) (new Function(c.on))();
+  }
+  function cbCerrar(id) {
+    setTimeout(function () {
+      var c = CB[id], h = $(id), t = $(id + '_t'), l = $(id + '_l'); if (!c || !h || !t) return;
+      if (l) l.style.display = 'none';
+      if (!t.value.trim() && h.value) { h.value = ''; if (c.on) (new Function(c.on))(); return; }
+      var o = c.o.filter(function (x) { return x.v === h.value; })[0]; t.value = o ? o.t : '';
+    }, 220);
   }
   function pendHtml(rec, tit) { return pendHtmlEnv(rec, tit) + factHtml(rec, tit); }
   function factHtml(rec, tit) {
@@ -1926,7 +1956,7 @@ var IMP = (function () {
       var id = f.id;
       h += '<div style="border-top:1px solid var(--line,#d5deea);padding:8px 0"><b>' + esc(f.descripcion || f.clave) + '</b>' + (f.drive_url ? ' · <a href="' + esc(f.drive_url) + '" target="_blank" rel="noopener">PDF</a>' : '') + '</div>';
       (f.avisos || []).forEach(function (a) { h += '<div class="ped-sub" style="color:#b7791f">⚠ ' + esc(a) + '</div>'; });
-      h += bq('fpo_' + id) + '<select id="fpo_' + id + '" ' + inp + '>' + pendOps(f.operacion_id) + '</select>' +
+      h += cb('fpo_' + id, pendOpsD(), f.operacion_id) +
         '<select id="fpg_' + id + '" ' + inp + '>' + G.map(function (g) { return '<option value="' + g[0] + '"' + (g[0] === f.grupo ? ' selected' : '') + '>' + g[1] + '</option>'; }).join('') + '</select>' +
         '<div style="display:flex;gap:4px"><input id="fpu_' + id + '" type="number" step="any" placeholder="USD" value="' + esc(f.importe_usd == null ? '' : f.importe_usd) + '" style="flex:1;min-width:0">' +
         '<input id="fpa_' + id + '" type="number" step="any" placeholder="Pesos" value="' + esc(f.importe_ars == null ? '' : f.importe_ars) + '" style="flex:1;min-width:0">' +
@@ -1961,23 +1991,23 @@ var IMP = (function () {
       (f.avisos || []).forEach(function (a) { h += '<div class="ped-sub" style="color:#b7791f">⚠ ' + esc(a) + '</div>'; });
       h += '<select id="pfd_' + id + '" ' + inp + ' onchange="IMP.pendDest(\'' + id + '\')"><option value="">¿A quién va el envío?</option><option value="proveedor"' + (f.destino === 'proveedor' ? ' selected' : '') + '>Proveedor directo</option><option value="trader"' + (f.destino === 'trader' ? ' selected' : '') + '>Trade</option></select>';
       if (f.destino === 'proveedor') {
-        h += bq('pfp_' + id) + '<select id="pfp_' + id + '" ' + inp + ' onchange="IMP.pendDest(\'' + id + '\',1)"><option value="">— proveedor —</option>' + CJ.provs.map(function (x) { return '<option value="' + x.id + '"' + (x.id === f.proveedor_id ? ' selected' : '') + '>' + esc(x.nombre) + '</option>'; }).join('') + '</select>' +
+        h += cb('pfp_' + id, CJ.provs.map(function (x) { return { v: x.id, t: x.nombre }; }), f.proveedor_id, "IMP.pendDest('" + id + "',1)") +
           '<div class="ped-sub" style="margin:4px 0 0"><b>Paga</b></div>';
         f.pagos.forEach(function (x, k) {
-          h += bq('pfo_' + id + '_' + k) + '<div style="display:flex;gap:4px;align-items:center"><select id="pfo_' + id + '_' + k + '" style="flex:1;min-width:0">' + pendOps(x.operacion_id) + '</select>' +
+          h += '<div style="display:flex;gap:4px;align-items:center">' + cb('pfo_' + id + '_' + k, pendOpsD(), x.operacion_id, '', 'flex:1;min-width:0') +
             '<select id="pfc_' + id + '_' + k + '">' + ['Seña', 'Pago', 'Saldo'].map(function (c) { return '<option' + (c === x.concepto ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select>' +
             '<input id="pfm_' + id + '_' + k + '" type="number" step="any" value="' + esc(x.monto) + '" style="width:92px">' +
             (f.pagos.length > 1 ? '<button class="chip" style="color:#e5484d;padding:2px 8px" onclick="IMP.pendQuitar(\'' + id + '\',' + k + ')">✕</button>' : '') + '</div>';
         });
         h += '<button class="chip" style="margin:3px 0" onclick="IMP.pendMas(\'' + id + '\')">＋ Dividir en otra operación</button>';
       } else if (f.destino === 'trader') {
-        h += '<select id="pft_' + id + '" ' + inp + ' onchange="IMP.pendDest(\'' + id + '\',1)"><option value="">— trade —</option>' + CJ.trs.map(function (x) { return '<option value="' + x.id + '"' + (x.id === f.trader_id ? ' selected' : '') + '>' + esc(x.nombre) + '</option>'; }).join('') + '</select>' +
+        h += cb('pft_' + id, CJ.trs.map(function (x) { return { v: x.id, t: x.nombre }; }), f.trader_id, "IMP.pendDest('" + id + "',1)") +
           '<div class="ped-sub" style="margin:2px 0">No se registra como pago de una operación. Se suma el costo de transferencia 5% en ambas cajas.</div>';
       }
       if (f.destino) {
         h += '<div class="ped-sub" style="margin:4px 0 0"><b>Cancela BCRA</b></div>';
         f.bcra.forEach(function (x, k) {
-          h += bq('pbo_' + id + '_' + k) + '<div style="display:flex;gap:4px;align-items:center"><select id="pbo_' + id + '_' + k + '" style="flex:1;min-width:0" onchange="IMP.pendBcra(\'' + id + '\',' + k + ')">' + pendOps(x.operacion_id) + '</select>' +
+          h += '<div style="display:flex;gap:4px;align-items:center">' + cb('pbo_' + id + '_' + k, pendOpsD(), x.operacion_id, "IMP.pendBcra('" + id + "'," + k + ")", 'flex:1;min-width:0') +
             '<input id="pbm_' + id + '_' + k + '" type="number" step="any" value="' + esc(x.importe) + '" style="width:92px" oninput="IMP.pendHint2(\'' + id + '\',' + k + ')" onchange="IMP.pendBcra(\'' + id + '\',' + k + ')"></div>' +
             '<div class="ped-sub" id="pbh_' + id + '_' + k + '" style="margin:1px 0 4px">' + pendHint(x.operacion_id, x.importe) + '</div>';
         });
@@ -1986,7 +2016,7 @@ var IMP = (function () {
         var dsum = 0;
         f.desp.forEach(function (x, k) {
           dsum += Number(x.importe) || 0;
-          h += bq('pdd_' + id + '_' + k) + '<div style="display:flex;gap:4px;align-items:center"><select id="pdd_' + id + '_' + k + '" style="flex:1;min-width:0">' + despOpts(f, x.despacho_id) + '</select>' +
+          h += '<div style="display:flex;gap:4px;align-items:center">' + cb('pdd_' + id + '_' + k, despOpts(f, x.despacho_id), x.despacho_id, '', 'flex:1;min-width:0') +
             '<input id="pdm_' + id + '_' + k + '" type="number" step="any" value="' + esc(x.importe) + '" style="width:92px">' +
             '<button class="chip" style="color:#e5484d;padding:2px 8px" onclick="IMP.pendDespQuitar(\'' + id + '\',' + k + ')">✕</button></div>';
         });
@@ -2357,7 +2387,7 @@ var IMP = (function () {
            factOk: factOk, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
-           caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendBcra: pendBcra, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaBorrar: cajaBorrar,
+           caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendBcra: pendBcra, cbAbrir: cbAbrir, cbFiltrar: cbFiltrar, cbPick: cbPick, cbCerrar: cbCerrar, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaBorrar: cajaBorrar,
            cajaPdf: cajaPdf, cajaPdfRango: cajaPdfRango, cajaPdfGenerar: cajaPdfGenerar, cajaPdfCompartir: cajaPdfCompartir, mulc: mulc, mulcBuscar: mulcBuscar, mulcFiltro: mulcFiltro, mulcVer: mulcVer, mulcPagar: mulcPagar, mulcQuitar: mulcQuitar,
-           selFiltro: selFiltro, pendDest: pendDest, pendMas: pendMas, pendQuitar: pendQuitar, pendOk: pendOk, pendDescartar: pendDescartar, pendSug: pendSug };
+           pendDest: pendDest, pendMas: pendMas, pendQuitar: pendQuitar, pendOk: pendOk, pendDescartar: pendDescartar, pendSug: pendSug };
 })();
