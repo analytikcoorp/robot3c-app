@@ -825,7 +825,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-14 · 5';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-14 · 6';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -2920,14 +2920,36 @@ function htmlTablero(clave) {
   return (v && v.html) || null;
 }
 
-/** El HTML del tablero, en un iframe aparte para poder medirlo y dibujarlo. Va con
- *  sandbox="allow-same-origin" y SIN allow-scripts: no corre nada de adentro, pero la app
- *  puede leer el contenido, que con el sandbox de siempre (origen "null") no se puede.
+/** Le pone al HTML una cabecera que prohíbe ejecutar cualquier script, para que un tablero
+ *  que llega del servidor no pueda correr nada al meterlo en el iframe. Hace el trabajo que
+ *  antes hacía el sandbox, pero sin heredarse a los iframes de adentro.
+ *  A propósito NO se tocan los frames: html2canvas crea uno propio para clonar lo que va a
+ *  dibujar, y prohibirlos lo dejaría sin poder trabajar. */
+function conCandado(html) {
+  var meta = '<meta http-equiv="Content-Security-Policy" content="script-src \'none\'; ' +
+             'object-src \'none\'; form-action \'none\'">';
+  var s = String(html), m = s.match(/<head[^>]*>/i);
+  if (m) return s.replace(m[0], m[0] + meta);
+  m = s.match(/<html[^>]*>/i);
+  if (m) return s.replace(m[0], m[0] + '<head>' + meta + '</head>');
+  return meta + s;
+}
+
+/** El HTML del tablero, en un iframe aparte para poder medirlo y dibujarlo. Sin scripts
+ *  (ver conCandado), pero la app puede leer el contenido.
  *  Ancho de hoja y no de teléfono, para que las tablas no salgan apretadas. */
 function lienzoDesdeHtml(html) {
   return new Promise(function (listo, falla) {
     var f = document.createElement('iframe');
-    f.setAttribute('sandbox', 'allow-same-origin');
+    // 14/12/2026: acá iba sandbox="allow-same-origin". Lo que pasa es que las restricciones
+    // de un sandbox las HEREDAN los iframes de adentro, y html2canvas crea uno propio para
+    // clonar lo que va a dibujar: en el iPhone ese clon quedaba trabado y el dibujo no
+    // terminaba nunca ("se trabó en dibujar el tablero"). La protección que daba el sandbox
+    // —que nada de este HTML se ejecute— se consigue igual con la cabecera de abajo, que
+    // prohíbe todo script, y esa NO se hereda ni molesta a html2canvas.
+    f.setAttribute('referrerpolicy', 'no-referrer');
+    f.className = 'pdf-tmp';          // para encontrarlo y limpiarlo
+    html = conCandado(html);
     // Arranca con 10 px de alto a propósito: el documento nunca mide menos que su ventana,
     // así que con un iframe alto el scrollHeight da ese alto y el PDF termina con media hoja
     // vacía. Chiquito, scrollHeight es el alto real del contenido; recién ahí se agranda.
@@ -3039,6 +3061,9 @@ function pdfDeLienzo(canvas) {
    Ahora el PDF queda guardado acá y el aviso pide tocar de nuevo: el segundo toque es
    instantáneo, el permiso está fresco y el menú abre. */
 var PDF_LISTO = null;     // { clave, nombre, blob, cuando }
+// Medida del último tablero que se intentó dibujar. Va en el cartel cuando algo sale mal:
+// sin esto, un problema que solo pasa en el celular no deja ningún rastro para mirar.
+var ultimoDibujo = '';
 
 function compartirTablero(clave, boton) {
   if (boton && boton.disabled) return;
@@ -3096,9 +3121,12 @@ function compartirTablero(clave, boton) {
       if (!l) throw new Error('no encontré el tablero en pantalla');
       paso('Dibujando el tablero…');
       // Safari tiene un tope de tamaño de lienzo: con un tablero largo, en vez de fallar se
-      // baja la definición. 16 millones de píxeles es el límite prudente.
+      // baja la definición. 12 millones de píxeles, con margen: antes el tope era 16 y en el
+      // iPhone quedaba al filo. Y el techo baja de 2 a 1,5, que para un PDF de 820 px de
+      // ancho sigue sobrando y hace casi la mitad de trabajo (14/12/2026).
       var alto = l.alto;
-      var def = Math.min(2, Math.max(1, Math.sqrt(16000000 / (ANCHO_PDF * alto))));
+      var def = Math.min(1.5, Math.max(1, Math.sqrt(12000000 / (ANCHO_PDF * alto))));
+      ultimoDibujo = alto + 'px, def ' + def.toFixed(2);
       // el lienzo se saca de la página pase lo que pase —falle o se trabe—, para no dejarlo colgado
       var dibujo = html2canvas(l.nodo, { scale: def, backgroundColor: '#ffffff', useCORS: true,
                                          imageTimeout: 15000,
@@ -3114,7 +3142,7 @@ function compartirTablero(clave, boton) {
       paso('Listo, abriendo…');
       return repartir(blob, nombre, false);
     }).catch(function (e) {
-      fin('No pude armar el PDF: ' + (e.message || e));
+      fin('No pude armar el PDF: ' + (e.message || e) + (ultimoDibujo ? ' · ' + ultimoDibujo : ''));
     });
   } catch (e) {
     fin('No pude armar el PDF: ' + (e.message || e));
