@@ -84,12 +84,12 @@ function procesarFacturas() {
       var adj = m.getAttachments({ includeInlineImages: false, includeAttachments: true }).filter(function (a) { return /pdf$/i.test(a.getContentType()) || /\.pdf$/i.test(a.getName()); });
       if (!adj.length) return;
       try {
-        var res = llamar_({ accion: 'clasificar', mensaje: { id: m.getId(), asunto: m.getSubject(), de: m.getFrom(), adjuntos: adj.map(function (a) { return { nombre: a.getName(), base64: Utilities.base64Encode(a.getBytes()) }; }) } });
+        var res = llamar_({ accion: 'clasificar', mensaje: { id: m.getId(), asunto: m.getSubject(), de: m.getFrom(), cuerpo: m.getPlainBody().slice(0, 1500), adjuntos: adj.map(function (a) { return { nombre: a.getName(), base64: Utilities.base64Encode(a.getBytes()) }; }) } });
         res.archivos.forEach(function (it, i) {
           if (!it.operacion_id) { avisosLocales.push('Sin op identificada: ' + it.nombre); ok = false; return; }
           var c = carpetaOp_(it), f = subir_(c.f, adj[i].copyBlob(), it.nombre);
           if (c.creada) avisosLocales.push('Carpeta creada en "Sin clasificar": ' + c.f.getName());
-          llamar_({ accion: 'registrar', registro: { nombre: it.nombre, tipo: it.tipo, operacion_id: it.operacion_id, drive_file_id: f.getId(), drive_url: f.getUrl(), carpeta: c.f.getName(), mime: 'application/pdf', gmail_msg_id: m.getId(), factura_pendiente_id: it.factura_pendiente_id || null } });
+          llamar_({ accion: 'registrar', registro: { nombre: it.nombre, tipo: it.tipo, operacion_id: it.operacion_id, drive_file_id: f.getId(), drive_url: f.getUrl(), carpeta: c.f.getName(), mime: 'application/pdf', gmail_msg_id: m.getId(), factura_pendiente_id: it.factura_pendiente_id || null, despacho_pendiente_id: it.despacho_pendiente_id || null } });
         });
       } catch (e) { ok = false; Logger.log(e); }
     });
@@ -162,4 +162,15 @@ function enviarPush_(avisos, destinatarios) {
     UrlFetchApp.fetch('https://api.onesignal.com/notifications', { method: 'post', contentType: 'application/json', headers: { Authorization: 'Key ' + key },
       payload: JSON.stringify({ app_id: appId, target_channel: 'push', include_aliases: { external_id: destinatarios }, headings: { en: a.titulo, es: a.titulo }, contents: { en: a.texto, es: a.texto } }), muteHttpExceptions: true });
   });
+}
+
+
+// PRUEBA (no escribe nada): lee los PDF de un mail de despacho y muestra en el registro lo que entendió.
+// Para probar con el despacho 157G de la op 14405 dejá el id tal cual y ejecutá probarDespacho.
+function probarDespacho(idMensaje) {
+  var m = GmailApp.getMessageById(idMensaje || '1a21935e13abdf4e');
+  var adj = m.getAttachments({ includeInlineImages: false, includeAttachments: true }).filter(function (a) { return /\.pdf$/i.test(a.getName()); });
+  var res = llamar_({ accion: 'clasificar', simular: true, mensaje: { id: m.getId(), asunto: m.getSubject(), de: m.getFrom(), cuerpo: m.getPlainBody().slice(0, 1500),
+    adjuntos: adj.map(function (a) { return { nombre: a.getName(), base64: Utilities.base64Encode(a.getBytes()) }; }) } });
+  Logger.log(JSON.stringify(res.archivos, null, 1));
 }

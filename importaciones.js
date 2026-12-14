@@ -1844,7 +1844,8 @@ var IMP = (function () {
     return Promise.all([rest('envios_pendientes?estado=in.(incompleto,listo)&order=creado_en&select=*'),
       CJ.provs || rest('proveedores?select=id,nombre&order=nombre'), CJ.trs || rest('traders?select=id,nombre&order=nombre'),
       rest('facturas_pendientes?estado=eq.pendiente&order=creado_en&select=*').catch(function () { return []; }),
-      rest('v_despachos_mulc?select=id,numero,fecha_oficializacion,proveedor,trader_app,op_texto,operacion_ids,saldo&saldo=gt.0.005&order=fecha_oficializacion.asc,numero&limit=1500').catch(function () { return []; })]).then(function (r) {
+      rest('v_despachos_mulc?select=id,numero,fecha_oficializacion,proveedor,trader_app,op_texto,operacion_ids,saldo&saldo=gt.0.005&order=fecha_oficializacion.asc,numero&limit=1500').catch(function () { return []; }),
+      despCargar()]).then(function (r) {
       CJ.desp = r[4] || []; CJ.fpend = r[3]; CJ.pend = r[0]; CJ.provs = r[1]; CJ.trs = r[2]; CJ.pf = CJ.pf || {};
       r[0].forEach(function (p) { if (!CJ.pf[p.id]) CJ.pf[p.id] = pfDeSug(p); });
     }).catch(function () { CJ.pend = []; });
@@ -1946,7 +1947,46 @@ var IMP = (function () {
       var o = c.o.filter(function (x) { return x.v === h.value; })[0]; t.value = o ? o.t : '';
     }, 220);
   }
-  function pendHtml(rec, tit) { return pendHtmlEnv(rec, tit) + factHtml(rec, tit); }
+  function pendHtml(rec, tit) { return pendHtmlEnv(rec, tit) + factHtml(rec, tit) + despHtml(rec, tit); }
+  // despachos IC que llegaron por mail: se confirman acá y se cargan en la op y en el MULC (los IDA4 no se leen)
+  var DPEND = [];
+  function despCargar() {
+    if (!E.perm.dinero) { DPEND = []; return Promise.resolve(); }
+    return rest('despachos_pendientes?estado=eq.pendiente&order=creado_en&select=*').then(function (r) { DPEND = r || []; }).catch(function () { DPEND = []; });
+  }
+  function despHtml(rec, tit) {
+    if (!E.perm.dinero || !DPEND.length) return '';
+    var h = '<div style="' + rec + ';border-color:#e0a030"><div style="' + tit + ';color:#b7791f">Despachos por confirmar (' + DPEND.length + ')</div>';
+    DPEND.forEach(function (d) {
+      var id = d.id;
+      h += '<div style="border-top:1px solid var(--line,#d5deea);padding:8px 0"><b>' + esc(d.numero) + '</b>' + (d.drive_url ? ' · <a href="' + esc(d.drive_url) + '" target="_blank" rel="noopener">PDF</a>' : '') + '</div>';
+      (d.avisos || []).forEach(function (a) { h += '<div class="ped-sub" style="color:#b7791f">⚠ ' + esc(a) + '</div>'; });
+      h += '<div class="ped-sub">' + esc(fecha(d.fecha_oficializacion)) + (d.canal ? ' · canal ' + esc(d.canal) : '') + (d.importador ? ' · ' + esc(d.importador) : '') + (d.trader_txt ? ' · ' + esc(d.trader_txt) : '') + '</div>' +
+        '<div class="ped-sub">' + esc(d.cond_venta || '') + ' FOB <b>' + fmt(d.fob_usd) + '</b> USD' + (d.flete_usd ? ' · flete ' + fmt(d.flete_usd) : '') + (d.total_usd != null ? ' · tributos <b>' + fmt(d.total_usd) + '</b> USD' : '') + '</div>';
+      if ((d.tributos || []).length) h += '<div class="ped-sub">' + d.tributos.map(function (t) { return esc(t.concepto) + ' ' + fmt(t.importe); }).join(' · ') + '</div>';
+      h += '<div class="ped-sub" style="margin:4px 0 0"><b>Operación</b></div>' + cb('dpo_' + id, pendOpsD(), d.operacion_id) +
+        '<div class="ped-sub" style="margin:2px 0">Se carga en la operación (con sus tributos) y se da de alta en el MULC con saldo ' + fmt(d.fob_usd) + ' USD.</div>' +
+        '<div style="display:flex;gap:6px;margin-top:6px"><button class="btn" style="flex:1" onclick="IMP.despOk(\'' + id + '\')">Confirmar</button><button class="chip" style="color:#e5484d" onclick="IMP.despDescartar(\'' + id + '\')">Descartar</button></div>';
+    });
+    return h + '</div>';
+  }
+  function despRefrescar() {
+    if (E.sol === 'mulc') return mulcCargar().then(mulcPintar);
+    return caja();
+  }
+  function despOk(id) {
+    var el = $('dpo_' + id), op = el ? el.value : '';
+    if (!op) { toast('Elegí la operación'); return; }
+    var d = DPEND.filter(function (x) { return x.id === id; })[0] || {};
+    if (!confirm('Vas a cargar el despacho ' + (d.numero || '') + ' en la operación y darlo de alta en el MULC por ' + fmt(d.fob_usd) + ' USD. ¿Confirmás?')) return;
+    rest('rpc/aplicar_despacho_pendiente', { metodo: 'POST', cuerpo: { p_id: id, p: { operacion_id: op } } })
+      .then(function () { toast('Despacho cargado y dado de alta en el MULC'); return despCargar(); }).then(despRefrescar).catch(function (e) { toast(e.message || e); });
+  }
+  function despDescartar(id) {
+    if (!confirm('¿Descartar este despacho? No se carga.')) return;
+    rest('despachos_pendientes?id=eq.' + id, { metodo: 'PATCH', cuerpo: { estado: 'descartado' } })
+      .then(function () { toast('Descartado'); return despCargar(); }).then(despRefrescar).catch(function (e) { toast(e.message || e); });
+  }
   function factHtml(rec, tit) {
     if (!E.perm.dinero || !(CJ.fpend || []).length) return '';
     var inp = 'style="width:100%;margin:2px 0"', G = [['honorarios', 'Honorarios'], ['transp_int', 'Transporte internacional'], ['deposito', 'Depósito fiscal'], ['transp_nac', 'Transporte nacional'], ['impuestos', 'Impuestos']];
@@ -2266,7 +2306,8 @@ var IMP = (function () {
   function mulcCargar() {
     return Promise.all([
       rest('v_despachos_mulc?select=id,numero,fecha_oficializacion,cond_venta,importe_fob,saldo_inicial,transferido_excel,proveedor,trader_txt,op_texto,operacion_ids,observacion,aplicado,saldo,trader_app&order=fecha_oficializacion.asc,numero&limit=3000'),
-      rest('despachos_mulc_pagos?select=id,despacho_id,fecha,importe_usd,nota&order=fecha,creado_en&limit=5000')
+      rest('despachos_mulc_pagos?select=id,despacho_id,fecha,importe_usd,nota&order=fecha,creado_en&limit=5000'),
+      despCargar()
     ]).then(function (r) {
       MC.d = r[0]; MC.p = {};
       r[1].forEach(function (x) { (MC.p[x.despacho_id] = MC.p[x.despacho_id] || []).push(x); });
@@ -2317,7 +2358,7 @@ var IMP = (function () {
       var g = grupos[gi[k]]; g.xs.push(x); g.sg += Math.max(0, Number(x.saldo));
     });
     grupos.sort(function (a, b) { return (b.sg - a.sg) || (a.n < b.n ? -1 : 1); });
-    var h = '<h2 class="vt">Comex</h2>' + solapas('mulc');
+    var h = '<h2 class="vt">Comex</h2>' + solapas('mulc') + despHtml(rec, tit);
     h += '<div style="' + rec + '"><div style="' + tit + '">Pendiente de ingresar al MULC</div>' +
       '<div style="font-size:22px;font-weight:800">' + fmt(pend) + ' USD</div>' +
       '<div class="ped-sub" style="margin:2px 0 0">' + nPend + ' despachos con saldo · ya aplicado con pagos registrados: ' + fmt(apl) + ' USD</div></div>';
@@ -2383,7 +2424,7 @@ var IMP = (function () {
   }
 
   return { token: function () { return Promise.resolve(pendiente).then(acceso); }, uid: function () { return ses && ses.uid; },
-           factOk: factOk, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
+           factOk: factOk, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
            caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendBcra: pendBcra, cbAbrir: cbAbrir, cbFiltrar: cbFiltrar, cbPick: cbPick, cbCerrar: cbCerrar, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaBorrar: cajaBorrar,
