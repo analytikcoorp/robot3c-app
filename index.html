@@ -812,7 +812,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-14 · 1';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-14 · 2';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -2479,7 +2479,11 @@ function cargarMes() {
 }
 
 function pintarMes() {
-  $('vTablero').innerHTML = tabsVista() + avisoAtraso(MES_HTML.al) +
+  // Por local era el único tablero sin la barra de arriba: ni sello ni botones (14/12/2026).
+  // Va sin botón de actualizar a propósito: este tablero lo publica la notebook cuando arma
+  // el informe de la noche, no se puede rearmar a pedido. Compartir sí.
+  $('vTablero').innerHTML = tabsVista() + barraSello('mes', PUBLICADO['mes'] || MES_HTML.al, false, null) +
+    avisoAtraso(MES_HTML.al) +
     '<iframe id="fMes" class="tab-mes" sandbox="allow-scripts" title="Ventas por local del mes"></iframe>';
   meterTablero('fMes', MES_HTML.html);       // por propiedad: sin armar HTML con el contenido
 }
@@ -2887,7 +2891,7 @@ function botonOcupado(b, si) {
   b.disabled = !!si;
   if (si) b.classList.add('ocupado'); else b.classList.remove('ocupado');
 }
-var NOMBRE_TAB = {};
+var NOMBRE_TAB = { principal: 'Resumen de vta' };   // Principal no es una pestaña, pero comparte
 for (var _i = 0; _i < VISTAS_TAB.length; _i++) NOMBRE_TAB[VISTAS_TAB[_i][0]] = VISTAS_TAB[_i][1];
 
 function htmlTablero(clave) {
@@ -2936,7 +2940,10 @@ function lienzoDesdeHtml(html) {
  *  html2canvas no mide bien un elemento corrido a -10000px. Con el iframe anda igual que el
  *  resto y encima no hay un solo camino que mantener. */
 function htmlDesdePantalla() {
-  var o = $('vTablero') || $('vPrincipal');
+  // La que se está viendo, no la primera que exista: vTablero y vPrincipal conviven y el que
+  // está oculto suele tener todavía el tablero anterior. Sin esto, desde Principal se
+  // compartía lo que hubiera quedado en la otra pantalla (14/12/2026).
+  var o = [$('vPrincipal'), $('vTablero')].filter(function (x) { return x && !x.hidden; })[0];
   if (!o || !o.innerHTML.trim()) return null;
   var c = document.createElement('div');
   c.innerHTML = o.innerHTML;
