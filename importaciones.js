@@ -1357,7 +1357,9 @@ var IMP = (function () {
           comentario: $('impCom').value.trim(), despachante_id: ds.id, proforma_path: pOrig, proforma_liviana_path: pLite,
           enviar_mail: !!ds.envio_activo, items: d.items.map(function (i) {
             return { linea: i.linea, codigo: i.codigo, detalle: i.detalle, cantidad: i.cantidad, precio_unit: i.precio_unit, foto_path: (ALTA.rutas || {})[i.linea] || '' }; }) } } });
-      }).then(function (r) { toast('Operación creada: ' + r.codigo_interno); abrir(); ficha(r.operacion_id); })
+      }).then(function (r) {
+        rest('archivos_a_drive', { metodo: 'POST', cuerpo: { operacion_id: r.operacion_id, ruta: pOrig, tipo: 'proforma', mime: ALTA.tipo === 'pdf' ? 'application/pdf' : TIPO_XLSX, nombre: 'Proforma - ' + ALTA.nombre } }).catch(function () {});
+        toast('Operación creada: ' + r.codigo_interno); abrir(); ficha(r.operacion_id); })
       .catch(function (e) { btn.disabled = false; msg.textContent = 'No se pudo crear: ' + (e.message || e); });
   }
 
@@ -1473,6 +1475,8 @@ var IMP = (function () {
             return rest('operacion_items', { metodo: 'POST', cuerpo: { operacion_id: op, linea: ++mx, codigo: (n.codigo || '').trim() || null, detalle: (n.detalle || '').trim(), cantidad: Number(n.cantidad), precio_unit: Number(n.precio_unit), foto_path: r || null } }); }); }); }, Promise.resolve());
       });
     }).then(function () {
+      if (AF.ruta) rest('archivos_a_drive', { metodo: 'POST', cuerpo: { operacion_id: op, ruta: AF.ruta, tipo: 'factura_proveedor', mime: AF.tipo === 'pdf' ? 'application/pdf' : TIPO_XLSX,
+        nombre: new Date().toISOString().slice(0, 10) + ' - Factura - ' + AF.nombre } }).catch(function () {});   // el Apps Script la copia a la carpeta de la op en Drive
       bitacora(op, 'productos actualizados desde factura', { archivo: AF.nombre, ruta: AF.ruta || null, modificados: mod.length, nuevos: AF.nuevos.length, quitados: quit.length, fotos: afCuenta, antes: antes });
       toast('Operación actualizada con la factura' + (afCuenta ? ' · ' + afCuenta + ' fotos cargadas' : '')); AF = null; abrir(); ficha(op);
     }).catch(function (e) { btn.disabled = false; afMsg('No se pudo aplicar: ' + (e.message || e) + ' (puede haber quedado a medias: revisá la tabla de productos)'); });

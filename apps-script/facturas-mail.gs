@@ -119,7 +119,24 @@ function guardarComprobantes() {
   });
 }
 
-function ciclo() { procesarFacturas(); guardarComprobantes(); }
+// Archivos cargados desde la app (facturas, proformas) -> carpeta de la op en Drive. Espera a que la op tenga N° de OP.
+function guardarArchivosApp() {
+  var url = prop_('FACTURAS_URL').replace('facturas-mail', 'archivos-drive');
+  function llamarA(cuerpo) {
+    cuerpo.token = prop_('FACTURAS_TOKEN');
+    var r = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: JSON.stringify(cuerpo), muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error('archivos-drive ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 200));
+    return JSON.parse(r.getContentText());
+  }
+  llamarA({ accion: 'pendientes' }).archivos.forEach(function (a) {
+    try {
+      var blob = UrlFetchApp.fetch(a.url).getBlob(), c = carpetaOp_(a), f = subir_(c.f, blob, a.nombre);
+      llamarA({ accion: 'listo', registro: { id: a.id, drive_file_id: f.getId(), drive_url: f.getUrl(), carpeta: c.f.getName() } });
+    } catch (e) { Logger.log(e); }
+  });
+}
+
+function ciclo() { procesarFacturas(); guardarComprobantes(); guardarArchivosApp(); }
 
 // Plazos de aduana: avisos a 10, 5 y 2 días hábiles, el día del vencimiento y al vencer. El servidor decide qué avisar y no repite; solo corre en días hábiles.
 function avisarPlazos() {
