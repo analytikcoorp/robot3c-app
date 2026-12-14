@@ -825,7 +825,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-14 · 6';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-14 · 7';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -2920,9 +2920,68 @@ function htmlTablero(clave) {
   return (v && v.html) || null;
 }
 
-/** Le pone al HTML una cabecera que prohíbe ejecutar cualquier script, para que un tablero
- *  que llega del servidor no pueda correr nada al meterlo en el iframe. Hace el trabajo que
- *  antes hacía el sandbox, pero sin heredarse a los iframes de adentro.
+/* Los tableros que arma el servidor (Bancos, MP, Cheques, Por local…) NO vienen dibujados:
+   traen el molde y un script que lo llena con los datos. Por eso el primer PDF de Bancos
+   salió con las filas vacías (14/12/2026). Para el PDF hay que dejar correr ese script.
+
+   Se lo deja correr EXACTAMENTE igual que cuando se los muestra en la app:
+   sandbox="allow-scripts" y SIN allow-same-origin, o sea origen "null", sin acceso a la
+   sesión, a la app ni a lo guardado. Eso se mantiene a propósito: hacer un PDF no es motivo
+   para aflojar el aislamiento con el que se los viene mostrando.
+
+   Como desde afuera no se puede leer el DOM de un iframe de origen "null", se le agrega un
+   pedacito que manda el HTML ya dibujado por postMessage —el mismo camino que ya usa el
+   medidor de alto—. Lo que vuelve es HTML plano y sin vida, y ESO es lo que se dibuja. */
+function avisoHtml(marca) {
+  return '<scr' + 'ipt>(function(){var m=' + JSON.stringify(marca) + ';' +
+    'function e(){try{parent.postMessage({tablero:"pdf",marca:m,' +
+    'html:document.documentElement.outerHTML},"*");}catch(x){}}' +
+    'if(document.readyState==="complete")setTimeout(e,350);' +
+    'else addEventListener("load",function(){setTimeout(e,350);});})();</scr' + 'ipt>';
+}
+
+function htmlRenderizado(html) {
+  // Sin script no hay nada que esperar: Resumen de vta y Proyección se arman acá y ya vienen
+  // dibujadas, así que se saltean este paso entero.
+  if (!/<script/i.test(html)) return Promise.resolve(html);
+  return new Promise(function (listo, falla) {
+    var marca = 'pdf' + Date.now() + Math.random().toString(36).slice(2, 8);
+    var f = document.createElement('iframe');
+    f.setAttribute('sandbox', 'allow-scripts');       // dibuja, pero no ve nada de la app
+    f.className = 'pdf-tmp';
+    f.style.cssText = 'position:fixed;left:-10000px;top:0;width:' + ANCHO_PDF +
+                      'px;height:900px;border:0;';
+    var terminado = false, reloj = null;
+    function cerrar() {
+      terminado = true;
+      if (reloj) clearTimeout(reloj);
+      window.removeEventListener('message', oir);
+      if (f.parentNode) f.parentNode.removeChild(f);
+    }
+    function oir(e) {
+      if (terminado || !e.data || e.data.tablero !== 'pdf' || e.data.marca !== marca) return;
+      if (e.source !== f.contentWindow) return;       // solo de nuestro iframe
+      var h = String(e.data.html || '');
+      cerrar();
+      if (!h) { falla(new Error('el tablero no devolvió nada')); return; }
+      // Los scripts ya hicieron su trabajo: lo que sigue es una foto quieta.
+      listo(h.replace(/<script[\s\S]*?<\/script>/gi, ''));
+    }
+    window.addEventListener('message', oir);
+    reloj = setTimeout(function () {
+      if (terminado) return;
+      cerrar();
+      falla(new Error('el tablero no terminó de dibujarse'));
+    }, 20000);
+    document.body.appendChild(f);
+    f.srcdoc = html + avisoHtml(marca);
+  });
+}
+
+/** Le pone al HTML una cabecera que prohíbe ejecutar cualquier script. Para cuando se dibuja
+ *  ya está todo renderizado, así que no hay nada legítimo que ejecutar y conviene que no
+ *  pueda. Hace el trabajo que antes hacía el sandbox, pero sin heredarse a los iframes de
+ *  adentro.
  *  A propósito NO se tocan los frames: html2canvas crea uno propio para clonar lo que va a
  *  dibujar, y prohibirlos lo dejaría sin poder trabajar. */
 function conCandado(html) {
@@ -3115,8 +3174,11 @@ function compartirTablero(clave, boton) {
     // fue en vez de dejar el botón girando sin fin (iPhone, 14/12/2026).
     conTiempo(Promise.all([cargarModulo('lienzo'), cargarModulo('pdf')]), 60000,
               'bajar las librerías del PDF').then(function () {
+      paso('Preparando el tablero…');
+      return conTiempo(htmlRenderizado(html), 25000, 'dejar que el tablero se dibuje');
+    }).then(function (h) {
       paso('Armando la hoja…');
-      return conTiempo(lienzoDesdeHtml(html), 25000, 'armar la hoja');
+      return conTiempo(lienzoDesdeHtml(h), 25000, 'armar la hoja');
     }).then(function (l) {
       if (!l) throw new Error('no encontré el tablero en pantalla');
       paso('Dibujando el tablero…');
