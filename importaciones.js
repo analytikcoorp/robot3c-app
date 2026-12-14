@@ -2012,7 +2012,7 @@ var IMP = (function () {
             '<div class="ped-sub" id="pbh_' + id + '_' + k + '" style="margin:1px 0 4px">' + pendHint(x.operacion_id, x.importe) + '</div>';
         });
         if (f.desp == null) { f.desp = despDeOps(f); if (!f.desp.length) f.desp = despSug(f, p.importe_usd); }
-        h += '<div class="ped-sub" style="margin:6px 0 0"><b>Baja el saldo de despachos MULC</b> <button class="chip" style="padding:1px 8px;margin-left:6px" onclick="IMP.pendDespSug(\'' + id + '\')">Sugerir</button><button class="chip" style="padding:1px 8px;margin-left:4px" onclick="IMP.pendDespMas(\'' + id + '\')">＋</button></div>';
+        h += '<div class="ped-sub" style="margin:6px 0 0"><b>Baja el saldo de despachos MULC</b> <button class="chip" title="Recalcular despachos de la operación" aria-label="Recalcular despachos" style="padding:0;margin-left:6px;width:30px;height:30px;font-size:17px;line-height:1" onclick="IMP.pendDespSug(\'' + id + '\')">↻</button><button class="chip" title="Agregar despacho" aria-label="Agregar despacho" style="padding:0;margin-left:4px;width:30px;height:30px;font-size:17px;line-height:1" onclick="IMP.pendDespMas(\'' + id + '\')">＋</button></div>';
         var dsum = 0;
         f.desp.forEach(function (x, k) {
           dsum += Number(x.importe) || 0;
