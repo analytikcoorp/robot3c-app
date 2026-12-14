@@ -7,17 +7,24 @@
 // Hacía falta porque la versión vieja guardaba cualquier respuesta del propio sitio,
 // incluidas las 404, y una vez guardada se podía volver a servir aunque el archivo ya
 // estuviera bien. Con el nombre nuevo, lo que haya quedado mal se tira.
-var CACHE = 'robot3c-v5';
+// v6 (14/12/2026): entran las dos librerías del PDF. Antes no estaban acá, así que cada vez
+// que se tocaba Compartir había que bajar 564 KB en vivo; ahora quedan guardadas de una vez.
+var CACHE = 'robot3c-v6';
 // Con la misma versión en la dirección que pide index.html: si no coincide, la copia
 // guardada no se usa nunca y la app no abre bien sin internet.
 var ARCHIVOS = ['./', './index.html', './config.js?v=01-37', './proforma.js?v=01-37',
                 './importaciones.js?v=02-16', './cajachica.js?v=01-01', './manifest.json', './icono-192.png',
                 './icono-512.png', './logo-jc-blanco.png'];
+// Las dos librerías del PDF: 564 KB que no hacen falta para abrir la app. Van aparte porque
+// si alguna no bajara, no tiene que frenar la instalación entera.
+var EXTRAS = ['./vendor/html2canvas.min.js?v=01-00', './vendor/jspdf.umd.min.js?v=01-00'];
 
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ARCHIVOS); }).then(function () {
-    return self.skipWaiting();
-  }));
+  e.waitUntil(caches.open(CACHE).then(function (c) {
+    return c.addAll(ARCHIVOS).then(function () {
+      return Promise.all(EXTRAS.map(function (u) { return c.add(u).catch(function () {}); }));
+    });
+  }).then(function () { return self.skipWaiting(); }));
 });
 
 self.addEventListener('activate', function (e) {
@@ -40,6 +47,16 @@ self.addEventListener('fetch', function (e) {
         caches.open(CACHE).then(function (c) { c.put(e.request, copia); }).catch(function () {});
       }
       return r;
-    }).catch(function () { return caches.match(e.request).then(function (r) { return r || caches.match('./index.html'); }); })
+    }).catch(function () {
+      return caches.match(e.request).then(function (r) {
+        if (r) return r;
+        // La pantalla entera se devuelve SOLO cuando lo que se pedía era una pantalla. Antes
+        // se devolvía para cualquier cosa: un <script> que no bajaba recibía el HTML de la
+        // app, y el error del navegador no tenía nada que ver con el problema de verdad
+        // (14/12/2026).
+        if (e.request.mode === 'navigate') return caches.match('./index.html');
+        return Response.error();
+      });
+    })
   );
 });

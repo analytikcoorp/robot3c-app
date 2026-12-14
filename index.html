@@ -825,7 +825,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-14 · 3';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-14 · 4';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -2918,7 +2918,7 @@ function htmlTablero(clave) {
  *  puede leer el contenido, que con el sandbox de siempre (origen "null") no se puede.
  *  Ancho de hoja y no de teléfono, para que las tablas no salgan apretadas. */
 function lienzoDesdeHtml(html) {
-  return new Promise(function (listo) {
+  return new Promise(function (listo, falla) {
     var f = document.createElement('iframe');
     f.setAttribute('sandbox', 'allow-same-origin');
     // Arranca con 10 px de alto a propósito: el documento nunca mide menos que su ventana,
@@ -2930,19 +2930,55 @@ function lienzoDesdeHtml(html) {
     // blanco (pasó el 13/12/2026). Por eso primero se agrega, después se engancha y recién
     // al final se le pone el contenido.
     document.body.appendChild(f);
-    f.onload = function () {
-      var d = f.contentDocument;
+    var terminado = false, reloj = null, mirando = null;
+    function cerrar() {
+      terminado = true;
+      if (reloj) clearTimeout(reloj);
+      if (mirando) clearInterval(mirando);
+    }
+    function sacar() { if (f.parentNode) f.parentNode.removeChild(f); }
+    function seguir(d) {
+      if (terminado || !d || !d.body || !d.body.firstChild) return;
+      cerrar();
       // El alto sale del contenido, no del iframe: si se deja el alto de arranque, el PDF
       // termina con un montón de hoja vacía abajo.
       var alto = Math.max(200, d.documentElement.scrollHeight);
       f.style.height = alto + 'px';
       // un respiro para que termine de acomodar el alto nuevo antes de dibujar
       setTimeout(function () {
-        listo({ nodo: d.body, alto: Math.max(200, d.documentElement.scrollHeight),
-                limpiar: function () { f.parentNode && f.parentNode.removeChild(f); } });
+        listo({ nodo: d.body, alto: Math.max(200, d.documentElement.scrollHeight), limpiar: sacar });
       }, 150);
-    };
+    }
+    function mirar() {
+      var d = null;
+      try { d = f.contentDocument; } catch (e) { d = null; }
+      if (d && d.readyState === 'complete') seguir(d);
+    }
+    // 14/12/2026: en el iPhone el botón se quedaba girando para siempre, sin cartel. Todos
+    // los caminos de error avisan, así que no fallaba nada: había un paso que no contestaba
+    // ni bien ni mal, y esto esperaba un "load" que nunca llegaba. Ahora, además del load,
+    // se mira sola si el documento ya está listo, y si en 20 segundos no pasó ninguna de las
+    // dos, corta con un motivo en vez de dejar el botón colgado.
+    f.onload = function () { mirar(); };
+    mirando = setInterval(mirar, 200);
+    reloj = setTimeout(function () {
+      if (terminado) return;
+      cerrar(); sacar();
+      falla(new Error('el tablero no terminó de cargarse'));
+    }, 20000);
     f.srcdoc = html;
+    mirar();                    // por si ya quedó listo en el acto
+  });
+}
+
+/** Le pone tiempo máximo a un paso. Sin esto, un paso que no contesta deja el botón girando
+ *  para siempre y la persona no se entera de nada (iPhone, 14/12/2026). Con esto, siempre
+ *  termina: o sale el PDF, o sale un cartel que dice en qué paso se trabó. */
+function conTiempo(p, ms, paso) {
+  return new Promise(function (listo, falla) {
+    var t = setTimeout(function () { falla(new Error('se trabó en ' + paso)); }, ms);
+    Promise.resolve(p).then(function (v) { clearTimeout(t); listo(v); },
+                            function (e) { clearTimeout(t); falla(e); });
   });
 }
 
@@ -3017,7 +3053,8 @@ function compartirTablero(clave, boton) {
       fin(aviso || 'PDF descargado');
     }
     if (!file || !navigator.canShare || !navigator.canShare({ files: [file] })) { bajar(); return; }
-    return navigator.share({ files: [file], title: nombre }).then(function () {
+    return conTiempo(navigator.share({ files: [file], title: nombre }), 300000,
+                     'el menú de compartir').then(function () {
       PDF_LISTO = null; fin();
     }, function (e) {
       if (e && e.name === 'AbortError') { fin(); return; }    // lo cerró a propósito
@@ -3035,20 +3072,27 @@ function compartirTablero(clave, boton) {
   var h = new Date();
   var nombre = (NOMBRE_TAB[clave] || 'Tablero') + ' ' + ('0' + h.getDate()).slice(-2) + '-' +
                ('0' + (h.getMonth() + 1)).slice(-2) + '-' + h.getFullYear() + '.pdf';
-  Promise.all([cargarModulo('lienzo'), cargarModulo('pdf')]).then(function () {
-    return lienzoDesdeHtml(html);
+  // Cada paso con su tiempo máximo y su nombre: si alguno no contesta, el cartel dice cuál
+  // fue en vez de dejar el botón girando sin fin (iPhone, 14/12/2026).
+  conTiempo(Promise.all([cargarModulo('lienzo'), cargarModulo('pdf')]), 60000,
+            'bajar las librerías del PDF').then(function () {
+    return conTiempo(lienzoDesdeHtml(html), 25000, 'armar la hoja');
   }).then(function (l) {
     if (!l) throw new Error('no encontré el tablero en pantalla');
     // Safari tiene un tope de tamaño de lienzo: con un tablero largo, en vez de fallar se
     // baja la definición. 16 millones de píxeles es el límite prudente.
     var alto = l.alto;
     var def = Math.min(2, Math.max(1, Math.sqrt(16000000 / (ANCHO_PDF * alto))));
-    // el lienzo se saca de la página pase lo que pase, para no dejarlo colgado
-    return html2canvas(l.nodo, { scale: def, backgroundColor: '#ffffff', useCORS: true,
-                                 width: ANCHO_PDF, windowWidth: ANCHO_PDF,
-                                 height: alto, windowHeight: alto })
-      .then(function (c) { l.limpiar(); return pdfDeLienzo(c); },
-            function (e) { l.limpiar(); throw e; });
+    // el lienzo se saca de la página pase lo que pase —falle o se trabe—, para no dejarlo colgado
+    var dibujo = html2canvas(l.nodo, { scale: def, backgroundColor: '#ffffff', useCORS: true,
+                                       imageTimeout: 15000,
+                                       width: ANCHO_PDF, windowWidth: ANCHO_PDF,
+                                       height: alto, windowHeight: alto });
+    return conTiempo(dibujo, 90000, 'dibujar el tablero').then(function (c) {
+      l.limpiar();
+      return conTiempo(Promise.resolve().then(function () { return pdfDeLienzo(c); }),
+                       60000, 'armar el PDF');
+    }, function (e) { l.limpiar(); throw e; });
   }).then(function (blob) {
     return repartir(blob, nombre, false);
   }).catch(function (e) {
