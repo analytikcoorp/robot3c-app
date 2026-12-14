@@ -341,7 +341,7 @@ var IMP = (function () {
       $('vImport').innerHTML = h;
     }).catch(function (e) { $('vImport').innerHTML = '<h2 class="vt">Comex</h2>' + solapas('dash') + subdash('ops') + '<div class="vacio">' + esc(e.message || e) + '</div>'; });
   }
-  function pintar() {
+  function pintar(soloLista) {
     var q = norm(E.q);
     var lista = E.ops.filter(function (o) {
       if (E.filtro === 'curso' && o.estado.es_final) return false;
@@ -376,7 +376,7 @@ var IMP = (function () {
       '<select id="impFiltro" style="width:100%" onchange="IMP.filtrar(this.value)">' + chips.map(function (c) {
         return '<option value="' + c[0] + '"' + (E.filtro === c[0] ? ' selected' : '') + '>' + esc(c[1]) + '</option>';
       }).join('') + '</select></div>';
-    h += lista.length ? lista.map(function (o) {
+    var listaH = lista.length ? lista.map(function (o) {
       var p = o.pedido || {};
       return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:pointer">' +
         '<div class="ped-top"><span class="ped-nom">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno || 'Sin OP')) + '</span>' +
@@ -385,12 +385,13 @@ var IMP = (function () {
         '<div class="ped-sub">' + esc(p.producto || '') + ((p.proveedor || {}).nombre ? ' · ' + esc(p.proveedor.nombre) : '') + '</div>' +
         '<div class="ped-sub">ETA ' + fecha(o.eta) + (o.transporte ? ' · ' + esc(o.transporte) : '') + '</div></div>';
     }).join('') : '<div class="vacio">No hay operaciones para este filtro.</div>';
-    $('vImport').innerHTML = h;
-    var i = $('impQ'); if (i && E.q) { i.focus(); i.setSelectionRange(E.q.length, E.q.length); }
+    // al escribir solo se redibuja la lista: el campo no se recrea y el teclado no se resetea
+    if (soloLista && $('impLista')) { $('impLista').innerHTML = listaH; return; }
+    $('vImport').innerHTML = h + '<div id="impLista">' + listaH + '</div>';
   }
   function filtrar(f) { E.filtro = f; E.filtrosAbiertos = false; pintar(); }
   function verFiltros() { E.filtrosAbiertos = !E.filtrosAbiertos; pintar(); }
-  function buscar(v) { E.q = v; pintar(); }
+  function buscar(v) { E.q = v; pintar(true); }
 
   // ------------------------------------------------------------ ficha
   function ficha(id) {
@@ -2095,7 +2096,7 @@ var IMP = (function () {
     if (s <= 0.005) return ['Pagado', 'var(--ok,#2e9e5b)'];
     return a > 0 ? ['Parcial', '#d98a00'] : ['Pendiente', 'var(--bad,#e5484d)'];
   }
-  function mulcPintar() {
+  function mulcPintar(soloLista) {
     var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0;min-width:0;overflow-wrap:anywhere';
     var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px';
     var q = norm(MC.q), pend = 0, apl = 0, nPend = 0;
@@ -2136,7 +2137,7 @@ var IMP = (function () {
     h += '<input class="buscar" placeholder="Buscar despacho, OP, proveedor, empresa o monto" value="' + esc(MC.q) + '" oninput="IMP.mulcBuscar(this.value)" id="mcQ">' +
       '<select style="width:100%;margin:6px 0" onchange="IMP.mulcFiltro(this.value)">' +
       [['pend', 'Con saldo pendiente'], ['pag', 'Pagados'], ['todos', 'Todos']].map(function (k) { return '<option value="' + k[0] + '"' + (MC.f === k[0] ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select>';
-    h += grupos.length ? grupos.map(function (g) {
+    var listaH = grupos.length ? grupos.map(function (g) {
       return '<div style="border:1px solid var(--line,#d5deea);border-radius:12px;padding:6px 8px;margin:8px 0;background:var(--card-2,#f3f8ff)">' +
         '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:0 2px"><span style="min-width:0"><b style="font-size:14px;overflow-wrap:anywhere">' + esc(g.n) + '</b>' +
         '<span class="ped-sub" style="margin:0;display:block">' + (g.trade ? 'Trade' : 'Proveedor directo') + ' · ' + g.xs.length + (g.xs.length === 1 ? ' despacho' : ' despachos') + '</span></span>' +
@@ -2151,10 +2152,11 @@ var IMP = (function () {
             ' · <b style="color:' + st[1] + '">' + st[0] + '</b></div></div>';
         }).join('') + '</div>';
     }).join('') : '<div class="vacio">No hay despachos para este filtro.</div>';
-    $('vImport').innerHTML = h;
-    var i = $('mcQ'); if (i && MC.q) { i.focus(); i.setSelectionRange(MC.q.length, MC.q.length); }
+    // al escribir solo se redibuja la lista: el campo no se recrea, así el teclado numérico no se resetea
+    if (soloLista && $('mcLista')) { $('mcLista').innerHTML = listaH; return; }
+    $('vImport').innerHTML = h + '<div id="mcLista">' + listaH + '</div>';
   }
-  function mulcBuscar(v) { MC.q = v; mulcPintar(); }
+  function mulcBuscar(v) { MC.q = v; mulcPintar(true); }
   function mulcFiltro(v) { MC.f = v; mulcPintar(); }
   function mulcVer(id) {
     var x = MC.d.filter(function (k) { return k.id === id; })[0]; if (!x) return;
