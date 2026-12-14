@@ -1391,7 +1391,16 @@ var IMP = (function () {
         return fetch(CONFIG.supabase_url + '/functions/v1/leer-proforma', { method: 'POST',
           headers: { apikey: CONFIG.supabase_key, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ path: AF.ruta }) });
       }).then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || 'No pude leer el PDF'); return d; }); });
-    }).then(function (d) { AF.d = d; afComparar(); })
+    }).then(function (d) {
+      AF.d = d; AF.fotos = {};
+      if (esPdf) return;
+      afMsg('Preparando las fotos de los productos…');
+      return Proforma.fotos(AF.buf, d.items).then(function (fs) {
+        return Promise.all(fs.map(function (x) {
+          return achicar(new Blob([x.bytes]), 560).then(function (b) { AF.fotos[x.linea] = { blob: b, url: URL.createObjectURL(b) }; }).catch(function () {});
+        }));
+      }).catch(function () {});
+    }).then(function () { afComparar(); })
       .catch(function (e) { afMsg(e.message || String(e)); });
   }
   // empareja cada renglón de la factura con uno de la operación: primero por código, luego por descripción
@@ -1423,7 +1432,7 @@ var IMP = (function () {
       '<div class="ped-msg">Total FOB: ' + fmt(antes) + ' → <b>' + fmt(desp) + '</b> ' + esc((FI && FI.pedido && FI.pedido.moneda) || 'USD') +
       (d.coincide_total === true ? ' ✔ coincide con el total de la factura' : d.coincide_total === false ? ' ⚠ la factura dice ' + fmt(d.total_documento) + ': revisalo' : '') + '</div>' +
       (FI && FI.fob_imponible != null ? '<div class="ped-msg">⚠ Esta operación tiene un FOB imponible cargado (' + fmt(FI.fob_imponible) + '): no se modifica, revisalo.</div>' : '') +
-      '<div class="ped-sub">' + mod.length + ' modificados · ' + nuevos.length + ' nuevos · ' + quitados.length + ' no están en la factura · ' + (cambios.length - mod.length) + ' sin cambios</div>' +
+      '<div class="ped-sub">' + (AF.tipo === 'xlsx' ? Object.keys(AF.fotos || {}).length + ' fotos encontradas en el Excel (se cargan a los productos que no tienen foto y a los nuevos) · ' : 'El PDF no trae fotos · ') + mod.length + ' modificados · ' + nuevos.length + ' nuevos · ' + quitados.length + ' no están en la factura · ' + (cambios.length - mod.length) + ' sin cambios</div>' +
       sec('Modificados', mod.map(fl).join('')) +
       sec('Nuevos (se agregan)', nuevos.map(function (n) { return '<div class="ped-sub" style="margin:2px 0">' + esc(n.codigo || '') + ' ' + esc(n.detalle) + ' · ' + fmt0(n.cantidad) + ' × ' + fmt(n.precio_unit) + '</div>'; }).join('')) +
       sec('No están en la factura (tildados se quitan)', quitados.map(function (v, k) { return '<label class="ped-sub" style="display:flex;gap:8px;align-items:flex-start;margin:2px 0"><input type="checkbox" id="afq' + k + '" checked> <span>' + esc(v.codigo || '') + ' ' + esc(v.detalle) + ' · ' + fmt0(v.cantidad) + ' × ' + fmt(v.precio_unit) + '</span></label>'; }).join('')) +
@@ -1434,23 +1443,38 @@ var IMP = (function () {
   function afAplicar(btn) {
     var op = AF.op, ps = [], quit = AF.quitados.filter(function (v, k) { var c = $('afq' + k); return c && c.checked; });
     var mod = AF.cambios.filter(function (c) { return !c.igual; });
-    if (!mod.length && !AF.nuevos.length && !quit.length) { toast('No hay cambios para aplicar'); ficha(op); return; }
+    var hayFotos = AF.tipo === 'xlsx' && AF.cambios.some(function (c) { return !c.v.foto_path && (AF.fotos || {})[c.n.linea]; });
+    if (!mod.length && !AF.nuevos.length && !quit.length && !hayFotos) { toast('No hay cambios para aplicar'); ficha(op); return; }
     if (quit.length && !confirm('Vas a BORRAR ' + quit.length + ' producto' + (quit.length > 1 ? 's' : '') + ' que no figuran en la factura. ¿Confirmás?')) return;
     btn.disabled = true; afMsg('Aplicando…');
     var antes = (FI.items || []).map(function (x) { return { id: x.id, linea: x.linea, codigo: x.codigo, detalle: x.detalle, cantidad: x.cantidad, precio_unit: x.precio_unit }; });
     var subida = AF.subido ? Promise.resolve() : subir(AF.ruta, AF.buf, AF.tipo === 'pdf' ? 'application/pdf' : undefined).catch(function () { AF.ruta = null; });
-    var mx = 0; (FI.items || []).forEach(function (x) { if (Number(x.linea) > mx) mx = Number(x.linea); });
+    var mx = 0, afCuenta = 0; (FI.items || []).forEach(function (x) { if (Number(x.linea) > mx) mx = Number(x.linea); });
     subida.then(function () {
       return quit.reduce(function (p, v) { return p.then(function () { return rest('operacion_items?id=eq.' + v.id, { metodo: 'DELETE' }); }); }, Promise.resolve());
     }).then(function () {
       return mod.reduce(function (p, c) { return p.then(function () {
         return rest('operacion_items?id=eq.' + c.v.id, { metodo: 'PATCH', cuerpo: { codigo: (c.n.codigo || '').trim() || null, detalle: (c.n.detalle || c.v.detalle || '').trim(), cantidad: Number(c.n.cantidad), precio_unit: Number(c.n.precio_unit) } }); }); }, Promise.resolve());
     }).then(function () {
-      return AF.nuevos.reduce(function (p, n) { return p.then(function () {
-        return rest('operacion_items', { metodo: 'POST', cuerpo: { operacion_id: op, linea: ++mx, codigo: (n.codigo || '').trim() || null, detalle: (n.detalle || '').trim(), cantidad: Number(n.cantidad), precio_unit: Number(n.precio_unit) } }); }); }, Promise.resolve());
+      var base = new Date().getFullYear() + '/' + op + '/fotos/', stamp = Date.now();
+      var subirFoto = function (n) {
+        var f = (AF.fotos || {})[n.linea]; if (!f) return Promise.resolve('');
+        var r = base + 'f' + stamp + '-' + n.linea + '.jpg';
+        return subir(r, f.blob, 'image/jpeg').then(function () { return r; }).catch(function () { return ''; });
+      };
+      // fotos para los renglones que ya existían y no tienen
+      var sinFoto = AF.cambios.filter(function (c) { return !c.v.foto_path; });
+      return sinFoto.reduce(function (p, c) { return p.then(function () {
+        return subirFoto(c.n).then(function (r) { if (r) { afCuenta++; return rest('operacion_items?id=eq.' + c.v.id, { metodo: 'PATCH', cuerpo: { foto_path: r } }); } }); }); }, Promise.resolve())
+      .then(function () {
+        return AF.nuevos.reduce(function (p, n) { return p.then(function () {
+          return subirFoto(n).then(function (r) {
+            if (r) afCuenta++;
+            return rest('operacion_items', { metodo: 'POST', cuerpo: { operacion_id: op, linea: ++mx, codigo: (n.codigo || '').trim() || null, detalle: (n.detalle || '').trim(), cantidad: Number(n.cantidad), precio_unit: Number(n.precio_unit), foto_path: r || null } }); }); }); }, Promise.resolve());
+      });
     }).then(function () {
-      bitacora(op, 'productos actualizados desde factura', { archivo: AF.nombre, ruta: AF.ruta || null, modificados: mod.length, nuevos: AF.nuevos.length, quitados: quit.length, antes: antes });
-      toast('Operación actualizada con la factura'); AF = null; abrir(); ficha(op);
+      bitacora(op, 'productos actualizados desde factura', { archivo: AF.nombre, ruta: AF.ruta || null, modificados: mod.length, nuevos: AF.nuevos.length, quitados: quit.length, fotos: afCuenta, antes: antes });
+      toast('Operación actualizada con la factura' + (afCuenta ? ' · ' + afCuenta + ' fotos cargadas' : '')); AF = null; abrir(); ficha(op);
     }).catch(function (e) { btn.disabled = false; afMsg('No se pudo aplicar: ' + (e.message || e) + ' (puede haber quedado a medias: revisá la tabla de productos)'); });
   }
 
