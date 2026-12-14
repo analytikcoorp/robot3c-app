@@ -794,7 +794,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-13 · 6';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-13 · 7';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -2936,6 +2936,14 @@ function pdfDeLienzo(canvas) {
   return pdf.output('blob');
 }
 
+/* El último PDF armado, para el segundo toque. En el iPhone el menú de compartir solo se
+   abre si se lo llama enseguida después del toque: armar el PDF la primera vez tarda —hay que
+   bajar 564 KB de librerías— y para cuando está listo ese permiso ya venció, así que el menú
+   no abre. Antes eso terminaba en silencio y parecía que el botón no hacía nada (13/12/2026).
+   Ahora el PDF queda guardado acá y el aviso pide tocar de nuevo: el segundo toque es
+   instantáneo, el permiso está fresco y el menú abre. */
+var PDF_LISTO = null;     // { clave, nombre, blob, cuando }
+
 function compartirTablero(clave, boton) {
   if (boton) {
     if (boton.disabled) return;
@@ -2944,6 +2952,32 @@ function compartirTablero(clave, boton) {
   function fin(aviso) {
     if (boton) { boton.disabled = false; boton.textContent = 'Compartir'; }
     if (aviso) toast(aviso);
+  }
+  /** Reparte el PDF: menú de compartir si se puede, descarga si no. */
+  function repartir(blob, nombre, reciente) {
+    var file = null;
+    try { file = new File([blob], nombre, { type: 'application/pdf' }); } catch (e) { /* navegador viejo */ }
+    function bajar(aviso) {
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = nombre; a.rel = 'noopener';
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+      fin(aviso || 'PDF descargado');
+    }
+    if (!file || !navigator.canShare || !navigator.canShare({ files: [file] })) { bajar(); return; }
+    return navigator.share({ files: [file], title: nombre }).then(function () {
+      PDF_LISTO = null; fin();
+    }, function (e) {
+      if (e && e.name === 'AbortError') { fin(); return; }    // lo cerró a propósito
+      if (reciente) { bajar('No pude abrir el menú de compartir; lo descargué'); return; }
+      PDF_LISTO = { clave: clave, nombre: nombre, blob: blob, cuando: Date.now() };
+      fin('PDF listo. Tocá Compartir otra vez para mandarlo.');
+    });
+  }
+  // Segundo toque: ya está armado, se comparte en el acto (así el permiso no vence).
+  if (PDF_LISTO && PDF_LISTO.clave === clave && Date.now() - PDF_LISTO.cuando < 300000) {
+    return repartir(PDF_LISTO.blob, PDF_LISTO.nombre, true);
   }
   var html = htmlTablero(clave) || htmlDesdePantalla();
   if (!html) { fin('Todavía no hay nada para compartir'); return; }
@@ -2965,19 +2999,7 @@ function compartirTablero(clave, boton) {
       .then(function (c) { l.limpiar(); return pdfDeLienzo(c); },
             function (e) { l.limpiar(); throw e; });
   }).then(function (blob) {
-    var file = null;
-    try { file = new File([blob], nombre, { type: 'application/pdf' }); } catch (e) { /* navegador viejo */ }
-    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
-      // cancelar el menú de compartir no es un error: se vuelve igual sin decir nada
-      return navigator.share({ files: [file], title: nombre })
-        .then(function () { fin(); }, function () { fin(); });
-    }
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url; a.download = nombre; a.rel = 'noopener';
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
-    fin('PDF descargado');
+    return repartir(blob, nombre, false);
   }).catch(function (e) {
     fin('No pude armar el PDF: ' + (e.message || e));
   });
