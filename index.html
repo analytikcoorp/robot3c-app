@@ -534,6 +534,19 @@
     color: var(--muted); border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 700;
     white-space: nowrap; cursor: pointer; }
   .mes-chip.act { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+  /* Mes y local como selectores (14/12/2026). Antes eran dos filas de pastillas: los meses
+     se iban de la pantalla a la derecha y los locales ocupaban dos renglones, 181 px en
+     total antes de que empezaran los números. Así son 66. */
+  .selfila { display: flex; gap: 8px; margin: 2px 0 10px; }
+  .sel { position: relative; flex: 1 1 0; min-width: 0; }
+  .sel select { -webkit-appearance: none; appearance: none; width: 100%; font: inherit;
+    font-size: 13.5px; font-weight: 700; background: var(--card); color: var(--ink);
+    border: 1px solid var(--line-fuerte); border-radius: 999px;
+    padding: 10px 30px 10px 15px; cursor: pointer; text-overflow: ellipsis; }
+  /* La flechita se dibuja con bordes y no con una imagen: toma el color del tema. */
+  .sel::after { content: ""; position: absolute; right: 13px; top: 50%; width: 8px; height: 8px;
+    border-right: 2px solid var(--accent); border-bottom: 2px solid var(--accent);
+    transform: translateY(-70%) rotate(45deg); pointer-events: none; }
   .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .kpi { background: var(--card); border-radius: 12px; padding: 10px; box-shadow: var(--shadow);
     min-width: 0; }
@@ -812,7 +825,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-14 · 2';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-14 · 3';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -3281,17 +3294,19 @@ function pintarTablero(guardado) {
   var proyMes = baseMes * (1 + TAB.pct);
 
   var titulo = '<div class="tit-tablero">Ventas Minoristas · Proyección</div>';
-  var chips = '<div class="meses">' + TAB.meses.map(function (x, i) {
-    return '<button class="mes-chip' + (i === TAB_MES ? ' act' : '') + '" onclick="verMes(' + i + ')">' +
-           esc(x.titulo.charAt(0).toUpperCase() + x.titulo.slice(1)) + '</button>';
-  }).join('') + '</div>';
-
-  var filtro = '<div class="filtro-local">' +
-    '<button class="chip' + (cual < 0 ? ' act' : '') + '" onclick="verLocal(-1)">Todos</button>' +
-    loc.map(function (n, i) {
-      return '<button class="chip' + (i === cual ? ' act' : '') + '" onclick="verLocal(' + i + ')">' +
-             esc(n) + '</button>';
-    }).join('') + '</div>';
+  // El mes y el local, cada uno en su selector. selectedIndex y no el valor: los nombres de
+  // local pueden traer cualquier cosa y así no hay que escaparlos dos veces.
+  var selectores = '<div class="selfila">' +
+    '<div class="sel"><select aria-label="Mes" onchange="verMes(this.selectedIndex)">' +
+      TAB.meses.map(function (x, i) {
+        return '<option' + (i === TAB_MES ? ' selected' : '') + '>' +
+               esc(x.titulo.charAt(0).toUpperCase() + x.titulo.slice(1)) + '</option>';
+      }).join('') + '</select></div>' +
+    '<div class="sel"><select aria-label="Local" onchange="verLocal(this.selectedIndex - 1)">' +
+      '<option' + (cual < 0 ? ' selected' : '') + '>Todos los locales</option>' +
+      loc.map(function (n, i) {
+        return '<option' + (i === cual ? ' selected' : '') + '>' + esc(n) + '</option>';
+      }).join('') + '</select></div></div>';
 
   var kpis = '<div class="kpis" style="margin-top:10px">' +
     '<div class="kpi"><div class="r">Venta</div><div class="v">' + corta(actual) + '</div>' +
@@ -3310,15 +3325,10 @@ function pintarTablero(guardado) {
     ' · Libro al ' + esc(TAB.al) + (guardado ? ' · buscando novedades…' : '') + '</div>';
 
   $('vTablero').innerHTML = tabsVista() + barraSello('proy', TAB.al, false, "rearmarAhora('proy')") +
-    titulo + chips + filtro + pie + mandoPct() +
+    titulo + selectores + pie + mandoPct() +
     grafLocales(m) + kpis + tablaDias(m, corridos);
-  // el mes elegido suele ser el último: centrarlo en la tira, sin tocar el scroll de la página
-  var tira = $('vTablero').querySelector('.meses');
-  var elegido = tira && tira.querySelector('.mes-chip.act');
-  if (tira && elegido) {   // con rectángulos: offsetLeft se mide contra otro contenedor
-    var rt = tira.getBoundingClientRect(), re = elegido.getBoundingClientRect();
-    tira.scrollLeft += (re.left - rt.left) - (rt.width - re.width) / 2;
-  }
+  // Acá se centraba el mes elegido en la tira de pastillas. Con el selector no hace falta:
+  // el elegido se ve siempre, sin importar cuántos meses haya.
 }
 
 /** El % de incremento con el que se proyecta la venta.
