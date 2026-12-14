@@ -452,7 +452,7 @@ var IMP = (function () {
     var cMail = '<div style="' + rec + '"><div style="' + tit + '">Mail de alta al despachante</div>' + estadoMail(o) + '</div>';
     h += '<div style="display:flex;flex-direction:column;gap:8px;margin:10px 0">' + cDatos + cMail + cEstado + '</div>';
     h += '<div class="sub" style="display:flex;align-items:center;gap:6px;font-size:11.5px;letter-spacing:.02em"><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Productos (' + (o.items || []).length + ' líneas · total ' + fmt(tot) + ' ' + esc(p.moneda || 'USD') + ')</span>' +
-      (E.perm.cargar && !EI ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;margin-left:auto;flex:none" title="Editar tabla" onclick="IMP.itemsEditar(\'' + o.id + '\')">✎</button>' : '') + '</div>' +
+      (E.perm.cargar && !EI ? '<button class="chip" style="padding:2px 10px;font-size:13px;text-transform:none;margin-left:auto;flex:none" title="Actualizar los productos con una factura" onclick="IMP.actFactura(\'' + o.id + '\')">📄 Factura</button><button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;flex:none" title="Editar tabla" onclick="IMP.itemsEditar(\'' + o.id + '\')">✎</button>' : '') + '</div>' +
       (E.perm.cargar && !EI && o.proforma_path && /\.xlsx$/i.test(o.proforma_path) && (o.items || []).some(function (i) { return !i.foto_path; }) ?
         '<div class="acciones" style="margin-bottom:6px"><button class="btn sec" id="impFotosBtn" onclick="IMP.traerFotos(\'' + o.id + '\')">📷 Traer fotos de la proforma</button></div>' : '') +
       tablaItems(o.items || [], p.moneda, { src: function (i) { return urls && urls[i.foto_path] || ''; }, editar: E.perm.cargar && !EI ? o.id : '', editando: !!EI, flete: o.flete_interno || 0, fleteId: E.perm.cargar ? o.id : '' }) +
@@ -1361,6 +1361,99 @@ var IMP = (function () {
       .catch(function (e) { btn.disabled = false; msg.textContent = 'No se pudo crear: ' + (e.message || e); });
   }
 
+
+  // ------------------------------------------------------------ actualizar productos con una factura (PDF o Excel)
+  var AF = null;
+  function afHoja(h) { $('hoja').innerHTML = h; }
+  function actFactura(opId) {
+    AF = { op: opId };
+    afHoja('<h2 class="vt">Actualizar con factura</h2>' +
+      '<div class="ped-sub">Subí la factura (Excel o PDF) de esta operación. Antes de cambiar nada te muestro qué productos se modifican, se agregan o se quitan, y vos confirmás.</div>' +
+      '<input type="file" id="afArch" accept=".xlsx,.pdf" onchange="IMP.afLeer(this)" style="margin-top:12px">' +
+      '<div class="ped-msg" id="afMsg"></div>' +
+      '<div class="acciones" style="margin-top:12px"><button class="btn sec" onclick="IMP.ficha(\'' + opId + '\')">Volver</button></div>');
+  }
+  function afMsg(t) { var m = $('afMsg'); if (m) m.textContent = t; }
+  function afLeer(inp) {
+    var f = inp.files && inp.files[0]; if (!f) return;
+    var esPdf = /\.pdf$/i.test(f.name), op = AF.op;
+    afMsg('Leyendo la factura…');
+    f.arrayBuffer().then(function (ab) {
+      var buf = new Uint8Array(ab);
+      AF.nombre = f.name; AF.tipo = esPdf ? 'pdf' : 'xlsx'; AF.buf = buf;
+      AF.ruta = new Date().getFullYear() + '/' + op + '/factura-' + Date.now() + (esPdf ? '.pdf' : '.xlsx');
+      if (!esPdf) return Proforma.leerProforma(buf);
+      afMsg('Subiendo el PDF…');
+      return subir(AF.ruta, buf, 'application/pdf').then(function () {
+        afMsg('Leyendo el PDF con IA (puede tardar un minuto)…'); AF.subido = true;
+        return acceso();
+      }).then(function (tok) {
+        return fetch(CONFIG.supabase_url + '/functions/v1/leer-proforma', { method: 'POST',
+          headers: { apikey: CONFIG.supabase_key, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ path: AF.ruta }) });
+      }).then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || 'No pude leer el PDF'); return d; }); });
+    }).then(function (d) { AF.d = d; afComparar(); })
+      .catch(function (e) { afMsg(e.message || String(e)); });
+  }
+  // empareja cada renglón de la factura con uno de la operación: primero por código, luego por descripción
+  function afComparar() {
+    var d = AF.d, viejos = (FI && FI.id === AF.op ? FI.items : []) || [], usados = {}, cambios = [], nuevos = [];
+    var kc = function (x) { return clave(x.codigo || ''); }, kd = function (x) { return clave(x.detalle || ''); };
+    d.items.forEach(function (n) {
+      var m = null;
+      if (kc(n)) m = viejos.filter(function (v) { return !usados[v.id] && kc(v) === kc(n); })[0];
+      if (!m && kd(n)) m = viejos.filter(function (v) { return !usados[v.id] && kd(v) === kd(n); })[0];
+      if (!m) { nuevos.push(n); return; }
+      usados[m.id] = true;
+      var igual = Number(m.cantidad) === Number(n.cantidad) && Number(m.precio_unit) === Number(n.precio_unit) && (m.detalle || '') === (n.detalle || '') && (m.codigo || '') === (n.codigo || '');
+      cambios.push({ v: m, n: n, igual: igual });
+    });
+    var quitados = viejos.filter(function (v) { return !usados[v.id]; });
+    AF.cambios = cambios; AF.nuevos = nuevos; AF.quitados = quitados;
+    var tot = function (l, a, b) { return l.reduce(function (t, x) { return t + Number(x[a] || 0) * Number(x[b] || 0); }, 0); };
+    var antes = tot(viejos, 'cantidad', 'precio_unit'), desp = tot(d.items, 'cantidad', 'precio_unit');
+    var mod = cambios.filter(function (c) { return !c.igual; });
+    var fl = function (c) { return '<div class="ped-sub" style="margin:2px 0">' + esc(c.n.codigo || c.v.codigo || '') + ' ' + esc(c.n.detalle || c.v.detalle) + '<br>' +
+      (Number(c.v.cantidad) !== Number(c.n.cantidad) ? 'cantidad ' + fmt0(c.v.cantidad) + ' → <b>' + fmt0(c.n.cantidad) + '</b> ' : '') +
+      (Number(c.v.precio_unit) !== Number(c.n.precio_unit) ? 'precio ' + fmt(c.v.precio_unit) + ' → <b>' + fmt(c.n.precio_unit) + '</b> ' : '') +
+      ((c.v.detalle || '') !== (c.n.detalle || '') ? '· descripción distinta ' : '') + '</div>'; };
+    var sec = function (tit, html) { return html ? '<div class="sub" style="margin-top:12px">' + tit + '</div>' + html : ''; };
+    var h = '<h2 class="vt">Revisá los cambios</h2><div class="ped-sub">' + esc(AF.nombre) + '</div>' +
+      (AF.tipo === 'pdf' ? '<div class="ped-msg">⚠ Leído con IA: revisá bien cada dato antes de confirmar.</div>' : '') +
+      ((d.advertencias || []).length ? '<div class="ped-msg">' + d.advertencias.map(esc).join('<br>') + '</div>' : '') +
+      '<div class="ped-msg">Total FOB: ' + fmt(antes) + ' → <b>' + fmt(desp) + '</b> ' + esc((FI && FI.pedido && FI.pedido.moneda) || 'USD') +
+      (d.coincide_total === true ? ' ✔ coincide con el total de la factura' : d.coincide_total === false ? ' ⚠ la factura dice ' + fmt(d.total_documento) + ': revisalo' : '') + '</div>' +
+      (FI && FI.fob_imponible != null ? '<div class="ped-msg">⚠ Esta operación tiene un FOB imponible cargado (' + fmt(FI.fob_imponible) + '): no se modifica, revisalo.</div>' : '') +
+      '<div class="ped-sub">' + mod.length + ' modificados · ' + nuevos.length + ' nuevos · ' + quitados.length + ' no están en la factura · ' + (cambios.length - mod.length) + ' sin cambios</div>' +
+      sec('Modificados', mod.map(fl).join('')) +
+      sec('Nuevos (se agregan)', nuevos.map(function (n) { return '<div class="ped-sub" style="margin:2px 0">' + esc(n.codigo || '') + ' ' + esc(n.detalle) + ' · ' + fmt0(n.cantidad) + ' × ' + fmt(n.precio_unit) + '</div>'; }).join('')) +
+      sec('No están en la factura (tildados se quitan)', quitados.map(function (v, k) { return '<label class="ped-sub" style="display:flex;gap:8px;align-items:flex-start;margin:2px 0"><input type="checkbox" id="afq' + k + '" checked> <span>' + esc(v.codigo || '') + ' ' + esc(v.detalle) + ' · ' + fmt0(v.cantidad) + ' × ' + fmt(v.precio_unit) + '</span></label>'; }).join('')) +
+      '<div class="acciones" style="margin-top:14px"><button class="btn" id="afOk" onclick="IMP.afAplicar(this)">Aplicar cambios</button>' +
+      '<button class="btn sec" onclick="IMP.actFactura(\'' + AF.op + '\')">Cambiar archivo</button><button class="btn sec" onclick="IMP.ficha(\'' + AF.op + '\')">Cancelar</button></div><div class="ped-msg" id="afMsg"></div>';
+    afHoja(h);
+  }
+  function afAplicar(btn) {
+    var op = AF.op, ps = [], quit = AF.quitados.filter(function (v, k) { var c = $('afq' + k); return c && c.checked; });
+    var mod = AF.cambios.filter(function (c) { return !c.igual; });
+    if (!mod.length && !AF.nuevos.length && !quit.length) { toast('No hay cambios para aplicar'); ficha(op); return; }
+    if (quit.length && !confirm('Vas a BORRAR ' + quit.length + ' producto' + (quit.length > 1 ? 's' : '') + ' que no figuran en la factura. ¿Confirmás?')) return;
+    btn.disabled = true; afMsg('Aplicando…');
+    var antes = (FI.items || []).map(function (x) { return { id: x.id, linea: x.linea, codigo: x.codigo, detalle: x.detalle, cantidad: x.cantidad, precio_unit: x.precio_unit }; });
+    var subida = AF.subido ? Promise.resolve() : subir(AF.ruta, AF.buf, AF.tipo === 'pdf' ? 'application/pdf' : undefined).catch(function () { AF.ruta = null; });
+    var mx = 0; (FI.items || []).forEach(function (x) { if (Number(x.linea) > mx) mx = Number(x.linea); });
+    subida.then(function () {
+      return quit.reduce(function (p, v) { return p.then(function () { return rest('operacion_items?id=eq.' + v.id, { metodo: 'DELETE' }); }); }, Promise.resolve());
+    }).then(function () {
+      return mod.reduce(function (p, c) { return p.then(function () {
+        return rest('operacion_items?id=eq.' + c.v.id, { metodo: 'PATCH', cuerpo: { codigo: (c.n.codigo || '').trim() || null, detalle: (c.n.detalle || c.v.detalle || '').trim(), cantidad: Number(c.n.cantidad), precio_unit: Number(c.n.precio_unit) } }); }); }, Promise.resolve());
+    }).then(function () {
+      return AF.nuevos.reduce(function (p, n) { return p.then(function () {
+        return rest('operacion_items', { metodo: 'POST', cuerpo: { operacion_id: op, linea: ++mx, codigo: (n.codigo || '').trim() || null, detalle: (n.detalle || '').trim(), cantidad: Number(n.cantidad), precio_unit: Number(n.precio_unit) } }); }); }, Promise.resolve());
+    }).then(function () {
+      bitacora(op, 'productos actualizados desde factura', { archivo: AF.nombre, ruta: AF.ruta || null, modificados: mod.length, nuevos: AF.nuevos.length, quitados: quit.length, antes: antes });
+      toast('Operación actualizada con la factura'); AF = null; abrir(); ficha(op);
+    }).catch(function (e) { btn.disabled = false; afMsg('No se pudo aplicar: ' + (e.message || e) + ' (puede haber quedado a medias: revisá la tabla de productos)'); });
+  }
+
   /** Elimina una operación (solo admin). La base guarda una copia en «operaciones_eliminadas». */
   function eliminar(id) {
     var o = (E.ops || []).filter(function (x) { return x.id === id; })[0] || {}, nom = o.op_numero ? 'OP ' + o.op_numero : ((o.pedido || {}).codigo_interno || 'esta operación');
@@ -2197,7 +2290,7 @@ var IMP = (function () {
 
   return { token: function () { return Promise.resolve(pendiente).then(acceso); }, uid: function () { return ses && ses.uid; },
            factOk: factOk, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
-           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
+           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
            caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaBorrar: cajaBorrar,
            cajaPdf: cajaPdf, cajaPdfRango: cajaPdfRango, cajaPdfGenerar: cajaPdfGenerar, cajaPdfCompartir: cajaPdfCompartir, mulc: mulc, mulcBuscar: mulcBuscar, mulcFiltro: mulcFiltro, mulcVer: mulcVer, mulcPagar: mulcPagar, mulcQuitar: mulcQuitar,
