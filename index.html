@@ -258,15 +258,18 @@
     max-width: 760px; margin: 0 auto; }
   .hoja.abierta { transform: none; }
   .hoja.completa { height: calc(100vh - 175px); max-height: calc(100vh - 175px); }
-  /* En la computadora (14/12/2026). Las fichas que se abren encima —la de operación de
-     Importaciones es la más cargada— usan esta misma hoja, así que también quedaban en
-     760 px: la tabla de productos entraba apretada y había que scrollear de más. Va al
-     mismo ancho que el contenido, para que todo en la app mida igual.
-     El alto también sube: los 175 px libres de arriba son para el teléfono, donde hace
-     falta ver que hay algo detrás; en un monitor es pantalla desperdiciada. */
+  /* En la computadora (14/12/2026). Las fichas grandes —la de operación de Importaciones,
+     con su tabla de productos, y las de Caja chica— ocupan TODA la pantalla: es lo que
+     pidió Ana y es lo que corresponde, son pantallas de trabajo, no avisos.
+     Las cortas (editar un dato, agregar un producto) NO se tocan: un formulario de dos
+     campos estirado a lo ancho del monitor se lee peor, así que se quedan en sus 760 px.
+     Ojo con esto: a pantalla completa la ficha tapa el velo, que era el "tocar afuera
+     para cerrar". Todas las fichas grandes traen su ✕ o su Cancelar, y además Escape
+     cierra siempre (ver más abajo). Si alguna vez se agrega una ficha "completa" sin
+     botón de salida, Escape es lo único que la salva. */
   @media (min-width: 860px) {
-    .hoja { max-width: 1200px; }
-    .hoja.completa { height: calc(100vh - 96px); max-height: calc(100vh - 96px); }
+    .hoja.completa { max-width: 100%; width: 100%; height: 100%; max-height: 100%;
+      border-radius: 0; padding-left: 24px; padding-right: 24px; }
   }
   .hoja h2 { margin: 0 0 4px; font-size: 18px; }
   .hoja .desc { color: var(--muted); font-size: 13.5px; margin: 0 0 14px; }
@@ -851,7 +854,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-14 · 12';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-14 · 13';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -4189,6 +4192,18 @@ function locTodos(si) {
   locResumen();
 }
 function cerrarHoja() { $('hoja').className = 'hoja'; $('velo').style.display = 'none'; confirmando = false; }
+
+/* Salida garantizada (14/12/2026). En la computadora la ficha grande ocupa toda la pantalla
+   y tapa el velo, que era el "tocar afuera para cerrar". Escape cierra lo que esté abierto:
+   primero la ficha, y si no hay ficha, el cajón. En el teléfono no estorba —no hay tecla— y
+   es lo que cualquiera espera de una ventana que se abre encima. */
+addEventListener('keydown', function (e) {
+  if (e.key !== 'Escape' || e.defaultPrevented) return;
+  var h = $('hoja');
+  if (h && h.className.indexOf('abierta') >= 0) { cerrarHoja(); return; }
+  var c = $('cajon');
+  if (c && c.className.indexOf('abierto') >= 0) cerrarCajon();
+});
 
 function rango(q) {
   var h = new Date(), a, b;
