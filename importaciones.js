@@ -1754,7 +1754,7 @@ var IMP = (function () {
     Promise.all([rest('cuentas?select=id,nombre,tipo,moneda&activa=is.true&order=nombre'), rest('v_saldo_cuentas?select=id,saldo'), ops]).then(function (r) {
       CJ.cuentas = r[0]; CJ.saldos = {}; r[1].forEach(function (s) { CJ.saldos[s.id] = Number(s.saldo); });
       if (!CJ.cuenta || !CJ.cuentas.some(function (x) { return x.id === CJ.cuenta; })) {
-        var lm = CJ.cuentas.filter(function (x) { return x.nombre === 'L&M'; })[0];
+        var lm = CJ.cuentas.filter(function (x) { return x.nombre === 'Caja Importaciones'; })[0];
         CJ.cuenta = lm ? lm.id : (CJ.cuentas.length ? CJ.cuentas[0].id : null);
       }
       return cajaCargar();
@@ -1810,8 +1810,7 @@ var IMP = (function () {
       (E.perm.dinero ? '<button class="chip" style="margin-left:auto;padding:4px 11px;font-size:13px;line-height:1.2;text-transform:none" title="Generar un PDF de la caja en un período" onclick="IMP.cajaPdf()">PDF</button>' +
         '<button class="chip" style="margin-left:0;padding:2px 11px;font-size:19px;line-height:1.2;text-transform:none" title="Nuevo movimiento" onclick="IMP.cajaEditar(\'\')">＋</button>' : '') + '</h2>' + solapas('caja');
     h += '<div style="' + rec + '"><div style="' + tit + '">Cuenta</div>' +
-      '<select style="width:100%" onchange="IMP.cajaCuenta(this.value)">' + CJ.cuentas.map(function (c) {
-        return '<option value="' + c.id + '"' + (c.id === CJ.cuenta ? ' selected' : '') + '>' + esc(c.nombre) + ' · ' + fmt(CJ.saldos[c.id] || 0) + ' ' + esc(c.moneda) + '</option>'; }).join('') + '</select>' +
+      cb('cjCuS', CJ.cuentas.map(function (c) { return { v: c.id, t: c.nombre + ' · ' + fmt(CJ.saldos[c.id] || 0) + ' ' + c.moneda }; }), CJ.cuenta, "IMP.cajaCuenta(document.getElementById('cjCuS').value)") +
       '<div style="font-size:22px;font-weight:800;margin-top:8px;color:' + (saldo < 0 ? 'var(--bad,#e5484d)' : 'inherit') + '">' + fmt(saldo) + ' ' + esc(cu.moneda || 'USD') + '</div>' +
       '<div class="ped-sub" style="margin:2px 0 0">Saldo de la cuenta · ' + CJ.movs.length + ' movimientos</div></div>';
     h += pendHtml(rec, tit);
