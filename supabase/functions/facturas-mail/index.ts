@@ -94,7 +94,7 @@ function leerDespacho(t: string, cuerpo: string) {
   const iso = fecha ? `${fecha[3]}-${fecha[2]}-${fecha[1]}` : null;
   const cot = t.match(/Cotiz\s*=\s*([\d.]+,\d+)/);
   const opm = t.match(/\((\d{5})\)\s*([A-Z0-9&. ]+?)(?:\s{2,}|\s+CAMION|\s+\*|$)/);
-  const imp = t.match(/([A-ZÁÉÍÓÚÑ0-9&. ]+?)\s*\(IVA INS/);
+  const imp = t.match(/([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ0-9&. ]*?)\s*\(IVA INS/);
   const canal = (cuerpo.match(/Canal:\s*([A-Za-zÁÉÍÓÚ]+)/i)?.[1] || t.match(/\b(ROJO|VERDE|NARANJA)\b/)?.[1] || "").toLowerCase();
   const bultos = t.match(/\bCAJA\s+(\d+)\b/);
   // tributos: los importes en orden de los códigos, que suman el total que figura justo antes (con dos "0,00" en el medio)

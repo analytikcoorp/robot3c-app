@@ -2389,6 +2389,7 @@ var IMP = (function () {
   function mulcVer(id) {
     var x = MC.d.filter(function (k) { return k.id === id; })[0]; if (!x) return;
     var s = Math.max(0, Number(x.saldo)), ps = MC.p[id] || [], st = mulcEstado(x);
+    var ed = MC.edit ? ps.filter(function (p) { return p.id === MC.edit; })[0] : null; if (!ed) MC.edit = null;
     var fila = function (a, b) { return '<div style="display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px solid var(--line,#e3eaf3)"><span class="ped-sub" style="margin:0">' + a + '</span><b style="text-align:right;overflow-wrap:anywhere">' + b + '</b></div>'; };
     $('hoja').innerHTML = '<h2 class="vt">Despacho' + CRUZ + '</h2>' +
       '<div style="font-weight:800;font-size:16px;margin-bottom:6px">' + esc(x.numero) + ' <span style="font-size:13px;color:' + st[1] + '">' + st[0] + '</span></div>' +
@@ -2400,27 +2401,36 @@ var IMP = (function () {
       (x.observacion ? '<div class="ped-sub" style="margin:8px 0 0">' + esc(x.observacion) + '</div>' : '') +
       (ps.length ? '<div class="sub" style="margin-top:10px">Pagos aplicados</div>' + ps.map(function (p) {
         return '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;padding:4px 0;border-bottom:1px solid var(--line,#e3eaf3)"><span class="ped-sub" style="margin:0;overflow-wrap:anywhere">' + esc(fecha(p.fecha)) + ' · ' + esc(p.nota || '') + '</span>' +
-          '<span style="white-space:nowrap"><b>' + fmt(p.importe_usd) + '</b> <a href="#" style="margin-left:6px;color:#e5484d" onclick="IMP.mulcQuitar(\'' + p.id + '\',\'' + id + '\');return false">quitar</a></span></div>'; }).join('') : '') +
-      '<div class="sub" style="margin-top:12px">Registrar un pago aplicado a este despacho</div>' +
-      dato('mcFec', 'Fecha', hoyIso(), 'date') + dato('mcImp', 'Importe (USD)', s > 0 ? s : '', 'number') + dato('mcNota', 'Nota (referencia del envío, etc.)', '') +
-      '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="IMP.mulcPagar(\'' + id + '\')">Aplicar pago</button><button class="btn sec" onclick="cerrarHoja()">Cerrar</button></div>';
+          '<span style="white-space:nowrap"><b>' + fmt(p.importe_usd) + '</b> <a href="#" style="margin-left:8px;color:var(--ac,#2f6fb0)" onclick="IMP.mulcEditar(\'' + p.id + '\',\'' + id + '\');return false">modificar</a> <a href="#" style="margin-left:8px;color:#e5484d" onclick="IMP.mulcQuitar(\'' + p.id + '\',\'' + id + '\');return false">quitar</a></span></div>'; }).join('') : '') +
+      '<div class="sub" style="margin-top:12px">' + (ed ? 'Modificar el pago' : 'Registrar un pago aplicado a este despacho') + '</div>' +
+      dato('mcFec', 'Fecha', ed ? ed.fecha : hoyIso(), 'date') + dato('mcImp', 'Importe (USD)', ed ? ed.importe_usd : (s > 0 ? s : ''), 'number') + dato('mcNota', 'Nota (referencia del envío, etc.)', ed ? (ed.nota || '') : '') +
+      '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="IMP.mulcPagar(\'' + id + '\')">' + (ed ? 'Guardar cambio' : 'Aplicar pago') + '</button>' +
+      (ed ? '<button class="btn sec" onclick="IMP.mulcEditar(null,\'' + id + '\')">Cancelar</button>' : '<button class="btn sec" onclick="cerrarHoja()">Cerrar</button>') + '</div>';
     $('velo').style.display = 'block'; requestAnimationFrame(function () { $('hoja').className = 'hoja abierta'; });
   }
+  // recarga los datos y vuelve a abrir el mismo despacho (no se sale a la lista)
+  function mulcRecargarVer(id) {
+    return mulcCargar().then(function () { if (E.sol === 'dash') dash(); else mulcPintar(); mulcVer(id); });
+  }
+  function mulcEditar(pid, did) { MC.edit = pid || null; mulcVer(did); }
   function mulcPagar(id) {
     var x = MC.d.filter(function (k) { return k.id === id; })[0]; if (!x) return;
-    var imp = Number($('mcImp').value), f = vv('mcFec');
+    var imp = Number($('mcImp').value), f = vv('mcFec'), eid = MC.edit;
+    var ant = eid ? (MC.p[id] || []).filter(function (p) { return p.id === eid; })[0] : null;
     if (!(imp > 0)) { toast('Poné un importe mayor a cero'); return; }
     if (!f) { toast('Poné la fecha'); return; }
-    if (imp > Number(x.saldo) + 0.005) { toast('El importe supera el saldo del despacho (' + fmt(Math.max(0, Number(x.saldo))) + ')'); return; }
-    rest('despachos_mulc_pagos', { metodo: 'POST', cuerpo: { despacho_id: id, fecha: f, importe_usd: imp, nota: vv('mcNota') || 'Cargado a mano', creado_por: ses && ses.uid } })
-      .then(function () {
-        (x.operacion_ids || []).slice(0, 1).forEach(function (op) { bitacora(op, 'mulc: pago aplicado a despacho', { despacho: x.numero, importe: imp, fecha: f }); });
-        cerrarHoja(); toast('Pago aplicado'); mulcRefrescar();
-      }).catch(function (e) { toast(e.message || e); });
+    var disp = Number(x.saldo) + (ant ? Number(ant.importe_usd) : 0);
+    if (imp > disp + 0.005) { toast('El importe supera el saldo del despacho (' + fmt(Math.max(0, disp)) + ')'); return; }
+    var q = eid ? rest('despachos_mulc_pagos?id=eq.' + eid, { metodo: 'PATCH', cuerpo: { fecha: f, importe_usd: imp, nota: vv('mcNota') || (ant && ant.nota) || 'Cargado a mano' } })
+                : rest('despachos_mulc_pagos', { metodo: 'POST', cuerpo: { despacho_id: id, fecha: f, importe_usd: imp, nota: vv('mcNota') || 'Cargado a mano', creado_por: ses && ses.uid } });
+    q.then(function () {
+      (x.operacion_ids || []).slice(0, 1).forEach(function (op) { bitacora(op, eid ? 'mulc: pago modificado en despacho' : 'mulc: pago aplicado a despacho', eid ? { despacho: x.numero, antes: { importe: ant.importe_usd, fecha: ant.fecha }, importe: imp, fecha: f } : { despacho: x.numero, importe: imp, fecha: f }); });
+      MC.edit = null; toast(eid ? 'Pago modificado' : 'Pago aplicado'); return mulcRecargarVer(id);
+    }).catch(function (e) { toast(e.message || e); });
   }
   function mulcQuitar(pid, did) {
     if (!confirm('¿Quitar este pago del despacho? Vuelve a quedar pendiente ese importe.')) return;
-    rest('despachos_mulc_pagos?id=eq.' + pid, { metodo: 'DELETE' }).then(function () { cerrarHoja(); toast('Pago quitado'); mulcRefrescar(); }).catch(function (e) { toast(e.message || e); });
+    rest('despachos_mulc_pagos?id=eq.' + pid, { metodo: 'DELETE' }).then(function () { MC.edit = null; toast('Pago quitado'); return mulcRecargarVer(did); }).catch(function (e) { toast(e.message || e); });
   }
 
   return { token: function () { return Promise.resolve(pendiente).then(acceso); }, uid: function () { return ses && ses.uid; },
@@ -2428,6 +2438,6 @@ var IMP = (function () {
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
            caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendBcra: pendBcra, cbAbrir: cbAbrir, cbFiltrar: cbFiltrar, cbPick: cbPick, cbCerrar: cbCerrar, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaBorrar: cajaBorrar,
-           cajaPdf: cajaPdf, cajaPdfRango: cajaPdfRango, cajaPdfGenerar: cajaPdfGenerar, cajaPdfCompartir: cajaPdfCompartir, mulc: mulc, mulcBuscar: mulcBuscar, mulcFiltro: mulcFiltro, mulcVer: mulcVer, mulcPagar: mulcPagar, mulcQuitar: mulcQuitar,
+           cajaPdf: cajaPdf, cajaPdfRango: cajaPdfRango, cajaPdfGenerar: cajaPdfGenerar, cajaPdfCompartir: cajaPdfCompartir, mulc: mulc, mulcBuscar: mulcBuscar, mulcFiltro: mulcFiltro, mulcVer: mulcVer, mulcPagar: mulcPagar, mulcQuitar: mulcQuitar, mulcEditar: mulcEditar,
            pendDest: pendDest, pendMas: pendMas, pendQuitar: pendQuitar, pendOk: pendOk, pendDescartar: pendDescartar, pendSug: pendSug };
 })();
