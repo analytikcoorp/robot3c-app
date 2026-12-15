@@ -104,7 +104,7 @@ var IMP = (function () {
     s.innerHTML = '<div class="vacio">Cargando…</div>';
     Promise.all([
       rest('estados?select=id,nombre,orden,es_final,activo&order=orden'),
-      rest('operaciones?select=id,op_numero,eta,etd,transporte,flete_interno,declarado_bcra,estado_id,estado:estados(nombre,orden,es_final),' +
+      rest('operaciones?select=id,op_numero,eta,etd,fecha_arribo,transporte,flete_interno,declarado_bcra,estado_id,estado:estados(nombre,orden,es_final),' +
            'pedido:pedidos(codigo_interno,producto,trader_id,proveedor:proveedores(nombre),importador:importadores(nombre))' +
            '&order=creado_en.desc'),
       E.perm.dinero ? rest('v_bcra_estado_ops?select=operacion_id,alta_usd,cancelado_usd&limit=3000').catch(function () { return []; }) : Promise.resolve([]),
@@ -125,14 +125,41 @@ var IMP = (function () {
   var TACHO_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>';
   function tachoBtn(onclick, titulo, estilo) { return '<button type="button" title="' + titulo + '" aria-label="' + titulo + '" style="background:none;border:0;padding:6px;line-height:0;cursor:pointer;color:#e5484d;' + (estilo || '') + '" onclick="' + onclick + '">' + TACHO_SVG + '</button>'; }
   function descartarBtn(onclick) { return '<button class="chip" title="Descartar" aria-label="Descartar" style="padding:2px 11px;font-size:16px;color:var(--text-secondary,#5b6b80)" onclick="' + onclick + '">✕</button>'; }
-  // lo más urgente de una operación (plazo de aduana o BCRA) para la franja y el título de la tarjeta; lo otro queda como dato secundario
-  function urgenciaOp(opId) {
-    var x = (E.pz || {})[opId], pz = null, bc = null;
-    if (x) { var z = pzTxt(x); pz = { t: (z.alm ? 'Almac. ' : 'Aduana ') + (z.d < 0 ? 'vencida' : z.d === 0 ? 'vence hoy' : z.d + ' d.h.'), col: z.col }; }
+  // franja del título de Comex: igual en todas las solapas; el menú (☰) solo para el administrador
+  function cabComex(extra) {
+    var bt = 'width:44px;height:44px;border-radius:50%;border:0.5px solid rgba(255,255,255,.45);background:rgba(255,255,255,.12);color:#fff;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;line-height:1;text-transform:none;flex:0 0 auto';
+    return '<div style="background:#1E3A5F;border-radius:14px;padding:14px;display:flex;align-items:center;gap:8px;margin:0 0 10px">' +
+      '<div style="flex:1;min-width:0"><div style="font-size:26px;font-weight:800;line-height:1.1;color:#fff">Comex</div><div style="width:36px;height:3px;border-radius:2px;background:#fff;margin-top:5px;opacity:.9"></div></div>' +
+      (extra || '').split('%BT%').join(bt) +
+      (E.perm.admin ? '<button type="button" title="Menú" aria-label="Menú" style="' + bt + ';font-size:22px" onclick="IMP.menu()">☰</button>' : '') + '</div>';
+  }
+  // rezago: 60 días corridos desde la llegada a depósito fiscal; vence pronto: los 10 días anteriores
+  function diasEnDeposito(o) {
+    if (!o.estado || o.estado.nombre !== 'En depósito fiscal') return null;
+    if (!o.fecha_arribo) return 0;
+    var hoy = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+    return Math.max(0, Math.floor((Date.parse(hoy) - Date.parse(o.fecha_arribo)) / 864e5));
+  }
+  function catRezago(o) { var d = diasEnDeposito(o); return d == null ? null : d >= 60 ? 'rez' : d >= 50 ? 'pron' : 'dep'; }
+  // lo más urgente de una operación para la franja y el título de la tarjeta; lo otro queda como dato secundario
+  function urgenciaOp(o) {
+    var opId = o.id, x = (E.pz || {})[opId], z = x ? pzTxt(x) : null, d = diasEnDeposito(o), bc = null, main = null;
     if (E.perm.dinero) { var b = bcraEst(opId); if (b && b.est !== 'sin') bc = b.est === 'total' ? { t: 'BCRA cancelada', col: 'var(--ok,#2e9e5b)' } : { t: 'BCRA parcial · resta ' + fmt(b.resto), col: '#d98a00' }; }
-    if (pz) return { t: pz.t, col: pz.col, t2: bc ? bc.t : '', col2: bc ? bc.col : '' };
+    if (d != null && d >= 60) main = { t: 'En rezago · ' + d + ' días', col: '#e5484d' };
+    else if (z && z.d < 0) main = { t: (z.alm ? 'Almac. vencido' : 'Aduana vencida'), col: z.col };
+    else if (d != null && d >= 50) main = { t: 'Rezago en ' + (60 - d) + ' d.', col: '#d98a00' };
+    else if (z) main = { t: (z.alm ? 'Almac. ' : 'Aduana ') + (z.d === 0 ? 'vence hoy' : z.d + ' d.h.'), col: z.col };
+    if (main) return { t: main.t, col: main.col, t2: bc ? bc.t : '', col2: bc ? bc.col : '' };
     if (bc) return { t: bc.t, col: bc.col, t2: '', col2: '' };
     return { t: '', col: 'var(--line,#d5deea)', t2: '', col2: '' };
+  }
+  // orden dentro de un estado: rezago (el más atrasado primero), plazo vencido, vence pronto, el resto
+  function rangoUrg(o) {
+    var d = diasEnDeposito(o), x = (E.pz || {})[o.id];
+    if (d != null && d >= 60) return [0, -d];
+    if (x && Number(x.dias_restantes) < 0) return [1, Number(x.dias_restantes)];
+    if (d != null && d >= 50) return [2, -d];
+    return [3, 0];
   }
   function bcraMarca(opId) {
     if (!E.perm.dinero) return '';
@@ -181,7 +208,7 @@ var IMP = (function () {
   function dashBcra() {
     E.sol = 'dash';
     var din = !!E.perm.dinero;
-    var cab = '<h2 class="vt">Comex</h2>' + solapas('dash') + subdash('bcra');
+    var cab = cabComex() + solapas('dash') + subdash('bcra');
     $('vImport').innerHTML = cab + '<div class="vacio">Calculando…</div>';
     rest('operacion_items?select=operacion_id,cantidad,precio_unit&limit=10000').then(function (items) {
       var fob = {}; items.forEach(function (x) { fob[x.operacion_id] = (fob[x.operacion_id] || 0) + x.cantidad * x.precio_unit; });
@@ -239,7 +266,7 @@ var IMP = (function () {
   }
   function dashMulc() {
     E.sol = 'dash';
-    var cab = '<h2 class="vt">Comex</h2>' + solapas('dash') + subdash('mulc');
+    var cab = cabComex() + solapas('dash') + subdash('mulc');
     $('vImport').innerHTML = cab + '<div class="vacio">Calculando…</div>';
     mulcCargar().then(function () {
       var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;min-width:0;overflow-wrap:anywhere';
@@ -283,7 +310,7 @@ var IMP = (function () {
     var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0;min-width:0;overflow-wrap:anywhere';
     var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px';
     var din = !!E.perm.dinero;
-    $('vImport').innerHTML = '<h2 class="vt">Comex</h2>' + solapas('dash') + subdash('ops') + '<div class="vacio">Calculando…</div>';
+    $('vImport').innerHTML = cabComex() + solapas('dash') + subdash('ops') + '<div class="vacio">Calculando…</div>';
     var q = [rest('operacion_items?select=operacion_id,linea,detalle,cantidad,precio_unit&order=linea&limit=10000')];
     if (din) q.push(rest('pagos_operacion?select=operacion_id,monto&limit=10000'),
       rest('obligaciones?select=operacion_id,monto,credito_fiscal&concepto=eq.Impuestos&anulada=is.false&limit=10000'),
@@ -332,7 +359,7 @@ var IMP = (function () {
         }).join('') +
         (sinArr.length ? '<div class="ped-sub" style="margin:8px 0 0">Sin fecha de arribo a depósito fiscal (no corre el plazo): ' + sinArr.map(function (o) { return '<a href="#" onclick="IMP.ficha(\'' + o.id + '\');return false">OP ' + esc(o.op_numero || '') + '</a>'; }).join(', ') + '</div>' : '') +
         '</div><div class="ped-sub" style="margin:0 2px 8px">d.h. = días hábiles administrativos. 15 desde el arribo a depósito fiscal (25 con «ignorando contenido»); la IDA4 abre 1 mes (terrestre/aérea) o 3 (marítima). Vencido el plazo: multa 1% del valor en aduana y rezago.</div>' : '';
-      var h = '<h2 class="vt">Comex</h2>' + solapas('dash') + subdash('ops') + bloquePz +
+      var h = cabComex() + solapas('dash') + subdash('ops') + bloquePz +
         '<div style="' + tit + ';margin:8px 0 6px">Operaciones vigentes</div>' +
         '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">' +
         cuadro(-1, 'Total vigentes', tot.n, tot.prov, tot.imp, true) +
@@ -352,36 +379,33 @@ var IMP = (function () {
         return '<div id="dxc' + ix + '" style="' + rec + '">' + cab + det + '</div>';
       }).join('');
       $('vImport').innerHTML = h;
-    }).catch(function (e) { $('vImport').innerHTML = '<h2 class="vt">Comex</h2>' + solapas('dash') + subdash('ops') + '<div class="vacio">' + esc(e.message || e) + '</div>'; });
+    }).catch(function (e) { $('vImport').innerHTML = cabComex() + solapas('dash') + subdash('ops') + '<div class="vacio">' + esc(e.message || e) + '</div>'; });
   }
   function pintar(soloLista) {
     var q = norm(E.q);
     var lista = E.ops.filter(function (o) {
       if (E.filtro === 'curso' && o.estado.es_final) return false;
       if (E.filtro !== 'curso' && E.filtro !== 'todas' && o.estado_id !== E.filtro) return false;
+      if (E.res && catRezago(o) !== E.res) return false;
       if (!q) return true;
       var p = o.pedido || {};
       return norm([o.op_numero, p.codigo_interno, p.producto, (p.proveedor || {}).nombre].join(' ')).indexOf(q) >= 0;
     });
-    // Orden: la operación más avanzada primero (depósito fiscal → información); dentro de cada estado, ETA más próxima primero
+    // Orden: por estado, el más avanzado primero (depósito fiscal → información); dentro de cada estado: rezago, plazo vencido, vence pronto y el resto por ETA
     lista.sort(function (x, y) {
       var d = (y.estado.orden || 0) - (x.estado.orden || 0);
       if (d) return d;
+      var rx = rangoUrg(x), ry = rangoUrg(y);
+      if (rx[0] !== ry[0]) return rx[0] - ry[0];
+      if (rx[1] !== ry[1]) return rx[1] - ry[1];
       var ex = x.eta || '9999', ey = y.eta || '9999';
       return ex < ey ? -1 : ex > ey ? 1 : 0;
     });
     var chips = [['curso', 'En curso'], ['todas', 'Todas']].concat(
       E.estados.filter(function (x) { return x.activo; }).map(function (x) { return [x.id, x.nombre]; }));
     var nombreFiltro = (chips.filter(function (c) { return c[0] === E.filtro; })[0] || ['', 'En curso'])[1];
-    var opcM = 'display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 14px;border:0;border-top:1px solid var(--line,#d5deea);background:transparent;font-size:15px;font-weight:700;color:var(--accent,#3f5a80);cursor:pointer';
     E.sol = 'imp';
-    var h = '<h2 class="vt" style="display:flex;align-items:center;gap:8px">Comex' +
-      (E.perm.cargar ? '<button class="chip" style="margin-left:auto;padding:2px 11px;font-size:19px;line-height:1.2;text-transform:none" title="Nueva operación" onclick="IMP.nueva()">＋</button>' : '') +
-      (E.perm.admin ? '<button class="chip' + (E.menu ? ' act' : '') + '" style="' + (E.perm.cargar ? '' : 'margin-left:auto;') + 'padding:2px 11px;font-size:19px;line-height:1.2;text-transform:none" title="Configuración" onclick="IMP.menu()">⚙</button>' : '') + '</h2>' + solapas('imp') +
-      (E.perm.admin && E.menu ? '<div style="background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;overflow:hidden;margin:0 0 10px">' +
-        '<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;padding:10px 14px 8px">Configuración</div>' +
-        '<button style="' + opcM + '" onclick="IMP.menuIr(\'mail\')"><span style="font-size:18px">✉</span><span style="flex:1">Mailing<div class="ped-sub" style="font-weight:400;margin:0">Despachante, destinatarios y texto del mail</div></span><span style="color:#8aa0bd">›</span></button>' +
-        '<button style="' + opcM + '" onclick="IMP.menuIr(\'par\')"><span style="font-size:18px">☰</span><span style="flex:1">Parámetros<div class="ped-sub" style="font-weight:400;margin:0">Tributos y gastos por defecto de los cálculos</div></span><span style="color:#8aa0bd">›</span></button></div>' : '') +
+    var h = cabComex(E.perm.cargar ? '<button type="button" title="Nueva operación" aria-label="Nueva operación" style="%BT%;font-size:26px" onclick="IMP.nueva()">＋</button>' : '') + solapas('imp') + resumenRez() +
       '<input class="buscar" id="impQ" placeholder="Buscar OP, producto o proveedor" value="' + esc(E.q) + '" ' +
       'oninput="IMP.buscar(this.value)">' +
       '<div style="background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0">' +
@@ -389,10 +413,14 @@ var IMP = (function () {
       '<select id="impFiltro" style="width:100%" onchange="IMP.filtrar(this.value)">' + chips.map(function (c) {
         return '<option value="' + c[0] + '"' + (E.filtro === c[0] ? ' selected' : '') + '>' + esc(c[1]) + '</option>';
       }).join('') + '</select></div>';
+    var nPorEst = {}; lista.forEach(function (o) { nPorEst[o.estado.nombre] = (nPorEst[o.estado.nombre] || 0) + 1; });
+    var estPrev = null;
     var listaH = lista.length ? lista.map(function (o) {
       var p = o.pedido || {};
-      var ur = urgenciaOp(o.id);
-      return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:pointer;display:flex;padding:0;overflow:hidden">' +
+      var ur = urgenciaOp(o);
+      var enc = '';
+      if (o.estado.nombre !== estPrev) { estPrev = o.estado.nombre; enc = '<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 2px 2px"><span style="font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--text-secondary,#5b6b80)">' + esc(estPrev) + '</span><span class="ped-sub" style="margin:0">' + nPorEst[estPrev] + (nPorEst[estPrev] === 1 ? ' operación' : ' operaciones') + '</span></div>'; }
+      return enc + '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:pointer;display:flex;padding:0;overflow:hidden">' +
         '<div style="width:5px;flex:0 0 5px;background:' + ur.col + '"></div>' +
         '<div style="padding:10px 12px;flex:1;min-width:0">' +
         '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><span class="ped-nom" style="min-width:0;overflow-wrap:anywhere">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno || 'Sin OP')) + '</span>' +
@@ -406,6 +434,19 @@ var IMP = (function () {
     if (soloLista && $('impLista')) { $('impLista').innerHTML = listaH; return; }
     $('vImport').innerHTML = h + '<div id="impLista">' + listaH + '</div>';
   }
+  // resumen de depósito fiscal: cada cuadro filtra la lista (tocarlo de nuevo la libera)
+  function resumenRez() {
+    var n = { rez: 0, pron: 0, dep: 0 };
+    (E.ops || []).forEach(function (o) { var c = catRezago(o); if (c) n[c]++; });
+    var cu = function (k, num, tit, col) {
+      var on = E.res === k;
+      return '<div role="button" onclick="IMP.resFiltro(\'' + k + '\')" style="cursor:pointer;background:var(--card,#fff);border-radius:12px;border:' + (on ? '2px solid ' + col : '1px solid var(--line,#d5deea)') + ';padding:' + (on ? '7px 9px' : '8px 10px') + '">' +
+        '<div style="font-size:22px;font-weight:800;color:' + col + '">' + num + '</div><div class="ped-sub" style="margin:0;font-size:11px">' + tit + '</div></div>';
+    };
+    return '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 8px">' +
+      cu('rez', n.rez, 'En rezago', '#e5484d') + cu('pron', n.pron, 'Vence pronto', '#d98a00') + cu('dep', n.dep, 'En depósito', 'var(--accent,#3f5a80)') + '</div>';
+  }
+  function resFiltro(k) { E.res = E.res === k ? null : k; pintar(); }
   function filtrar(f) { E.filtro = f; E.filtrosAbiertos = false; pintar(); }
   function verFiltros() { E.filtrosAbiertos = !E.filtrosAbiertos; pintar(); }
   function buscar(v) { E.q = v; pintar(true); }
@@ -1730,8 +1771,15 @@ var IMP = (function () {
   }
 
   // ------------------------------------------------------------ despachante (admin)
-  function menu() { E.menu = !E.menu; pintar(); }
-  function menuIr(k) { E.menu = false; pintar(); if (k === 'mail') despachante(); else valoresDefecto(); }
+  function menu() {
+    if (!E.perm.admin) return;
+    var op = 'display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 4px;border:0;border-top:1px solid var(--line,#d5deea);background:transparent;font-size:15px;font-weight:700;color:var(--accent,#3f5a80);cursor:pointer';
+    $('hoja').innerHTML = '<h2 class="vt">Menú' + CRUZ + '</h2>' +
+      '<button style="' + op + '" onclick="cerrarHoja();IMP.menuIr(\'mail\')"><span style="font-size:18px">✉</span><span style="flex:1">Mailing<div class="ped-sub" style="font-weight:400;margin:0">Despachante, destinatarios y texto del mail</div></span><span style="color:#8aa0bd">›</span></button>' +
+      '<button style="' + op + '" onclick="cerrarHoja();IMP.menuIr(\'par\')"><span style="font-size:18px">☰</span><span style="flex:1">Parámetros<div class="ped-sub" style="font-weight:400;margin:0">Tributos y gastos por defecto de los cálculos</div></span><span style="color:#8aa0bd">›</span></button>';
+    $('velo').style.display = 'block'; requestAnimationFrame(function () { $('hoja').className = 'hoja abierta'; });
+  }
+  function menuIr(k) { setTimeout(function () { if (k === 'mail') despachante(); else valoresDefecto(); }, 60); }
   function despachante() {
     rest('despachantes?select=*&order=nombre').then(function (l) {
       var x = l[0]; if (!x) { toast('No hay despachante'); return; }
@@ -1823,9 +1871,8 @@ var IMP = (function () {
     var t = { ingreso: 0, egreso: 0, comision: 0, ajuste: 0 };
     lista.forEach(function (m) { t[m.tipo] = (t[m.tipo] || 0) + Number(m.importe); });
     E.sol = 'caja';
-    var h = '<h2 class="vt" style="display:flex;align-items:center;gap:8px">Comex' +
-      (E.perm.dinero ? '<button class="chip" style="margin-left:auto;padding:4px 11px;font-size:13px;line-height:1.2;text-transform:none" title="Generar un PDF de la caja en un período" onclick="IMP.cajaPdf()">PDF</button>' +
-        '<button class="chip" style="margin-left:0;padding:2px 11px;font-size:19px;line-height:1.2;text-transform:none" title="Nuevo movimiento" onclick="IMP.cajaEditar(\'\')">＋</button>' : '') + '</h2>' + solapas('caja');
+    var h = cabComex(E.perm.dinero ? '<button type="button" title="Generar un PDF de la caja en un período" aria-label="PDF" style="%BT%;font-size:13px;font-weight:700" onclick="IMP.cajaPdf()">PDF</button>' +
+        '<button type="button" title="Nuevo movimiento" aria-label="Nuevo movimiento" style="%BT%;font-size:26px" onclick="IMP.cajaEditar(\'\')">＋</button>' : '') + solapas('caja');
     h += '<div style="' + rec + '"><div style="' + tit + '">Cuenta</div>' +
       cb('cjCuS', CJ.cuentas.map(function (c) { return { v: c.id, t: c.nombre + ' · ' + fmt(CJ.saldos[c.id] || 0) + ' ' + c.moneda }; }), CJ.cuenta, "IMP.cajaCuenta(document.getElementById('cjCuS').value)") +
       '<div style="font-size:22px;font-weight:800;margin-top:8px;color:' + (saldo < 0 ? 'var(--bad,#e5484d)' : 'inherit') + '">' + fmt(saldo) + ' ' + esc(cu.moneda || 'USD') + '</div>' +
@@ -2375,7 +2422,7 @@ var IMP = (function () {
       var g = grupos[gi[k]]; g.xs.push(x); g.sg += Math.max(0, Number(x.saldo));
     });
     grupos.sort(function (a, b) { return (b.sg - a.sg) || (a.n < b.n ? -1 : 1); });
-    var h = '<h2 class="vt">Comex</h2>' + solapas('mulc') + despHtml(rec, tit);
+    var h = cabComex() + solapas('mulc') + despHtml(rec, tit);
     h += '<div style="' + rec + '"><div style="' + tit + '">Pendiente de ingresar al MULC</div>' +
       '<div style="font-size:22px;font-weight:800">' + fmt(pend) + ' USD</div>' +
       '<div class="ped-sub" style="margin:2px 0 0">' + nPend + ' despachos con saldo · ya aplicado con pagos registrados: ' + fmt(apl) + ' USD</div></div>';
@@ -2463,6 +2510,6 @@ var IMP = (function () {
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
            caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendBcra: pendBcra, cbAbrir: cbAbrir, cbFiltrar: cbFiltrar, cbPick: cbPick, cbCerrar: cbCerrar, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaBorrar: cajaBorrar,
-           cajaPdf: cajaPdf, cajaPdfRango: cajaPdfRango, cajaPdfGenerar: cajaPdfGenerar, cajaPdfCompartir: cajaPdfCompartir, mulc: mulc, mulcBuscar: mulcBuscar, mulcGrupo: mulcGrupo, mulcFiltro: mulcFiltro, mulcVer: mulcVer, mulcPagar: mulcPagar, mulcQuitar: mulcQuitar, mulcEditar: mulcEditar,
+           cajaPdf: cajaPdf, cajaPdfRango: cajaPdfRango, cajaPdfGenerar: cajaPdfGenerar, cajaPdfCompartir: cajaPdfCompartir, mulc: mulc, mulcBuscar: mulcBuscar, mulcGrupo: mulcGrupo, resFiltro: resFiltro, mulcFiltro: mulcFiltro, mulcVer: mulcVer, mulcPagar: mulcPagar, mulcQuitar: mulcQuitar, mulcEditar: mulcEditar,
            pendDest: pendDest, pendMas: pendMas, pendQuitar: pendQuitar, pendOk: pendOk, pendDescartar: pendDescartar, pendSug: pendSug };
 })();
