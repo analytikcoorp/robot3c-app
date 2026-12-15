@@ -8,6 +8,8 @@ var CC = (function () {
   var C = { ok: false, perm: {}, sol: 'caja', vista: 'dias', mes: null, dia: null, conceptos: [], destinos: [],
             movs: [], rend: [], saldos: [], base: 0, cheques: [], filtro: 'cartera', q: '', abiertos: {} };
   var LOCALES = ['Olmos', 'Jockey', 'Nuevo', 'Urban', 'Urban 2', '9 de julio'];
+  var TACHO_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>';
+  function tachoBtn(onclick, titulo, estilo) { return '<button type="button" title="' + titulo + '" aria-label="' + titulo + '" style="background:none;border:0;padding:6px;line-height:0;cursor:pointer;color:#e5484d;' + (estilo || '') + '" onclick="' + onclick + '">' + TACHO_SVG + '</button>'; }
   var CRUZ = '<button class="chip" style="margin-left:auto;padding:2px 11px;font-size:16px;text-transform:none" title="Cerrar" onclick="cerrarHoja()">✕</button>';
 
   function activo() { return !!(window.IMP && IMP.token && window.CONFIG && CONFIG.supabase_url); }
@@ -212,7 +214,7 @@ var CC = (function () {
       '<div class="sub">Concepto</div><select id="ccCon" style="width:100%"><option value="">Sin código</option>' + C.conceptos.map(function (c) { return '<option value="' + c.codigo + '"' + (c.codigo === x.concepto ? ' selected' : '') + '>' + c.codigo + ' · ' + esc(c.nombre) + '</option>'; }).join('') + '</select>' +
       dato('ccDet', 'Detalle', x.detalle) + dato('ccImp', 'Importe ($)', imp ? imp : '', 'number', ' inputmode="decimal" step="0.01"') +
       '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="CC.guardarMov(\'' + (nuevo ? '' : id) + '\')">Guardar</button><button class="btn sec" onclick="cerrarHoja()">Cancelar</button>' +
-      (nuevo ? '' : '<button class="btn sec" style="margin-left:auto;color:#e5484d" onclick="CC.borrarMov(\'' + id + '\')">Sacar</button>') + '</div>');
+      (nuevo ? '' : tachoBtn('CC.borrarMov(\'' + id + '\')', 'Quitar', 'margin-left:auto')) + '</div>');
   }
   function guardarMov(id) {
     var imp = num('ccImp'); if (!(imp > 0)) { toast('Poné el importe'); return; }
@@ -326,7 +328,7 @@ var CC = (function () {
       '<datalist id="chDL">' + Object.keys(dest).sort().map(function (k) { return '<option value="' + esc(k) + '">'; }).join('') + '</datalist>' +
       dato('chE', 'Fecha de entrega', x.fecha_entrega, 'date') +
       '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="CC.guardarCheque(\'' + (nuevo ? '' : id) + '\')">Guardar</button><button class="btn sec" onclick="cerrarHoja()">Cancelar</button>' +
-      (nuevo ? '' : '<button class="btn sec" style="margin-left:auto;color:#e5484d" onclick="CC.borrarCheque(\'' + id + '\')">Sacar</button>') + '</div>', true);
+      (nuevo ? '' : tachoBtn('CC.borrarCheque(\'' + id + '\')', 'Quitar', 'margin-left:auto')) + '</div>', true);
   }
   function guardarCheque(id) {
     var imp = num('chI'), v = vv('chV'); if (!vv('chFi')) { toast('Poné el firmante'); return; } if (!v) { toast('Poné el vencimiento'); return; } if (!(imp > 0)) { toast('Poné el importe'); return; }

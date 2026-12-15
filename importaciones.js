@@ -121,6 +121,19 @@ var IMP = (function () {
     var alta = Number(x.alta_usd || 0), canc = Number(x.cancelado_usd || 0) + Number(extra || 0), resto = alta - canc;
     return { alta: alta, canc: canc, resto: resto, est: canc <= 0.005 ? 'sin' : (resto <= 0.01 ? 'total' : 'parcial') };
   }
+  // tacho de basura (outline, rojo): el único símbolo para borrar en toda la app
+  var TACHO_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>';
+  function tachoBtn(onclick, titulo, estilo) { return '<button type="button" title="' + titulo + '" aria-label="' + titulo + '" style="background:none;border:0;padding:6px;line-height:0;cursor:pointer;color:#e5484d;' + (estilo || '') + '" onclick="' + onclick + '">' + TACHO_SVG + '</button>'; }
+  function descartarBtn(onclick) { return '<button class="chip" title="Descartar" aria-label="Descartar" style="padding:2px 11px;font-size:16px;color:var(--text-secondary,#5b6b80)" onclick="' + onclick + '">✕</button>'; }
+  // lo más urgente de una operación (plazo de aduana o BCRA) para la franja y el título de la tarjeta; lo otro queda como dato secundario
+  function urgenciaOp(opId) {
+    var x = (E.pz || {})[opId], pz = null, bc = null;
+    if (x) { var z = pzTxt(x); pz = { t: (z.alm ? 'Almac. ' : 'Aduana ') + (z.d < 0 ? 'vencida' : z.d === 0 ? 'vence hoy' : z.d + ' d.h.'), col: z.col }; }
+    if (E.perm.dinero) { var b = bcraEst(opId); if (b && b.est !== 'sin') bc = b.est === 'total' ? { t: 'BCRA cancelada', col: 'var(--ok,#2e9e5b)' } : { t: 'BCRA parcial · resta ' + fmt(b.resto), col: '#d98a00' }; }
+    if (pz) return { t: pz.t, col: pz.col, t2: bc ? bc.t : '', col2: bc ? bc.col : '' };
+    if (bc) return { t: bc.t, col: bc.col, t2: '', col2: '' };
+    return { t: '', col: 'var(--line,#d5deea)', t2: '', col2: '' };
+  }
   function bcraMarca(opId) {
     if (!E.perm.dinero) return '';
     var b = bcraEst(opId); if (!b || b.est === 'sin') return '';
@@ -378,12 +391,16 @@ var IMP = (function () {
       }).join('') + '</select></div>';
     var listaH = lista.length ? lista.map(function (o) {
       var p = o.pedido || {};
-      return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:pointer">' +
-        '<div class="ped-top"><span class="ped-nom">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno || 'Sin OP')) + '</span>' +
-        '<span style="display:flex;align-items:center;gap:8px">' + pzMarca(o.id) + bcraMarca(o.id) + '<span class="badge">' + esc(o.estado.nombre) + '</span>' +
-        (E.perm.admin ? '<button class="chip" title="Eliminar operación" style="padding:2px 10px;color:#e5484d" onclick="event.stopPropagation();IMP.eliminar(\'' + o.id + '\')">✕</button>' : '') + '</span></div>' +
-        '<div class="ped-sub">' + esc(p.producto || '') + ((p.proveedor || {}).nombre ? ' · ' + esc(p.proveedor.nombre) : '') + '</div>' +
-        '<div class="ped-sub">ETA ' + fecha(o.eta) + (o.transporte ? ' · ' + esc(o.transporte) : '') + '</div></div>';
+      var ur = urgenciaOp(o.id);
+      return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:pointer;display:flex;padding:0;overflow:hidden">' +
+        '<div style="width:5px;flex:0 0 5px;background:' + ur.col + '"></div>' +
+        '<div style="padding:10px 12px;flex:1;min-width:0">' +
+        '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><span class="ped-nom" style="min-width:0;overflow-wrap:anywhere">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno || 'Sin OP')) + '</span>' +
+        (ur.t ? '<span style="font-size:12px;font-weight:700;color:' + ur.col + ';text-align:right">' + esc(ur.t) + '</span>' : '') + '</div>' +
+        '<div class="ped-sub" style="margin:2px 0 0">' + esc(p.producto || '') + ((p.proveedor || {}).nombre ? ' · ' + esc(p.proveedor.nombre) : '') + '</div>' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px"><span class="ped-sub" style="margin:0;min-width:0">' + esc(o.estado.nombre) + (ur.t2 ? ' · <b style="color:' + ur.col2 + '">' + esc(ur.t2) + '</b>' : '') + ' · ETA ' + fecha(o.eta) + (o.transporte ? ' · ' + esc(o.transporte) : '') + '</span>' +
+        (E.perm.admin ? tachoBtn('event.stopPropagation();IMP.eliminar(\'' + o.id + '\')', 'Eliminar operación', 'flex:0 0 auto;margin:-4px -6px -4px 0') : '') + '</div>' +
+        '</div></div>';
     }).join('') : '<div class="vacio">No hay operaciones para este filtro.</div>';
     // al escribir solo se redibuja la lista: el campo no se recrea y el teclado no se resetea
     if (soloLista && $('impLista')) { $('impLista').innerHTML = listaH; return; }
@@ -539,7 +556,7 @@ var IMP = (function () {
       dato('edCan', 'Cantidad', it.cantidad, 'number') + dato('edPre', 'Precio unitario', it.precio_unit, 'number') +
       '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="IMP.guardarItem(\'' + opId + '\',\'' + (nuevo ? '' : itemId) + '\')">Guardar</button>' +
       '<button class="btn sec" onclick="IMP.ficha(\'' + opId + '\')">Cancelar</button>' +
-      (nuevo ? '' : '<button class="btn sec" style="margin-left:auto;color:#e5484d" onclick="IMP.borrarItem(\'' + opId + '\',\'' + itemId + '\')">Sacar</button>') + '</div>';
+      (nuevo ? '' : '' + tachoBtn('IMP.borrarItem(\'' + opId + '\',\'' + itemId + '\')', 'Quitar', 'margin-left:auto') + '') + '</div>';
   }
   function guardarItem(opId, itemId) {
     var c = { linea: Number(vv('edLin')), codigo: nul(vv('edCod')), detalle: vv('edDet'), cantidad: Number(vv('edCan')), precio_unit: Number(vv('edPre')) };
@@ -849,7 +866,7 @@ var IMP = (function () {
           '<td class="n"><input id="te' + k + 'f" type="number" step="any" value="' + esc(t.base_imponible) + '" class="cel" style="width:80px"></td>' +
           '<td class="n"><input id="te' + k + 'p" type="number" step="any" value="' + Math.round(t.alicuota * 10000) / 100 + '" class="cel" style="width:64px"></td>' +
           '<td><select id="te' + k + 'c" class="cel"><option value="0"' + (t.es_credito ? '' : ' selected') + '>Costo</option><option value="1"' + (t.es_credito ? ' selected' : '') + '>Crédito</option></select></td>' +
-          '<td><button class="chip" style="padding:2px 9px;color:#e5484d" onclick="IMP.tribQuitar(' + k + ')">✕</button></td></tr>'; }).join('') +
+          '<td>' + tachoBtn('IMP.tribQuitar(' + k + ')', 'Quitar') + '</td></tr>'; }).join('') +
       '</tbody></table></div>' + (TE.rows.some(function (t) { return !t._del && t.base_tipo === 'manual'; }) ? '<div class="ped-sub">En «Monto fijo» poné el monto base y 100 de %. El monto base solo se usa en «Monto fijo».</div>' : '') +
       '<div class="acciones" style="margin-top:8px"><button class="btn" onclick="IMP.tribGuardar()">Guardar cambios</button><button class="btn sec" onclick="IMP.tribFila()">＋ Fila</button><button class="btn sec" onclick="IMP.tribCancelar()">Cancelar</button></div>';
   }
@@ -904,7 +921,7 @@ var IMP = (function () {
           '<td class="n">' + (mu ? '<input id="ge' + k + 'q" type="number" min="1" step="1" placeholder="' + (CA.usaG[x.concepto] ? 'global' : '1') + '" value="' + esc(x.cantidad == null ? '' : x.cantidad) + '" class="cel" style="width:64px">' : '<span class="ped-sub">1</span>') + '</td>' +
           '<td class="n"><input id="ge' + k + 'm" type="number" step="any" value="' + esc(x.monto) + '" class="cel" style="width:90px"></td>' +
           '<td class="n"><input id="ge' + k + 'c" type="number" step="any" placeholder="21 %" value="' + esc(x.credito_fiscal) + '" class="cel" style="width:80px"></td>' +
-          '<td><button class="chip" style="padding:2px 9px;color:#e5484d" onclick="IMP.gastQuitar(' + k + ')">✕</button></td></tr>'; }).join('') +
+          '<td>' + tachoBtn('IMP.gastQuitar(' + k + ')', 'Quitar') + '</td></tr>'; }).join('') +
       '</tbody></table></div><div class="ped-sub">Cantidad vacía = se usa la global (en almacenaje, 1 día). El monto y el IVA son por unidad; si dejás el IVA vacío se calcula el 21 %.</div>' +
       '<div class="acciones" style="margin-top:8px"><button class="btn" onclick="IMP.gastGuardar()">Guardar cambios</button><button class="btn sec" onclick="IMP.gastFila()">＋ Fila</button><button class="btn sec" onclick="IMP.gastCancelar()">Cancelar</button></div>';
   }
@@ -967,7 +984,7 @@ var IMP = (function () {
       dato('trFijo', 'Monto base (solo si es «Monto fijo»)', t.base_imponible, 'number') + dato('trPct', 'Alícuota (%) — en «Monto fijo» poné 100', Math.round(t.alicuota * 10000) / 100, 'number') +
       '<div class="sub">Tipo</div><select id="trCred"><option value="0"' + (t.es_credito ? '' : ' selected') + '>Costo (se paga y suma al costo)</option><option value="1"' + (t.es_credito ? ' selected' : '') + '>Crédito fiscal (se recupera)</option></select>' +
       '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="IMP.guardarTributo(\'' + (nuevo ? '' : tid) + '\')">Guardar</button><button class="btn sec" onclick="IMP.calculos(\'' + CA.id + '\')">Cancelar</button>' +
-      (nuevo ? '' : '<button class="btn sec" style="margin-left:auto;color:#e5484d" onclick="IMP.borrarTributo(\'' + tid + '\')">Sacar</button>') + '</div>';
+      (nuevo ? '' : '' + tachoBtn('IMP.borrarTributo(\'' + tid + '\')', 'Quitar', 'margin-left:auto') + '') + '</div>';
   }
   function guardarTributo(tid) {
     var nom = vv('trNom'); if (!nom) { toast('Poné el nombre del tributo'); return; }
@@ -988,7 +1005,7 @@ var IMP = (function () {
       op.map(function (k) { return '<option' + (k.concepto === x.concepto ? ' selected' : '') + '>' + esc(k.concepto) + '</option>'; }).join('') + '</select>' +
       dato('gsMon', 'Monto sin IVA', x.monto, 'number') + dato('gsCre', 'IVA crédito fiscal (vacío = 21 % del monto)', x.credito_fiscal, 'number') + dato('gsVen', 'Vencimiento (opcional)', x.vencimiento, 'date') +
       '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="IMP.guardarGasto(\'' + (nuevo ? '' : gid) + '\')">Guardar</button><button class="btn sec" onclick="IMP.calculos(\'' + CA.id + '\')">Cancelar</button>' +
-      (nuevo ? '' : '<button class="btn sec" style="margin-left:auto;color:#e5484d" onclick="IMP.borrarGasto(\'' + gid + '\')">Sacar</button>') + '</div>';
+      (nuevo ? '' : '' + tachoBtn('IMP.borrarGasto(\'' + gid + '\')', 'Quitar', 'margin-left:auto') + '') + '</div>';
   }
   function guardarGasto(gid) {
     if (vv('gsMon') === '') { toast('Poné el monto'); return; }
@@ -1150,7 +1167,7 @@ var IMP = (function () {
           '<td class="d"><input id="ei' + k + 'd" value="' + esc(i.detalle || '') + '" class="cel" style="width:190px"></td>' +
           '<td class="n"><input id="ei' + k + 'q" type="number" value="' + esc(i.cantidad) + '" class="cel" style="width:70px"></td>' +
           '<td class="n"><input id="ei' + k + 'p" type="number" step="any" value="' + esc(i.precio_unit) + '" class="cel" style="width:80px"></td>' +
-          '<td class="n">' + fmt(imp) + '</td><td><button class="chip" style="padding:2px 9px;color:#e5484d" onclick="IMP.itemsQuitar(' + k + ')">✕</button></td></tr>';
+          '<td class="n">' + fmt(imp) + '</td><td>' + tachoBtn('IMP.itemsQuitar(' + k + ')', 'Quitar') + '</td></tr>';
       }).join('');
     } else filas = items.map(function (i) {
       var imp = Math.round(i.cantidad * i.precio_unit * 100) / 100; u += Number(i.cantidad); t += imp;
@@ -1612,7 +1629,7 @@ var IMP = (function () {
       dato('nfFec', 'Fecha de pago', f.fecha_pago, 'date') +
       '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="IMP.nacGuardar(\'' + opId + '\',\'' + grupo + '\',\'' + (nuevo ? '' : fid) + '\')">Guardar</button>' +
       '<button class="btn sec" onclick="IMP.pagos(\'' + opId + '\')">Cancelar</button>' +
-      (nuevo ? '' : '<button class="btn sec" style="margin-left:auto;color:#e5484d" onclick="IMP.nacBorrar(\'' + opId + '\',\'' + fid + '\')">Sacar</button>') + '</div>';
+      (nuevo ? '' : '' + tachoBtn('IMP.nacBorrar(\'' + opId + '\',\'' + fid + '\')', 'Quitar', 'margin-left:auto') + '') + '</div>';
   }
   function nacGuardar(opId, grupo, fid) {
     var usd = Number(vv('nfUsd')), cot = vv('nfCot') === '' ? null : Number(vv('nfCot')), ars = vv('nfArs') === '' ? null : Number(vv('nfArs'));
@@ -1637,7 +1654,7 @@ var IMP = (function () {
       ['Seña', 'Pago', 'Saldo'].map(function (k) { return '<option' + (k === x.concepto ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</select>' +
       dato('pgFec', 'Fecha del pago', x.fecha, 'date') + dato('pgMon', 'Monto (' + esc((FI.pedido || {}).moneda || 'USD') + ')', x.monto, 'number') + dato('pgCom', 'Comentario', x.comentario) +
       '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="IMP.guardarPago(\'' + opId + '\',\'' + (nuevo ? '' : pid) + '\')">Guardar</button><button class="btn sec" onclick="IMP.pagos(\'' + opId + '\')">Cancelar</button>' +
-      (nuevo ? '' : '<button class="btn sec" style="margin-left:auto;color:#e5484d" onclick="IMP.borrarPago(\'' + opId + '\',\'' + pid + '\')">Sacar</button>') + '</div>';
+      (nuevo ? '' : '' + tachoBtn('IMP.borrarPago(\'' + opId + '\',\'' + pid + '\')', 'Quitar', 'margin-left:auto') + '') + '</div>';
   }
   function guardarPago(opId, pid) {
     var m = Number(vv('pgMon')); if (!(m > 0) || !vv('pgFec')) { toast('Poné fecha y un monto mayor a cero'); return; }
@@ -1670,7 +1687,7 @@ var IMP = (function () {
     var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:8px;display:flex;align-items:center;gap:6px';
     var item = 'background:var(--card-2,#f3f6fa);border-radius:10px;padding:10px;margin-bottom:8px';
     var lab = function (t) { return '<div class="ped-sub" style="margin:6px 0 2px"><b>' + t + '</b></div>'; };
-    var x = function (tipo, i) { return '<button class="chip" style="margin-left:auto;padding:1px 9px;color:#e5484d;text-transform:none" title="Sacar" onclick="IMP.quitarDef(\'' + tipo + '\',' + i + ')">✕</button>'; };
+    var x = function (tipo, i) { return tachoBtn('IMP.quitarDef(\'' + tipo + '\',' + i + ')', 'Quitar', 'margin-left:auto'); };
     var h = '<h2 style="display:flex;align-items:center;gap:8px">Parámetros' + CRUZ + '</h2>' +
       '<div class="ped-sub">Tributos y gastos que se cargan al tocar «Cargar valores por defecto» en una operación nueva. Las operaciones que ya los cargaron no cambian.</div>' +
       '<div style="' + caja + '"><div style="' + tit + '">Tributos</div>' +
@@ -1966,7 +1983,7 @@ var IMP = (function () {
       if ((d.tributos || []).length) h += '<div class="ped-sub">' + d.tributos.map(function (t) { return esc(t.concepto) + ' ' + fmt(t.importe); }).join(' · ') + '</div>';
       h += '<div class="ped-sub" style="margin:4px 0 0"><b>Operación</b></div>' + cb('dpo_' + id, pendOpsD(), d.operacion_id) +
         '<div class="ped-sub" style="margin:2px 0">Se carga en la operación (con sus tributos) y se da de alta en el MULC con saldo ' + fmt(d.fob_usd) + ' USD.</div>' +
-        '<div style="display:flex;gap:6px;margin-top:6px"><button class="btn" style="flex:1" onclick="IMP.despOk(\'' + id + '\')">Confirmar</button><button class="chip" style="color:#e5484d" onclick="IMP.despDescartar(\'' + id + '\')">Descartar</button></div>';
+        '<div style="display:flex;gap:6px;margin-top:6px"><button class="btn" style="flex:1" onclick="IMP.despOk(\'' + id + '\')">Confirmar</button>' + descartarBtn('IMP.despDescartar(\'' + id + '\')') + '</div>';
     });
     return h + '</div>';
   }
@@ -2000,7 +2017,7 @@ var IMP = (function () {
         '<div style="display:flex;gap:4px"><input id="fpu_' + id + '" type="number" step="any" placeholder="USD" value="' + esc(f.importe_usd == null ? '' : f.importe_usd) + '" style="flex:1;min-width:0">' +
         '<input id="fpa_' + id + '" type="number" step="any" placeholder="Pesos" value="' + esc(f.importe_ars == null ? '' : f.importe_ars) + '" style="flex:1;min-width:0">' +
         '<input id="fpc_' + id + '" type="number" step="any" placeholder="TC" value="' + esc(f.cotizacion == null ? '' : f.cotizacion) + '" style="width:80px"></div>' +
-        '<div style="display:flex;gap:6px;margin-top:6px"><button class="btn" style="flex:1" onclick="IMP.factOk(\'' + id + '\')">Confirmar</button><button class="chip" style="color:#e5484d" onclick="IMP.factDescartar(\'' + id + '\')">Descartar</button></div>';
+        '<div style="display:flex;gap:6px;margin-top:6px"><button class="btn" style="flex:1" onclick="IMP.factOk(\'' + id + '\')">Confirmar</button>' + descartarBtn('IMP.factDescartar(\'' + id + '\')') + '</div>';
     });
     return h + '</div>';
   }
@@ -2024,7 +2041,7 @@ var IMP = (function () {
         '<div class="ped-sub" style="margin:2px 0">' + esc(p.beneficiario || 'Beneficiario sin leer') + (p.tipo_cambio ? ' · TC ' + fmt(p.tipo_cambio) : '') + (p.comision_usd != null ? ' · comisión ' + fmt(p.comision_usd) + ' USD' : '') + '</div>';
       if (p.estado !== 'listo') {
         h += '<div class="ped-sub" style="color:#b7791f">' + (p.importe_usd == null ? 'Llegó la liquidación ' + esc(p.liquidacion_nro || '') + '. Falta el swift.' : 'Llegó el swift. Falta la liquidación del banco.') + '</div>' +
-          '<button class="chip" style="color:#e5484d;margin-top:4px" onclick="IMP.pendDescartar(\'' + id + '\')">Descartar</button></div>';
+          '' + descartarBtn('IMP.pendDescartar(\'' + id + '\')') + '</div>';
         return;
       }
       (f.avisos || []).forEach(function (a) { h += '<div class="ped-sub" style="color:#b7791f">⚠ ' + esc(a) + '</div>'; });
@@ -2036,7 +2053,7 @@ var IMP = (function () {
           h += '<div style="display:flex;gap:4px;align-items:center">' + cb('pfo_' + id + '_' + k, pendOpsD(), x.operacion_id, '', 'flex:1;min-width:0') +
             '<select id="pfc_' + id + '_' + k + '">' + ['Seña', 'Pago', 'Saldo'].map(function (c) { return '<option' + (c === x.concepto ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select>' +
             '<input id="pfm_' + id + '_' + k + '" type="number" step="any" value="' + esc(x.monto) + '" style="width:92px">' +
-            (f.pagos.length > 1 ? '<button class="chip" style="color:#e5484d;padding:2px 8px" onclick="IMP.pendQuitar(\'' + id + '\',' + k + ')">✕</button>' : '') + '</div>';
+            (f.pagos.length > 1 ? '' + tachoBtn('IMP.pendQuitar(\'' + id + '\',' + k + ')', 'Quitar') + '' : '') + '</div>';
         });
         h += '<button class="chip" style="margin:3px 0" onclick="IMP.pendMas(\'' + id + '\')">＋ Dividir en otra operación</button>';
       } else if (f.destino === 'trader') {
@@ -2057,11 +2074,11 @@ var IMP = (function () {
           dsum += Number(x.importe) || 0;
           h += '<div style="display:flex;gap:4px;align-items:center">' + cb('pdd_' + id + '_' + k, despOpts(f, x.despacho_id), x.despacho_id, '', 'flex:1;min-width:0') +
             '<input id="pdm_' + id + '_' + k + '" type="number" step="any" value="' + esc(x.importe) + '" style="width:92px">' +
-            '<button class="chip" style="color:#e5484d;padding:2px 8px" onclick="IMP.pendDespQuitar(\'' + id + '\',' + k + ')">✕</button></div>';
+            '' + tachoBtn('IMP.pendDespQuitar(\'' + id + '\',' + k + ')', 'Quitar') + '</div>';
         });
         h += '<div class="ped-sub" style="margin:1px 0 4px">' + (f.desp.length ? 'Se aplican ' + fmt(dsum) + ' de ' + fmt(p.importe_usd) + ' USD' + (p.importe_usd - dsum > 0.01 ? ' · ' + fmt(p.importe_usd - dsum) + ' quedan sin aplicar a un despacho' : '') + (bcraSum(f) > 0 && Math.abs(bcraSum(f) - dsum) > 0.01 ? ' · <b style="color:var(--bad,#e5484d)">BCRA cancela ' + fmt(bcraSum(f)) + ' y los despachos bajan ' + fmt(dsum) + ': no coinciden</b>' : (bcraSum(f) > 0 ? ' · <b style="color:var(--ok,#2e9e5b)">coincide con el BCRA</b>' : '')) : (despDelGrupo(f).length ? 'Sin despachos: el saldo MULC no baja.' : 'No hay despachos con saldo de este ' + (f.destino === 'trader' ? 'trade' : 'proveedor') + '. Podés elegir otro a mano.')) + '</div>';
         h += '<div style="display:flex;gap:6px;margin-top:6px"><button class="btn" style="flex:1" onclick="IMP.pendOk(\'' + id + '\')">Confirmar</button>' +
-          '<button class="chip" onclick="IMP.pendSug(\'' + id + '\')">Sugerir de nuevo</button><button class="chip" style="color:#e5484d" onclick="IMP.pendDescartar(\'' + id + '\')">Descartar</button></div>';
+          '<button class="chip" onclick="IMP.pendSug(\'' + id + '\')">Sugerir de nuevo</button>' + descartarBtn('IMP.pendDescartar(\'' + id + '\')') + '</div>';
       }
       h += '</div>';
     });
@@ -2152,7 +2169,7 @@ var IMP = (function () {
         '<div class="sub">Tipo de pago</div><select id="cjPgCon" style="width:100%"><option>Seña</option><option>Pago</option><option>Saldo</option></select></div></div>'
         : '<div class="ped-sub" style="margin:8px 0 0">Vinculado a un pago de la operación: si cambiás la fecha o el importe, se actualiza también el pago.</div>') + '</div>' +
       '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="IMP.cajaGuardar(\'' + (nuevo ? '' : id) + '\')">Guardar</button><button class="btn sec" onclick="cerrarHoja()">Cancelar</button>' +
-      (nuevo ? '' : '<button class="btn sec" style="margin-left:auto;color:#e5484d" onclick="IMP.cajaBorrar(\'' + id + '\')">Sacar</button>') + '</div>';
+      (nuevo ? '' : '' + tachoBtn('IMP.cajaBorrar(\'' + id + '\')', 'Quitar', 'margin-left:auto') + '') + '</div>';
     cajaForm(); cajaOpBuscar(); cajaTradeAuto();
     $('velo').style.display = 'block'; requestAnimationFrame(function () { $('hoja').className = 'hoja abierta'; });
   }
@@ -2409,7 +2426,7 @@ var IMP = (function () {
       (x.observacion ? '<div class="ped-sub" style="margin:8px 0 0">' + esc(x.observacion) + '</div>' : '') +
       (ps.length ? '<div class="sub" style="margin-top:10px">Pagos aplicados</div>' + ps.map(function (p) {
         return '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;padding:4px 0;border-bottom:1px solid var(--line,#e3eaf3)"><span class="ped-sub" style="margin:0;overflow-wrap:anywhere">' + esc(fecha(p.fecha)) + ' · ' + esc(p.nota || '') + '</span>' +
-          '<span style="white-space:nowrap"><b>' + fmt(p.importe_usd) + '</b> <button class="chip" title="Modificar pago" aria-label="Modificar pago" style="padding:0;margin-left:8px;width:30px;height:30px;font-size:15px;line-height:1;color:var(--accent,#2f6fb0)" onclick="IMP.mulcEditar(\'' + p.id + '\',\'' + id + '\')">✎</button><button class="chip" title="Quitar pago" aria-label="Quitar pago" style="padding:0;margin-left:6px;width:30px;height:30px;font-size:15px;line-height:1;color:#e5484d" onclick="IMP.mulcQuitar(\'' + p.id + '\',\'' + id + '\')">🗑</button></span></div>'; }).join('') : '') +
+          '<span style="white-space:nowrap"><b>' + fmt(p.importe_usd) + '</b> <button class="chip" title="Modificar pago" aria-label="Modificar pago" style="padding:0;margin-left:8px;width:30px;height:30px;font-size:15px;line-height:1;color:var(--accent,#2f6fb0)" onclick="IMP.mulcEditar(\'' + p.id + '\',\'' + id + '\')">✎</button>' + tachoBtn('IMP.mulcQuitar(\'' + p.id + '\',\'' + id + '\')', 'Quitar pago') + '</span></div>'; }).join('') : '') +
       '<div class="sub" style="margin-top:12px">' + (ed ? 'Modificar el pago' : 'Registrar un pago aplicado a este despacho') + '</div>' +
       dato('mcFec', 'Fecha', ed ? ed.fecha : hoyIso(), 'date') + dato('mcImp', 'Importe (USD)', ed ? ed.importe_usd : (s > 0 ? s : ''), 'number') + dato('mcNota', 'Nota (referencia del envío, etc.)', ed ? (ed.nota || '') : '') +
       '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="IMP.mulcPagar(\'' + id + '\')">' + (ed ? 'Guardar cambio' : 'Aplicar pago') + '</button>' +
