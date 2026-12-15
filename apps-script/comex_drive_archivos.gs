@@ -31,18 +31,28 @@ function api_(ruta, metodo, cuerpo) {
 
 function numero_(op) { var m = String(op || '').match(/\d{4,7}/); return m ? m[0] : null; }
 
-function buscarCarpeta_(num) {
+// Índice nº de OP -> carpeta, recorriendo la unidad hacia abajo (la búsqueda de Drive solo mira un nivel).
+// Se arma una sola vez por corrida y solo si hace falta.
+var INDICE_ = null;
+function indice_() {
+  if (INDICE_) return INDICE_;
   var raiz = PropertiesService.getScriptProperties().getProperty('CARPETA_RAIZ');
-  var it = raiz ? DriveApp.getFolderById(raiz).searchFolders('title contains "' + num + '"')
-                : DriveApp.searchFolders('title contains "' + num + '" and trashed = false');
-  var re = new RegExp('(^|\\D)' + num + '(\\D|$)'), mejor = null;
-  while (it.hasNext()) {
-    var f = it.next();
-    if (!re.test(f.getName())) continue;
-    if (/^\s*op\s*\D*\d/i.test(f.getName()) || /^\s*\d/.test(f.getName())) return f;   // empieza con la OP
-    mejor = mejor || f;
-  }
-  return mejor;
+  var idx = {}, t0 = Date.now();
+  (function rec(f, nivel) {
+    var it = f.getFolders();
+    while (it.hasNext() && Date.now() - t0 < 200000) {
+      var h = it.next(), nom = h.getName();
+      if (/\bop\b/i.test(nom)) (nom.match(/\b\d{4,7}\b/g) || []).forEach(function (n) { if (!idx[n]) idx[n] = h.getId(); });
+      if (nivel < MAX_NIVELES) rec(h, nivel + 1);
+    }
+  })(raiz ? DriveApp.getFolderById(raiz) : DriveApp.getRootFolder(), 1);
+  INDICE_ = idx;
+  return idx;
+}
+
+function buscarCarpeta_(num) {
+  var id = indice_()[num];
+  return id ? DriveApp.getFolderById(id) : null;
 }
 
 function listar_(carpeta, ruta, nivel, salida) {
