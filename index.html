@@ -854,7 +854,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-15 · 17';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-15 · 18';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -869,7 +869,7 @@ var PUBLICADO_APP = (function () { var d = new Date(document.lastModified); retu
    Las direcciones llevan la misma versión que la lista del service worker (ARCHIVOS en
    sw.js): si no coinciden, la copia guardada no se usa y la app no abre sin internet. */
 var MODULOS = { proforma: 'proforma.js?v=01-37',
-                importaciones: 'importaciones.js?v=02-43',
+                importaciones: 'importaciones.js?v=02-44',
                 cajachica: 'cajachica.js?v=01-02' };
 var CARGADOS = {};
 function cargarModulo(nombre) {
@@ -3942,42 +3942,51 @@ function porGrupo(lista, deQueGrupo) {
   });
   return orden.map(function (g) { return { titulo: g, items: cajas[g] }; });
 }
-var COMEX_OPC = [['Entra a Comex: Informes e Importaciones (ver operaciones)'], ['Carga y edita operaciones, pagos y archivos'],
-                 ['Ve importes, Caja y MULC'], ['Administra: Mailing, Parámetros, da accesos y elimina']];
-var COMEX_ROL0 = null;
-function comexFlags(r) {
-  var m = { consulta: [1, 0, 0, 0], operador: [1, 1, 0, 0], consulta_importes: [1, 0, 1, 0], finanzas: [1, 1, 1, 0], admin: [1, 1, 1, 1] };
-  return m[r] || [0, 0, 0, 0];
+var COMEX_OPC = ['Informes › Operaciones', 'Informes › BCRA', 'Informes › MULC', 'Importaciones (lista y fichas)', 'Caja', 'Mulc (despachos y pagos)',
+                 'Ver importes: saldos, pagos y proveedor', 'Dar de alta operaciones nuevas', 'Modificar operaciones ya cargadas', 'Administrar: Mailing, Parámetros, accesos y eliminar'];
+var COMEX_PANT = ['dash_ops', 'dash_bcra', 'dash_mulc', 'imp', 'caja', 'mulc'];
+var COMEX_ROL0 = null, COMEX_ESTADO0 = '';
+/** Lo que trae el rol cuando la persona no tiene pantallas elegidas todavía. */
+function comexFlags(r, pant, alta) {
+  var m = { consulta: [0, 0, 0], operador: [0, 1, 0], consulta_importes: [1, 0, 0], finanzas: [1, 1, 0], admin: [1, 1, 1] };
+  var b = m[r]; if (!b) return [0,0,0,0,0,0,0,0,0,0];
+  var p = pant || COMEX_PANT.filter(function (k) { return b[0] || (k !== 'dash_mulc' && k !== 'caja' && k !== 'mulc'); });
+  if (b[2]) p = COMEX_PANT;
+  return COMEX_PANT.map(function (k) { return p.indexOf(k) >= 0 ? 1 : 0; }).concat([b[0], (alta || b[1] || b[2]) ? 1 : 0, b[1] || b[2] ? 1 : 0, b[2]]);
 }
+function comexLeer() { return COMEX_OPC.map(function (o, k) { return $('uCx' + k).checked ? 1 : 0; }); }
 function comexRol(f) {
-  if (!f[0]) return '';
-  if (f[3]) return 'admin';
-  return f[1] ? (f[2] ? 'finanzas' : 'operador') : (f[2] ? 'consulta_importes' : 'consulta');
+  if (f[9]) return 'admin';
+  return f[8] ? (f[6] ? 'finanzas' : 'operador') : (f[6] ? 'consulta_importes' : 'consulta');
 }
-function comexLeer() { return [0, 1, 2, 3].map(function (k) { return $('uCx' + k).checked ? 1 : 0; }); }
-function comexNota() {
-  var r = comexRol(comexLeer()), n = $('uCxNota');
-  if (n) n.textContent = r ? 'Entra con su mail de Google. Administrar incluye todo lo demás.' : 'Sin acceso: no ve el módulo.';
-}
-/** Tildar algo más tilda "Entra"; destildar "Entra" saca todo; administrar incluye todo. */
+function comexHayAcceso(f) { return f.some(function (x) { return x; }); }
+/** Reglas que se cuidan solas: importes para Caja, Mulc y MULC; modificar incluye alta y Importaciones; administrar incluye todo. */
 function comexSync(k) {
-  var c = [0, 1, 2, 3].map(function (i) { return $('uCx' + i); });
-  if (k === 0 && !c[0].checked) { c[1].checked = c[2].checked = c[3].checked = false; }
-  if (k === 3 && c[3].checked) { c[0].checked = c[1].checked = c[2].checked = true; }
-  if (k > 0 && c[k].checked) c[0].checked = true;
-  if (k === 3 && !c[3].checked) { /* queda con lo que tenía tildado */ }
-  if (k !== 3 && c[3].checked && (!c[1].checked || !c[2].checked || !c[0].checked)) c[3].checked = false;
+  var c = COMEX_OPC.map(function (o, i) { return $('uCx' + i); });
+  if (k === 9 && c[9].checked) c.forEach(function (x) { x.checked = true; });
+  else if (k === 9) { /* destildar: queda lo que estaba */ }
+  else if (!c[k].checked) c[9].checked = false;
+  if (k === 6 && !c[6].checked) { c[2].checked = c[4].checked = c[5].checked = false; c[9].checked = false; }
+  if ((k === 2 || k === 4 || k === 5) && c[k].checked) c[6].checked = true;
+  if (k === 8 && c[8].checked) { c[7].checked = true; c[3].checked = true; }
+  if (k === 7 && !c[7].checked) { c[8].checked = false; c[9].checked = false; }
+  if (k === 3 && !c[3].checked) { c[8].checked = false; c[9].checked = false; }
   comexNota();
+}
+function comexNota() {
+  var n = $('uCxNota'), f = comexLeer(); if (!n) return;
+  n.textContent = comexHayAcceso(f) ? 'Entra con su mail de Google. Las pantallas destildadas no le aparecen.' : 'Sin nada tildado: no ve el módulo.';
 }
 /** Trae el acceso actual de la persona a Comex y habilita las casillas. */
 function comexCargarRol(mail) {
   if (!$('uCx0')) return;
   IMP.accesosLista().then(function (l) {
-    var m = String(mail || '').toLowerCase(), r = '';
-    (l || []).forEach(function (x) { if (x.email === m) r = x.rol; });
-    COMEX_ROL0 = r;
-    var f = comexFlags(r);
-    for (var k = 0; k < 4; k++) { $('uCx' + k).checked = !!f[k]; $('uCx' + k).disabled = false; }
+    var m = String(mail || '').toLowerCase(), x = null;
+    (l || []).forEach(function (y) { if (y.email === m) x = y; });
+    COMEX_ROL0 = x ? x.rol : '';
+    var f = x ? comexFlags(x.rol, x.pantallas, x.alta) : comexFlags('', null, false);
+    COMEX_ESTADO0 = f.join(',') + '|' + COMEX_ROL0;
+    f.forEach(function (v, k) { $('uCx' + k).checked = !!v; $('uCx' + k).disabled = false; });
     comexNota();
   }).catch(function (e) { $('uCxNota').textContent = 'No se pudo leer el acceso actual.'; toast(e.message || e); });
 }
@@ -4016,10 +4025,10 @@ function editarUsuario(n) {
   }
   COMEX_ROL0 = null;
   if (window.IMP && IMP.esAdmin && IMP.esAdmin()) {
+    var cx = function (k) { return '<label class="chk"><input type="checkbox" id="uCx' + k + '" disabled onchange="comexSync(' + k + ')">' + esc(COMEX_OPC[k]) + '</label>'; };
     h += '<div id="uComex" class="perm" style="margin-top:12px"><div class="p-tit" style="font-weight:700;margin-bottom:4px">Módulo Comex</div>' +
-         '<div class="chks">' + COMEX_OPC.map(function (o, k) {
-           return '<label class="chk"><input type="checkbox" id="uCx' + k + '" disabled onchange="comexSync(' + k + ')">' + esc(o[0]) + '</label>';
-         }).join('') + '</div>' +
+         '<div class="ped-sub" style="margin:6px 0 2px"><b>Qué pantallas ve</b></div><div class="chks">' + [0, 1, 2, 3, 4, 5].map(cx).join('') + '</div>' +
+         '<div class="ped-sub" style="margin:10px 0 2px"><b>Qué puede hacer</b></div><div class="chks">' + [6, 7, 8, 9].map(cx).join('') + '</div>' +
          '<div class="ped-sub" id="uCxNota">Cargando…</div></div>';
   }
   h += '<div class="acciones"><button class="btn sec" onclick="cerrarHoja()">Cerrar</button>' +
@@ -4112,8 +4121,12 @@ function guardarUsuario() {
   }).then(function (d) {
     var c = $('uCx0'), mail = String(EDIT.email || $('uMail').value).trim().toLowerCase();
     if (c && !c.disabled && COMEX_ROL0 !== null) {
-      var rol = comexRol(comexLeer());
-      if (rol !== COMEX_ROL0) return (rol ? IMP.accesoAsignar(mail, rol) : IMP.accesoQuitar(mail)).then(function () { return d; });
+      var f = comexLeer(), rol = comexRol(f);
+      if (f.join(',') + '|' + COMEX_ROL0 !== COMEX_ESTADO0 || (!comexHayAcceso(f) && COMEX_ROL0)) {
+        if (!comexHayAcceso(f)) return IMP.accesoQuitar(mail).then(function () { return d; });
+        var pant = COMEX_PANT.filter(function (k, i) { return f[i]; });
+        return IMP.accesoAsignar(mail, rol, pant, !!f[7]).then(function () { return d; });
+      }
     }
     return d;
   }).then(function (d) {

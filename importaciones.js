@@ -77,19 +77,30 @@ var IMP = (function () {
   function iniciar() {
     if (!activo()) return;
     Promise.resolve(pendiente).then(function () {
-      return rest('perfiles?select=rol,roles(es_admin,ve_dinero,puede_cargar)&user_id=eq.' + (ses && ses.uid));
+      return rest('perfiles?select=rol,pantallas,alta,roles(es_admin,ve_dinero,puede_cargar)&user_id=eq.' + (ses && ses.uid));
     }).then(function (p) {
       if (!p || !p.length) throw new Error('sin_perfil');
       var r = p[0].roles || {};
-      E.perm = { admin: !!r.es_admin, dinero: !!r.ve_dinero, cargar: !!r.puede_cargar };
+      E.perm = { admin: !!r.es_admin, dinero: !!r.ve_dinero, cargar: !!r.puede_cargar, alta: !!(r.es_admin || r.puede_cargar || p[0].alta), pant: p[0].pantallas || null };
       E.ok = true;
       $('tImport').hidden = false;
     }).catch(function () { E.ok = false; $('tImport').hidden = true; });
   }
+  // Pantallas que puede ver la persona (null = las que le da su rol). Caja y Mulc exigen además ver importes.
+  function ve(k) {
+    if (E.perm.admin) return true;
+    if ((k === 'caja' || k === 'mulc' || k === 'dash_mulc') && !E.perm.dinero) return false;
+    if (!E.perm.pant) return true;
+    return E.perm.pant.indexOf(k) >= 0;
+  }
+  function veDash() { return ve('dash_ops') || ve('dash_bcra') || ve('dash_mulc'); }
+  function solOk(k) { return k === 'dash' ? veDash() : ve(k); }
+  function primeraSol() { return ['dash', 'imp', 'caja', 'mulc'].filter(solOk)[0] || 'imp'; }
+  function subOk(k) { return ve('dash_' + k); }
   // Accesos a Comex (pantalla Usuarios): la tabla invitaciones decide quién puede entrar y con qué rol
   function esAdmin() { return !!(E.ok && E.perm.admin); }
   function accesosLista() { return rest('rpc/comex_accesos', { metodo: 'POST', cuerpo: {} }); }
-  function accesoAsignar(mail, rol) { return rest('rpc/comex_asignar', { metodo: 'POST', cuerpo: { p_email: mail, p_rol: rol } }); }
+  function accesoAsignar(mail, rol, pant, alta) { return rest('rpc/comex_asignar', { metodo: 'POST', cuerpo: { p_email: mail, p_rol: rol, p_pantallas: pant, p_alta: !!alta } }); }
   function accesoQuitar(mail) { return rest('rpc/comex_quitar', { metodo: 'POST', cuerpo: { p_email: mail } }); }
   function salir() {
     ses = null; pendiente = null; E.ok = false;
@@ -104,7 +115,7 @@ var IMP = (function () {
   // ------------------------------------------------------------ listado
   function abrir(sol) {
     if (sol) E.sol = sol; else if (!E.sol) E.sol = 'dash';
-    if ((E.sol === 'caja' || E.sol === 'mulc') && !E.perm.dinero) E.sol = 'dash';
+    if (!solOk(E.sol)) E.sol = primeraSol();
     var s = $('vImport');
     s.innerHTML = '<div class="vacio">Cargando…</div>';
     Promise.all([
@@ -136,7 +147,7 @@ var IMP = (function () {
     return '<div style="background:#1E3A5F;border-radius:14px;padding:14px;display:flex;align-items:center;gap:8px;margin:0 0 10px">' +
       '<div style="flex:1;min-width:0"><div style="font-size:26px;font-weight:800;line-height:1.1;color:#fff">Comex</div><div style="width:36px;height:3px;border-radius:2px;background:#fff;margin-top:5px;opacity:.9"></div></div>' +
       (extra || '').split('%BT%').join(bt) +
-      (E.perm.cargar ? '<button type="button" title="Nueva operación" aria-label="Nueva operación" style="' + bt + ';font-size:26px" onclick="IMP.nueva()">＋</button>' : '') +
+      (E.perm.alta ? '<button type="button" title="Nueva operación" aria-label="Nueva operación" style="' + bt + ';font-size:26px" onclick="IMP.nueva()">＋</button>' : '') +
       '<button type="button" title="Menú" aria-label="Menú" style="' + bt + ';font-size:22px" onclick="IMP.menu()">☰</button></div>';
   }
   // rezago: 60 días corridos desde la llegada a depósito fiscal; vence pronto: los 10 días anteriores
@@ -207,18 +218,19 @@ var IMP = (function () {
   // la navegación entre pantallas está en el menú (☰) de la franja; arriba ya no hay botones de solapas
   function solapas() { return ''; }
   function solapa(k) {
+    if (!solOk(k)) k = primeraSol();
     E.sol = k;
     if (k === 'imp') pintar(); else if (k === 'caja') caja(); else if (k === 'mulc') mulc(); else dash();
   }
   // ------------------------------------------------------------ dashboard
   var DSUB = 'ops';
   function subdash(act) {
-    var t = [['ops', 'Operaciones'], ['bcra', 'BCRA']].concat(E.perm.dinero ? [['mulc', 'MULC']] : []);
+    var t = [['ops', 'Operaciones'], ['bcra', 'BCRA'], ['mulc', 'MULC']].filter(function (k) { return subOk(k[0]); });
     return '<div style="display:flex;gap:6px;margin:0 0 8px">' + t.map(function (k) {
       return '<button class="chip' + (k[0] === act ? ' act' : '') + '" style="padding:4px 12px;font-size:13px;text-transform:none" onclick="IMP.dashSub(\'' + k[0] + '\')">' + k[1] + '</button>'; }).join('') + '</div>';
   }
   function dashSub(k) { DSUB = k; dash(); }
-  function dash() { E.sol = 'dash'; if (DSUB === 'mulc' && !E.perm.dinero) DSUB = 'ops'; if (DSUB === 'bcra') dashBcra(); else if (DSUB === 'mulc') dashMulc(); else dashOps(); }
+  function dash() { E.sol = 'dash'; if (!subOk(DSUB)) DSUB = ['ops', 'bcra', 'mulc'].filter(subOk)[0] || 'ops'; if (DSUB === 'bcra') dashBcra(); else if (DSUB === 'mulc') dashMulc(); else dashOps(); }
   function dashBcra() {
     E.sol = 'dash';
     var din = !!E.perm.dinero;
@@ -1780,8 +1792,8 @@ var IMP = (function () {
   // ------------------------------------------------------------ despachante (admin)
   function menu() {
     var op = 'display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 4px;border:0;border-top:1px solid var(--line,#d5deea);background:transparent;font-size:15px;font-weight:700;color:var(--accent,#3f5a80);cursor:pointer';
-    var pant = [['dash', '▦', 'Informes', 'Dashboards de operaciones, BCRA y MULC'], ['imp', '📦', 'Importaciones', 'Operaciones y su seguimiento']]
-      .concat(E.perm.dinero ? [['caja', '💲', 'Caja', 'Movimientos y saldos de las cajas'], ['mulc', '🏦', 'Mulc', 'Despachos y pagos del MULC']] : []);
+    var pant = [['dash', '▦', 'Informes', 'Dashboards de operaciones, BCRA y MULC'], ['imp', '📦', 'Importaciones', 'Operaciones y su seguimiento'],
+      ['caja', '💲', 'Caja', 'Movimientos y saldos de las cajas'], ['mulc', '🏦', 'Mulc', 'Despachos y pagos del MULC']].filter(function (k) { return solOk(k[0]); });
     var act = E.sol || 'dash';
     var h = '<h2 class="vt">Menú' + CRUZ + '</h2>' + pant.map(function (k) {
       var on = k[0] === act;
