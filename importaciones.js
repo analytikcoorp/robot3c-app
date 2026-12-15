@@ -145,7 +145,7 @@ var IMP = (function () {
     if (!o.estado || o.estado.nombre !== 'En depósito fiscal') return null;
     if (!o.fecha_arribo) return { t: 'Sin fecha de arribo a depósito fiscal · no se puede calcular el rezago', col: '#d98a00' };
     var d = diasEnDeposito(o), lim = new Date(Date.parse(o.fecha_arribo) + 60 * 864e5).toISOString().slice(0, 10), base = 'Arribo ' + fecha(o.fecha_arribo) + ' · ' + d + ' días';
-    if (d >= 60) return { t: base + ' · <b>En rezago</b> desde el ' + fecha(lim) + ' (' + (d - 60) + ' d. de rezago)', col: '#e5484d' };
+    if (d >= 60) return { t: base + ' · <b style="color:#8E3B46">En rezago</b> desde el ' + fecha(lim) + ' (' + (d - 60) + ' d. de rezago)', col: '#475569' };
     if (d >= 50) return { t: base + ' · <b>Rezago en ' + (60 - d) + ' d.</b> (' + fecha(lim) + ')', col: '#d98a00' };
     return { t: base + ' · rezago el ' + fecha(lim) + ' (faltan ' + (60 - d) + ' d.)', col: '' };
   }
