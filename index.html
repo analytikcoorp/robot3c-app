@@ -854,7 +854,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-15 · 11';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-15 · 12';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -869,7 +869,7 @@ var PUBLICADO_APP = (function () { var d = new Date(document.lastModified); retu
    Las direcciones llevan la misma versión que la lista del service worker (ARCHIVOS en
    sw.js): si no coinciden, la copia guardada no se usa y la app no abre sin internet. */
 var MODULOS = { proforma: 'proforma.js?v=01-37',
-                importaciones: 'importaciones.js?v=02-38',
+                importaciones: 'importaciones.js?v=02-39',
                 cajachica: 'cajachica.js?v=01-02' };
 var CARGADOS = {};
 function cargarModulo(nombre) {

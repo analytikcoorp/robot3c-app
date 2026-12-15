@@ -348,7 +348,7 @@ var IMP = (function () {
       var rot = function (k) { return ROT[norm(k)] || k; };
       var tot = { n: 0, prov: 0, imp: 0, fob: 0 }; orden.forEach(function (k) { tot.n += cats[k].ops.length; tot.prov += cats[k].prov; tot.imp += cats[k].imp; tot.fob += cats[k].fob; });
       var cuadro = function (ix, nom, n, pv, im, tot) {
-        var col = function (v) { return v > 0.01 ? 'var(--bad,#e5484d)' : 'inherit'; };
+        var col = function (v) { return v > 0.01 ? '#8E3B46' : 'inherit'; };
         return '<div' + (tot ? '' : ' onclick="IMP.dashIr(' + ix + ')"') + ' style="' + (tot ? 'grid-column:1/-1;background:var(--card-2,#f3f8ff);' : 'cursor:pointer;background:var(--card,#fff);') + 'border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;min-width:0">' +
           '<div style="font-size:12px;font-weight:700;color:#5b7fa8;overflow-wrap:anywhere">' + esc(nom) + '</div>' +
           '<div style="font-size:26px;font-weight:800;line-height:1.1;margin:2px 0 6px">' + n + '<span class="ped-sub" style="margin:0 0 0 6px;font-size:12px;font-weight:400">' + (n === 1 ? 'operación' : 'operaciones') + '</span></div>' +
@@ -374,7 +374,7 @@ var IMP = (function () {
           return '<div style="padding:8px 0;border-top:1px solid var(--line,#d5deea);cursor:pointer" onclick="IMP.ficha(\'' + o.id + '\')">' +
             '<div style="display:flex;gap:8px;align-items:baseline"><b>' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno || 'Sin OP')) + '</b><span style="flex:1;min-width:0;font-size:14px">' + esc(x.prov) + '</span>' + (din ? '<b>' + fmt(x.fob) + '</b>' : '') + '</div>' +
             (rz ? '<div class="ped-sub" style="margin:2px 0 0' + (rz.col ? ';color:' + rz.col : '') + '">' + rz.t + '</div>' : '') +
-            (din ? '<div class="ped-sub" style="margin:2px 0 0">Saldo proveedor <b style="color:' + (x.sp > 0.01 ? 'var(--bad,#e5484d)' : 'inherit') + '">' + fmt(x.sp) + '</b> · Saldo impuestos <b style="color:' + (x.si > 0.01 ? 'var(--bad,#e5484d)' : 'inherit') + '">' + fmt(x.si) + '</b></div>' : '') + '</div>';
+            (din ? '<div class="ped-sub" style="margin:2px 0 0">Saldo proveedor <b style="color:' + (x.sp > 0.01 ? '#8E3B46' : 'inherit') + '">' + fmt(x.sp) + '</b> · Saldo impuestos <b style="color:' + (x.si > 0.01 ? '#8E3B46' : 'inherit') + '">' + fmt(x.si) + '</b></div>' : '') + '</div>';
         }).join('');
         return '<div id="dxc' + ix + '" style="' + rec + '">' + cab + det + '</div>';
       }).join('');
