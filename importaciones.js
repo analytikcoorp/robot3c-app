@@ -2365,11 +2365,18 @@ var IMP = (function () {
     h += '<input class="buscar" placeholder="Buscar despacho, OP, proveedor, empresa o monto" value="' + esc(MC.q) + '" oninput="IMP.mulcBuscar(this.value)" id="mcQ">' +
       '<select style="width:100%;margin:6px 0" onchange="IMP.mulcFiltro(this.value)">' +
       [['pend', 'Con saldo pendiente'], ['pag', 'Pagados'], ['todos', 'Todos']].map(function (k) { return '<option value="' + k[0] + '"' + (MC.f === k[0] ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select>';
+    MC.ab = MC.ab || {};
     var listaH = grupos.length ? grupos.map(function (g) {
-      return '<div style="border:1px solid var(--line,#d5deea);border-radius:12px;padding:6px 8px;margin:8px 0;background:var(--card-2,#f3f8ff)">' +
-        '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:0 2px"><span style="min-width:0"><b style="font-size:14px;overflow-wrap:anywhere">' + esc(g.n) + '</b>' +
+      var abierto = !!q || !!qNum || !!MC.ab[g.k];
+      var fobT = 0, aplT = 0; g.xs.forEach(function (x) { fobT += Number(x.importe_fob) || 0; aplT += Number(x.aplicado) || 0; });
+      return '<div style="border:1px solid var(--line,#d5deea);border-radius:12px;padding:0;margin:8px 0;background:var(--card-2,#f3f8ff);overflow:hidden">' +
+        '<div role="button" aria-expanded="' + abierto + '" onclick="IMP.mulcGrupo(\'' + encodeURIComponent(g.k) + '\')" style="cursor:pointer;padding:10px 12px">' +
+        '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><span style="min-width:0"><b style="font-size:15px;overflow-wrap:anywhere">' + esc(g.n) + '</b>' +
         '<span class="ped-sub" style="margin:0;display:block">' + (g.trade ? 'Trade' : 'Proveedor directo') + ' · ' + g.xs.length + (g.xs.length === 1 ? ' despacho' : ' despachos') + '</span></span>' +
-        '<span class="ped-sub" style="margin:0;white-space:nowrap">pendiente <b>' + fmt(g.sg) + '</b></span></div>' +
+        '<span style="display:flex;align-items:center;gap:8px;white-space:nowrap"><span style="text-align:right"><span class="ped-sub" style="margin:0;display:block;font-size:11px">pendiente</span><b style="font-size:16px">' + fmt(g.sg) + '</b></span>' +
+        '<span style="font-size:16px;color:var(--text-secondary,#5b6b80)">' + (abierto ? '▾' : '▸') + '</span></span></div>' +
+        '<div class="ped-sub" style="margin:6px 0 0">FOB ' + fmt(fobT) + ' · aplicado ' + fmt(aplT) + '</div></div>' +
+        (abierto ? '<div style="padding:0 8px 8px">' : '') + (abierto ?
         g.xs.map(function (x) {
           var st = mulcEstado(x), a = Number(x.aplicado), emp = empDe(x);
           return '<div class="pedido" onclick="IMP.mulcVer(\'' + x.id + '\')" style="cursor:pointer;margin:4px 0">' +
@@ -2378,12 +2385,13 @@ var IMP = (function () {
             '<div class="ped-sub"><b>' + (x.op_texto ? 'OP ' + esc(x.op_texto) : 'Sin operación') + '</b>' + (x.proveedor ? ' · ' + esc(x.proveedor) : '') + (emp ? ' · <b>' + esc(emp) + '</b>' : '') + '</div>' +
             '<div class="ped-sub">' + esc(fecha(x.fecha_oficializacion)) + ' · ' + esc(x.cond_venta || '') + ' · FOB ' + fmt(x.importe_fob) + (a > 0 ? ' · pagado ' + fmt(a) : '') +
             ' · <b style="color:' + st[1] + '">' + st[0] + '</b></div></div>';
-        }).join('') + '</div>';
+        }).join('') + '</div>' : '') + '</div>';
     }).join('') : '<div class="vacio">No hay despachos para este filtro.</div>';
     // al escribir solo se redibuja la lista: el campo no se recrea, así el teclado numérico no se resetea
     if (soloLista && $('mcLista')) { $('mcLista').innerHTML = listaH; return; }
     $('vImport').innerHTML = h + '<div id="mcLista">' + listaH + '</div>';
   }
+  function mulcGrupo(k) { k = decodeURIComponent(k); MC.ab = MC.ab || {}; MC.ab[k] = !MC.ab[k]; mulcPintar(true); }
   function mulcBuscar(v) { MC.q = v; mulcPintar(true); }
   function mulcFiltro(v) { MC.f = v; mulcPintar(); }
   function mulcVer(id) {
@@ -2438,6 +2446,6 @@ var IMP = (function () {
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
            caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendBcra: pendBcra, cbAbrir: cbAbrir, cbFiltrar: cbFiltrar, cbPick: cbPick, cbCerrar: cbCerrar, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaBorrar: cajaBorrar,
-           cajaPdf: cajaPdf, cajaPdfRango: cajaPdfRango, cajaPdfGenerar: cajaPdfGenerar, cajaPdfCompartir: cajaPdfCompartir, mulc: mulc, mulcBuscar: mulcBuscar, mulcFiltro: mulcFiltro, mulcVer: mulcVer, mulcPagar: mulcPagar, mulcQuitar: mulcQuitar, mulcEditar: mulcEditar,
+           cajaPdf: cajaPdf, cajaPdfRango: cajaPdfRango, cajaPdfGenerar: cajaPdfGenerar, cajaPdfCompartir: cajaPdfCompartir, mulc: mulc, mulcBuscar: mulcBuscar, mulcGrupo: mulcGrupo, mulcFiltro: mulcFiltro, mulcVer: mulcVer, mulcPagar: mulcPagar, mulcQuitar: mulcQuitar, mulcEditar: mulcEditar,
            pendDest: pendDest, pendMas: pendMas, pendQuitar: pendQuitar, pendOk: pendOk, pendDescartar: pendDescartar, pendSug: pendSug };
 })();
