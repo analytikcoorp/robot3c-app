@@ -119,6 +119,7 @@ var IMP = (function () {
     if (!solOk(E.sol)) E.sol = primeraSol();
     var s = $('vImport');
     s.innerHTML = '<div class="vacio">Cargando…</div>';
+    cotCargar();
     Promise.all([
       rest('estados?select=id,nombre,orden,es_final,activo&order=orden'),
       rest('operaciones?select=id,op_numero,eta,etd,fecha_arribo,transporte,flete_interno,declarado_bcra,estado_id,estado:estados(nombre,orden,es_final),' +
@@ -149,7 +150,28 @@ var IMP = (function () {
       '<div style="flex:1;min-width:0"><div style="font-size:26px;font-weight:800;line-height:1.1;color:#fff">Comex</div><div style="width:36px;height:3px;border-radius:2px;background:#fff;margin-top:5px;opacity:.9"></div></div>' +
       (extra || '').split('%BT%').join(bt) +
       (E.perm.alta ? '<button type="button" title="Nueva operación" aria-label="Nueva operación" style="' + bt + ';font-size:26px" onclick="IMP.nueva()">＋</button>' : '') +
-      '<button type="button" title="Menú" aria-label="Menú" style="' + bt + ';font-size:22px" onclick="IMP.menu()">☰</button></div>';
+      '<button type="button" title="Menú" aria-label="Menú" style="' + bt + ';font-size:22px" onclick="IMP.menu()">☰</button></div>' +
+      '<div id="cotStrip" style="margin:-4px 0 10px">' + cotHtml() + '</div>';
+  }
+  // cotización del dólar: oficial (minorista) y Banco Nación divisa. La función 'cotizaciones' trae los valores y los guarda; acá solo se leen
+  var COT = { d: null, t: 0 };
+  function cotHtml() {
+    if (!COT.d || !COT.d.length) return '';
+    var nom = { oficial: 'Dólar oficial', bna_divisa: 'BNA divisa' }, ord = ['oficial', 'bna_divisa'];
+    var ch = 'flex:1 1 150px;min-width:0;border:1px solid var(--line,#d5deea);border-radius:10px;background:var(--card,#fff);padding:5px 9px;font-size:12px;line-height:1.35';
+    return '<div style="display:flex;gap:6px;flex-wrap:wrap">' + ord.map(function (f) {
+      var x = COT.d.filter(function (r) { return r.fuente === f; })[0]; if (!x) return '';
+      return '<div style="' + ch + '"><div style="font-weight:700;color:#5b7fa8;font-size:11px;letter-spacing:.04em;text-transform:uppercase">' + nom[f] + ' · ' + esc(String(x.fecha).split('-').reverse().slice(0, 2).join('/')) + '</div>' +
+        '<div>Compra <b>' + fmt(x.compra) + '</b> · Venta <b>' + fmt(x.venta) + '</b></div></div>';
+    }).join('') + '</div>';
+  }
+  function cotPintar() { var e = $('cotStrip'); if (e) e.innerHTML = cotHtml(); }
+  function cotCargar() {
+    if (Date.now() - COT.t < 120000) return;
+    COT.t = Date.now();
+    rest('v_cotizaciones?select=fuente,fecha,compra,venta').then(function (r) { COT.d = r || []; cotPintar(); }).catch(function () {});
+    fetch(CONFIG.supabase_url + '/functions/v1/cotizaciones', { method: 'POST', headers: { apikey: CONFIG.supabase_key, 'Content-Type': 'application/json' }, body: '{}' })
+      .then(function () { return rest('v_cotizaciones?select=fuente,fecha,compra,venta'); }).then(function (r) { COT.d = r || []; cotPintar(); }).catch(function () {});
   }
   // rezago: 60 días corridos desde la llegada a depósito fiscal; vence pronto: los 10 días anteriores
   function diasEnDeposito(o) {
