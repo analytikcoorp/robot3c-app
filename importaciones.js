@@ -136,11 +136,11 @@ var IMP = (function () {
   // rezago: 60 días corridos desde la llegada a depósito fiscal; vence pronto: los 10 días anteriores
   function diasEnDeposito(o) {
     if (!o.estado || o.estado.nombre !== 'En depósito fiscal') return null;
-    if (!o.fecha_arribo) return 0;
+    if (!o.fecha_arribo) return null;
     var hoy = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
     return Math.max(0, Math.floor((Date.parse(hoy) - Date.parse(o.fecha_arribo)) / 864e5));
   }
-  function catRezago(o) { var d = diasEnDeposito(o); return d == null ? null : d >= 60 ? 'rez' : d >= 50 ? 'pron' : 'dep'; }
+  function catRezago(o) { if (o.estado && o.estado.nombre === 'En depósito fiscal' && !o.fecha_arribo) return 'sinf'; var d = diasEnDeposito(o); return d == null ? null : d >= 60 ? 'rez' : d >= 50 ? 'pron' : 'dep'; }
   // lo más urgente de una operación para la franja y el título de la tarjeta; lo otro queda como dato secundario
   function urgenciaOp(o) {
     var opId = o.id, x = (E.pz || {})[opId], z = x ? pzTxt(x) : null, d = diasEnDeposito(o), bc = null, main = null;
@@ -149,6 +149,7 @@ var IMP = (function () {
     else if (z && z.d < 0) main = { t: (z.alm ? 'Almac. vencido' : 'Aduana vencida'), col: z.col };
     else if (d != null && d >= 50) main = { t: 'Rezago en ' + (60 - d) + ' d.', col: '#d98a00' };
     else if (z) main = { t: (z.alm ? 'Almac. ' : 'Aduana ') + (z.d === 0 ? 'vence hoy' : z.d + ' d.h.'), col: z.col };
+    if (!main && catRezago(o) === 'sinf') main = { t: 'Sin fecha de arribo', col: '#d98a00' };
     if (main) return { t: main.t, col: main.col, t2: bc ? bc.t : '', col2: bc ? bc.col : '' };
     if (bc) return { t: bc.t, col: bc.col, t2: '', col2: '' };
     return { t: '', col: 'var(--line,#d5deea)', t2: '', col2: '' };
@@ -159,6 +160,7 @@ var IMP = (function () {
     if (d != null && d >= 60) return [0, -d];
     if (x && Number(x.dias_restantes) < 0) return [1, Number(x.dias_restantes)];
     if (d != null && d >= 50) return [2, -d];
+    if (catRezago(o) === 'sinf') return [2, 0];
     return [3, 0];
   }
   function bcraMarca(opId) {
@@ -436,7 +438,7 @@ var IMP = (function () {
   }
   // resumen de depósito fiscal: cada cuadro filtra la lista (tocarlo de nuevo la libera)
   function resumenRez() {
-    var n = { rez: 0, pron: 0, dep: 0 };
+    var n = { rez: 0, pron: 0, dep: 0, sinf: 0 };
     (E.ops || []).forEach(function (o) { var c = catRezago(o); if (c) n[c]++; });
     var cu = function (k, num, tit, col) {
       var on = E.res === k;
@@ -444,7 +446,8 @@ var IMP = (function () {
         '<div style="font-size:22px;font-weight:800;color:' + col + '">' + num + '</div><div class="ped-sub" style="margin:0;font-size:11px">' + tit + '</div></div>';
     };
     return '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 8px">' +
-      cu('rez', n.rez, 'En rezago', '#e5484d') + cu('pron', n.pron, 'Vence pronto', '#d98a00') + cu('dep', n.dep, 'En depósito', 'var(--accent,#3f5a80)') + '</div>';
+      cu('rez', n.rez, 'En rezago', '#e5484d') + cu('pron', n.pron, 'Vence pronto', '#d98a00') + cu('dep', n.dep, 'En depósito', 'var(--accent,#3f5a80)') + '</div>' +
+      (n.sinf ? '<div role="button" onclick="IMP.resFiltro(\'sinf\')" style="cursor:pointer;margin:-2px 0 8px;padding:6px 10px;border-radius:10px;border:' + (E.res === 'sinf' ? '2px' : '1px') + ' solid #d98a00;color:#d98a00;font-size:13px;font-weight:700">' + n.sinf + (n.sinf === 1 ? ' operación en depósito sin fecha de arribo' : ' operaciones en depósito sin fecha de arribo') + ' · no se puede calcular el rezago</div>' : '');
   }
   function resFiltro(k) { E.res = E.res === k ? null : k; pintar(); }
   function filtrar(f) { E.filtro = f; E.filtrosAbiertos = false; pintar(); }
