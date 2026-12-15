@@ -94,7 +94,16 @@ function sincronizarArchivos() {
       else if (e.nombre !== a.nombre || (e.carpeta || '') !== (a.carpeta || '') || new Date(e.modificado_en).getTime() !== new Date(a.mod).getTime())
         api_('documentos?id=eq.' + e.id, 'patch', fila);
     });
-    if (nuevos.length) api_('documentos', 'post', nuevos);
+    // un archivo ya registrado (en esta u otra operación, por ejemplo una carpeta compartida por dos OP) no se vuelve a cargar
+    if (nuevos.length) {
+      var ya = {};
+      for (var k = 0; k < nuevos.length; k += 40) {
+        var ids = nuevos.slice(k, k + 40).map(function (f) { return f.drive_file_id; });
+        (api_('documentos?drive_file_id=in.(' + ids.join(',') + ')&select=drive_file_id') || []).forEach(function (x) { ya[x.drive_file_id] = true; });
+      }
+      nuevos = nuevos.filter(function (f) { return !ya[f.drive_file_id]; });
+      if (nuevos.length) api_('documentos', 'post', nuevos);
+    }
     var borrar = ex.filter(function (x) { return !vistos[x.drive_file_id]; }).map(function (x) { return x.id; });
     if (borrar.length) api_('documentos?id=in.(' + borrar.join(',') + ')', 'delete');
     api_('operaciones?id=eq.' + op.id, 'patch', { drive_folder_id: carpeta.getId(), drive_folder_url: carpeta.getUrl(), drive_sync_en: new Date().toISOString() });
