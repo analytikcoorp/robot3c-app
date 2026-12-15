@@ -854,7 +854,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-15 · 15';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-15 · 16';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -3942,22 +3942,44 @@ function porGrupo(lista, deQueGrupo) {
   });
   return orden.map(function (g) { return { titulo: g, items: cajas[g] }; });
 }
-var COMEX_ROLES = [['', 'Sin acceso'], ['consulta', 'Consulta'], ['operador', 'Operador'], ['finanzas', 'Finanzas'], ['admin', 'Administrador']];
+var COMEX_OPC = [['Entra a Comex: Informes e Importaciones (ver operaciones)'], ['Carga y edita operaciones, pagos y archivos'],
+                 ['Ve importes, Caja y MULC'], ['Administra: Mailing, Parámetros, da accesos y elimina']];
 var COMEX_ROL0 = null;
-function comexRolNombre(r) { for (var i = 0; i < COMEX_ROLES.length; i++) if (COMEX_ROLES[i][0] === r) return COMEX_ROLES[i][1]; return ''; }
-function comexRolClave(t) {
-  t = String(t || '').trim().toLowerCase();
-  for (var i = 0; i < COMEX_ROLES.length; i++) if (COMEX_ROLES[i][1].toLowerCase() === t || COMEX_ROLES[i][0] === t && t) return COMEX_ROLES[i][0];
-  return undefined;
+function comexFlags(r) {
+  var m = { consulta: [1, 0, 0, 0], operador: [1, 1, 0, 0], consulta_importes: [1, 0, 1, 0], finanzas: [1, 1, 1, 0], admin: [1, 1, 1, 1] };
+  return m[r] || [0, 0, 0, 0];
 }
-/** Trae el acceso actual de la persona a Comex y habilita el campo. */
+function comexRol(f) {
+  if (!f[0]) return '';
+  if (f[3]) return 'admin';
+  return f[1] ? (f[2] ? 'finanzas' : 'operador') : (f[2] ? 'consulta_importes' : 'consulta');
+}
+function comexLeer() { return [0, 1, 2, 3].map(function (k) { return $('uCx' + k).checked ? 1 : 0; }); }
+function comexNota() {
+  var r = comexRol(comexLeer()), n = $('uCxNota');
+  if (n) n.textContent = r ? 'Entra con su mail de Google. Administrar incluye todo lo demás.' : 'Sin acceso: no ve el módulo.';
+}
+/** Tildar algo más tilda "Entra"; destildar "Entra" saca todo; administrar incluye todo. */
+function comexSync(k) {
+  var c = [0, 1, 2, 3].map(function (i) { return $('uCx' + i); });
+  if (k === 0 && !c[0].checked) { c[1].checked = c[2].checked = c[3].checked = false; }
+  if (k === 3 && c[3].checked) { c[0].checked = c[1].checked = c[2].checked = true; }
+  if (k > 0 && c[k].checked) c[0].checked = true;
+  if (k === 3 && !c[3].checked) { /* queda con lo que tenía tildado */ }
+  if (k !== 3 && c[3].checked && (!c[1].checked || !c[2].checked || !c[0].checked)) c[3].checked = false;
+  comexNota();
+}
+/** Trae el acceso actual de la persona a Comex y habilita las casillas. */
 function comexCargarRol(mail) {
-  var c = $('uComexRol'); if (!c) return;
+  if (!$('uCx0')) return;
   IMP.accesosLista().then(function (l) {
     var m = String(mail || '').toLowerCase(), r = '';
     (l || []).forEach(function (x) { if (x.email === m) r = x.rol; });
-    COMEX_ROL0 = r; c.value = comexRolNombre(r); c.placeholder = 'Sin acceso'; c.disabled = false;
-  }).catch(function (e) { c.placeholder = 'No se pudo leer'; toast(e.message || e); });
+    COMEX_ROL0 = r;
+    var f = comexFlags(r);
+    for (var k = 0; k < 4; k++) { $('uCx' + k).checked = !!f[k]; $('uCx' + k).disabled = false; }
+    comexNota();
+  }).catch(function (e) { $('uCxNota').textContent = 'No se pudo leer el acceso actual.'; toast(e.message || e); });
 }
 function editarUsuario(n) {
   var p = n < 0 ? { nombre: '', email: '', rol: 'usuario', informes: '', automaticos: '',
@@ -3994,12 +4016,11 @@ function editarUsuario(n) {
   }
   COMEX_ROL0 = null;
   if (window.IMP && IMP.esAdmin && IMP.esAdmin()) {
-    h += '<div id="uComex"><label>Módulo Comex</label>' +
-         '<input id="uComexRol" list="uComexL" autocomplete="off" placeholder="Cargando…" disabled>' +
-         '<datalist id="uComexL">' + COMEX_ROLES.map(function (r) { return '<option value="' + r[1] + '">'; }).join('') + '</datalist>' +
-         '<div class="ped-sub">Elegí o escribí. Consulta: mira operaciones sin importes. Operador: además carga y edita. ' +
-         'Finanzas: operador con importes, Caja y MULC. Administrador: todo, incluido dar accesos. ' +
-         'Sin acceso: no ve el módulo. La persona entra con su mail de Google.</div></div>';
+    h += '<div id="uComex" class="perm" style="margin-top:12px"><div class="p-tit" style="font-weight:700;margin-bottom:4px">Módulo Comex</div>' +
+         '<div class="chks">' + COMEX_OPC.map(function (o, k) {
+           return '<label class="chk"><input type="checkbox" id="uCx' + k + '" disabled onchange="comexSync(' + k + ')">' + esc(o[0]) + '</label>';
+         }).join('') + '</div>' +
+         '<div class="ped-sub" id="uCxNota">Cargando…</div></div>';
   }
   h += '<div class="acciones"><button class="btn sec" onclick="cerrarHoja()">Cerrar</button>' +
        '<button class="btn" id="bGuardar" onclick="guardarUsuario()">Guardar</button></div>';
@@ -4089,10 +4110,9 @@ function guardarUsuario() {
     carpetas: car.length === (USU.carpetas || []).length && car.length ? '*' : car,
     tableros: tab.length === (USU.tableros || []).length && tab.length ? '*' : tab
   }).then(function (d) {
-    var c = $('uComexRol'), mail = String(EDIT.email || $('uMail').value).trim().toLowerCase();
+    var c = $('uCx0'), mail = String(EDIT.email || $('uMail').value).trim().toLowerCase();
     if (c && !c.disabled && COMEX_ROL0 !== null) {
-      var rol = comexRolClave(c.value);
-      if (rol === undefined) throw new Error('Comex: elegí una de las opciones (Sin acceso, Consulta, Operador, Finanzas o Administrador)');
+      var rol = comexRol(comexLeer());
       if (rol !== COMEX_ROL0) return (rol ? IMP.accesoAsignar(mail, rol) : IMP.accesoQuitar(mail)).then(function () { return d; });
     }
     return d;
