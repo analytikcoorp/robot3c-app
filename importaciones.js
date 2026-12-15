@@ -140,6 +140,15 @@ var IMP = (function () {
     var hoy = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
     return Math.max(0, Math.floor((Date.parse(hoy) - Date.parse(o.fecha_arribo)) / 864e5));
   }
+  // datos de rezago de una operación en depósito fiscal: arribo, días corridos y fecha en que entra en rezago (60 días desde el arribo)
+  function rezagoDatos(o) {
+    if (!o.estado || o.estado.nombre !== 'En depósito fiscal') return null;
+    if (!o.fecha_arribo) return { t: 'Sin fecha de arribo a depósito fiscal · no se puede calcular el rezago', col: '#d98a00' };
+    var d = diasEnDeposito(o), lim = new Date(Date.parse(o.fecha_arribo) + 60 * 864e5).toISOString().slice(0, 10), base = 'Arribo ' + fecha(o.fecha_arribo) + ' · ' + d + ' días';
+    if (d >= 60) return { t: base + ' · <b>En rezago</b> desde el ' + fecha(lim) + ' (' + (d - 60) + ' d. de rezago)', col: '#e5484d' };
+    if (d >= 50) return { t: base + ' · <b>Rezago en ' + (60 - d) + ' d.</b> (' + fecha(lim) + ')', col: '#d98a00' };
+    return { t: base + ' · rezago el ' + fecha(lim) + ' (faltan ' + (60 - d) + ' d.)', col: '' };
+  }
   function catRezago(o) { if (o.estado && o.estado.nombre === 'En depósito fiscal' && !o.fecha_arribo) return 'sinf'; var d = diasEnDeposito(o); return d == null ? null : d >= 60 ? 'rez' : d >= 50 ? 'pron' : 'dep'; }
   // lo más urgente de una operación para la franja y el título de la tarjeta; lo otro queda como dato secundario
   function urgenciaOp(o) {
@@ -349,15 +358,7 @@ var IMP = (function () {
       var pzL = Object.keys(E.pz || {}).map(function (k) { return E.pz[k]; }).sort(function (a, b) { return a.dias_restantes - b.dias_restantes; });
       var sinArr = E.ops.filter(function (o) { return o.estado && o.estado.orden === 60 && !(E.pz || {})[o.id]; });
       var opx = function (id) { return E.ops.filter(function (o) { return o.id === id; })[0]; };
-      var bloquePz = (pzL.length || sinArr.length) ? '<div style="' + tit + ';margin:8px 0 6px">Plazos de aduana</div><div style="' + rec + ';margin:0 0 6px">' +
-        pzL.map(function (x) {
-          var z = pzTxt(x), o = opx(x.operacion_id) || {}, p = o.pedido || {};
-          return '<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line,#d5deea);cursor:pointer" onclick="IMP.ficha(\'' + x.operacion_id + '\')">' +
-            '<span style="flex:1;min-width:0"><b>OP ' + esc(x.op_numero || '') + '</b><span class="ped-sub" style="margin:0;display:block">' + esc(z.que) + ' · ' + fecha(x.vence) + (x.multa_estimada_usd != null ? ' · multa est. USD ' + fmt(Number(x.multa_estimada_usd)) : '') + '</span></span>' +
-            '<span class="badge" style="background:' + z.col + ';color:#fff;white-space:nowrap">' + (z.d < 0 ? 'vencido ' + Math.abs(z.d) + ' d.h.' : z.d === 0 ? 'vence hoy' : z.d + ' d.h.') + '</span></div>';
-        }).join('') +
-        (sinArr.length ? '<div class="ped-sub" style="margin:8px 0 0">Sin fecha de arribo a depósito fiscal (no corre el plazo): ' + sinArr.map(function (o) { return '<a href="#" onclick="IMP.ficha(\'' + o.id + '\');return false">OP ' + esc(o.op_numero || '') + '</a>'; }).join(', ') + '</div>' : '') +
-        '</div><div class="ped-sub" style="margin:0 2px 8px">d.h. = días hábiles administrativos. 15 desde el arribo a depósito fiscal (25 con «ignorando contenido»); la IDA4 abre 1 mes (terrestre/aérea) o 3 (marítima). Vencido el plazo: multa 1% del valor en aduana y rezago.</div>' : '';
+      var bloquePz = '';
       var h = cabComex() + solapas('dash') + subdash('ops') + bloquePz +
         '<div style="' + tit + ';margin:8px 0 6px">Operaciones vigentes</div>' +
         '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">' +
@@ -369,10 +370,10 @@ var IMP = (function () {
         var cab = '<div style="display:flex;align-items:center;gap:8px;cursor:pointer" onclick="IMP.dashAbrir(\'' + esc(k).replace(/'/g, '') + '\')"><span style="flex:1;font-weight:800;font-size:15px">' + esc(rot(k)) + ' · ' + c.ops.length + '</span>' +
           (din ? '<span class="ped-sub" style="margin:0">Prov. ' + fmt(c.prov) + ' · Imp. ' + fmt(c.imp) + '</span>' : '') + '<span>' + (DX_ABIERTAS[k] === false ? '▸' : '▾') + '</span></div>';
         var det = DX_ABIERTAS[k] === false ? '' : c.ops.sort(function (a, b) { return (a.o.eta || '9999') < (b.o.eta || '9999') ? -1 : 1; }).map(function (x) {
-          var o = x.o;
+          var o = x.o, rz = rezagoDatos(o);
           return '<div style="padding:8px 0;border-top:1px solid var(--line,#d5deea);cursor:pointer" onclick="IMP.ficha(\'' + o.id + '\')">' +
             '<div style="display:flex;gap:8px;align-items:baseline"><b>' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno || 'Sin OP')) + '</b><span style="flex:1;min-width:0;font-size:14px">' + esc(x.prov) + '</span>' + (din ? '<b>' + fmt(x.fob) + '</b>' : '') + '</div>' +
-            '<div class="ped-sub" style="margin:2px 0 0">' + esc(x.prod) + '</div>' +
+            (rz ? '<div class="ped-sub" style="margin:2px 0 0' + (rz.col ? ';color:' + rz.col : '') + '">' + rz.t + '</div>' : '') +
             (din ? '<div class="ped-sub" style="margin:2px 0 0">Saldo proveedor <b style="color:' + (x.sp > 0.01 ? 'var(--bad,#e5484d)' : 'inherit') + '">' + fmt(x.sp) + '</b> · Saldo impuestos <b style="color:' + (x.si > 0.01 ? 'var(--bad,#e5484d)' : 'inherit') + '">' + fmt(x.si) + '</b></div>' : '') + '</div>';
         }).join('');
         return '<div id="dxc' + ix + '" style="' + rec + '">' + cab + det + '</div>';
