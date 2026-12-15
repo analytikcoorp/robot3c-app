@@ -30,6 +30,7 @@ function api_(ruta, metodo, cuerpo) {
 }
 
 function numero_(op) { var m = String(op || '').match(/\d{4,7}/); return m ? m[0] : null; }
+function numeros_(op) { return String(op || '').match(/\d{4,7}/g) || []; }   // una operación puede tener varios números ("15630 / 15397")
 
 // Índice nº de OP -> carpeta, recorriendo la unidad hacia abajo (la búsqueda de Drive solo mira un nivel).
 // Se arma una sola vez por corrida y solo si hace falta.
@@ -78,7 +79,7 @@ function sincronizarArchivos() {
     var op = ops[i], num = numero_(op.op_numero), carpeta = null;
     if (!num) continue;
     try { if (op.drive_folder_id) carpeta = DriveApp.getFolderById(op.drive_folder_id); } catch (e) { carpeta = null; }
-    if (!carpeta) carpeta = buscarCarpeta_(num);
+    if (!carpeta) numeros_(op.op_numero).forEach(function (n) { if (!carpeta) carpeta = buscarCarpeta_(n); });
     if (!carpeta) { api_('operaciones?id=eq.' + op.id, 'patch', { drive_sync_en: new Date().toISOString() }); continue; }
 
     var archivos = []; listar_(carpeta, '', 0, archivos);
