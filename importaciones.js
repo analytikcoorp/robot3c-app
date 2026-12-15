@@ -136,6 +136,7 @@ var IMP = (function () {
     return '<div style="background:#1E3A5F;border-radius:14px;padding:14px;display:flex;align-items:center;gap:8px;margin:0 0 10px">' +
       '<div style="flex:1;min-width:0"><div style="font-size:26px;font-weight:800;line-height:1.1;color:#fff">Comex</div><div style="width:36px;height:3px;border-radius:2px;background:#fff;margin-top:5px;opacity:.9"></div></div>' +
       (extra || '').split('%BT%').join(bt) +
+      (E.perm.cargar ? '<button type="button" title="Nueva operación" aria-label="Nueva operación" style="' + bt + ';font-size:26px" onclick="IMP.nueva()">＋</button>' : '') +
       '<button type="button" title="Menú" aria-label="Menú" style="' + bt + ';font-size:22px" onclick="IMP.menu()">☰</button></div>';
   }
   // rezago: 60 días corridos desde la llegada a depósito fiscal; vence pronto: los 10 días anteriores
@@ -410,7 +411,7 @@ var IMP = (function () {
       E.estados.filter(function (x) { return x.activo; }).map(function (x) { return [x.id, x.nombre]; }));
     var nombreFiltro = (chips.filter(function (c) { return c[0] === E.filtro; })[0] || ['', 'En curso'])[1];
     E.sol = 'imp';
-    var h = cabComex(E.perm.cargar ? '<button type="button" title="Nueva operación" aria-label="Nueva operación" style="%BT%;font-size:26px" onclick="IMP.nueva()">＋</button>' : '') + solapas('imp') + resumenRez() +
+    var h = cabComex() + solapas('imp') + resumenRez() +
       '<input class="buscar" id="impQ" placeholder="Buscar OP, producto o proveedor" value="' + esc(E.q) + '" ' +
       'oninput="IMP.buscar(this.value)">' +
       '<div style="background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0">' +
