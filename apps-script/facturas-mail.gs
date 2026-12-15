@@ -136,7 +136,36 @@ function guardarArchivosApp() {
   });
 }
 
-function ciclo() { procesarFacturas(); guardarComprobantes(); guardarArchivosApp(); }
+// Fechas de transporte: lee los mails nuevos de Plus Cargo (salida y arribo a puerto) y actualiza ETD/ETA de la op.
+// El servidor no pisa una fecha firme con una tentativa, no repite un mail ya procesado y lo deja anotado en la op.
+// Si un mail avisa cambio de buque o de salida pero sin fecha escrita (viene en una imagen), manda un aviso para revisarlo a mano.
+function fechasTransporte() {
+  var url = prop_('FACTURAS_URL').replace('facturas-mail', 'fechas-transporte');
+  var hilos = GmailApp.search('from:pluscargocordoba.com.ar newer_than:3d', 0, 20), mensajes = [];
+  hilos.forEach(function (h) { h.getMessages().forEach(function (m) {
+    if (/@pluscargocordoba\.com\.ar>?\s*$/i.test(m.getFrom().trim()))
+      mensajes.push({ id: m.getId(), fecha: m.getDate().toISOString(), de: m.getFrom(), asunto: m.getSubject(), cuerpo: m.getPlainBody().slice(0, 6000) });
+  }); });
+  if (!mensajes.length) return;
+  var r = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    payload: JSON.stringify({ token: prop_('FACTURAS_TOKEN'), accion: 'aplicar', mensajes: mensajes }) });
+  var d; try { d = JSON.parse(r.getContentText()); } catch (e) { Logger.log(r.getContentText()); return; }
+  if (!d.ok) { Logger.log(r.getContentText()); return; }
+  if (d.avisos && d.avisos.length) enviarPush_(d.avisos, d.destinatarios);
+  // cambio de buque o de salida sin fecha en el texto: avisar una sola vez por mail
+  var vistos = (prop_('FECHAS_AVISADOS') || '').split(',').filter(String), nuevos = [];
+  (d.resultados || []).forEach(function (x, i) {
+    var m = mensajes[i];
+    if (x.resultado === 'sin fechas de salida o arribo' && /buque|zarpe|salida/i.test(m.cuerpo.split(/\n\s*\*?(De|From):/i)[0]) && vistos.indexOf(m.id) < 0) {
+      var op = (m.asunto.match(/\bop\.?\s*(\d{5})\b/i) || [])[1];
+      if (op) { nuevos.push(m.id); }
+      if (op) enviarPush_([{ clave: 'ft' + m.id, titulo: 'Plus Cargo: revisar fechas', texto: 'OP ' + op + ': avisan cambio de buque o salida sin fecha escrita. Mirá la imagen del mail y cargá la fecha.' }], d.destinatarios);
+    }
+  });
+  if (nuevos.length) PropertiesService.getScriptProperties().setProperty('FECHAS_AVISADOS', vistos.concat(nuevos).slice(-200).join(','));
+}
+
+function ciclo() { procesarFacturas(); guardarComprobantes(); guardarArchivosApp(); try { fechasTransporte(); } catch (e) { Logger.log('fechasTransporte: ' + e); } }
 
 // Plazos de aduana: avisos a 10, 5 y 2 días hábiles, el día del vencimiento y al vencer. El servidor decide qué avisar y no repite; solo corre en días hábiles.
 function avisarPlazos() {
