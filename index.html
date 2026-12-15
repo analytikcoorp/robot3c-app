@@ -854,7 +854,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-15 · 1';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-15 · 2';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -2414,14 +2414,26 @@ function cargarTablero() {
    iframe, así que con un tablero corto devolvía "una pantalla" y quedaba un hueco abajo. Se
    mide el body y, por si el tablero usa html,body{height:100%}, también hasta dónde llega
    el último hijo. */
+/* Además del alto, avisa qué local está elegido. Por local tiene su propio selector adentro
+   del tablero (<select id="loc">), y como el iframe es de origen "null" la app no puede
+   leerlo: tiene que contarlo él. Sirve para que el PDF salga del local que se está mirando y
+   no siempre de todos (15/12/2026, pedido de Ana). */
 var MEDIDOR_ALTO =
   '<scr' + 'ipt>(function(){function m(){var d=document,b=d.body;if(!b)return;' +
   'var a=Math.max(b.scrollHeight,b.offsetHeight),y=(d.documentElement.scrollTop||b.scrollTop||0),i,r;' +
   'for(i=0;i<b.children.length;i++){r=b.children[i].getBoundingClientRect();' +
   'if(r.bottom+y>a)a=r.bottom+y;}' +
   'try{parent.postMessage({tablero:"alto",alto:Math.ceil(a)+8},"*");}catch(e){}}' +
-  'if(document.readyState==="complete")m();else addEventListener("load",m);' +
-  'addEventListener("resize",m);setTimeout(m,400);setTimeout(m,1500);})();</scr' + 'ipt>';
+  'function L(){var s=document.getElementById("loc");if(!s)return;' +
+  'try{parent.postMessage({tablero:"local",valor:String(s.value||""),' +
+  'texto:s.selectedIndex>=0?String(s.options[s.selectedIndex].text||""):""},"*");}catch(e){}}' +
+  'if(document.readyState==="complete"){m();L();}else addEventListener("load",function(){m();L();});' +
+  'addEventListener("resize",m);setTimeout(m,400);setTimeout(m,1500);' +
+  'addEventListener("change",function(e){if(e.target&&e.target.id==="loc")' +
+  'setTimeout(function(){L();m();},80);},true);})();</scr' + 'ipt>';
+
+/* Qué local tiene elegido cada tablero, según lo que el propio tablero avisó. */
+var SEL_LOCAL = {};
 
 var IFRAMES_TAB = ['fMes', 'fBancos', 'fHoy', 'fMp', 'fCheques', 'fPagos', 'fTarjMay'];
 
@@ -2481,10 +2493,18 @@ function meterTablero(id, html) {
    puede falsificar desde otra ventana. Del mensaje se usa un solo número, y acotado. */
 window.addEventListener('message', function (e) {
   var d = e.data;
-  if (!d || d.tablero !== 'alto') return;
+  if (!d || (d.tablero !== 'alto' && d.tablero !== 'local')) return;
   for (var i = 0; i < IFRAMES_TAB.length; i++) {
     var f = $(IFRAMES_TAB[i]);
     if (f && e.source === f.contentWindow) {
+      if (d.tablero === 'local') {
+        // Se guarda recortado: es texto que viene de adentro del iframe y solo se usa para
+        // volver a elegir la misma opción y para el nombre del archivo.
+        var cl = CLAVE_DE_IFRAME[IFRAMES_TAB[i]] || '';
+        if (cl) SEL_LOCAL[cl] = { valor: String(d.valor || '').slice(0, 80),
+                                  texto: String(d.texto || '').slice(0, 80) };
+        return;
+      }
       var alto = Number(d.alto) || 0;
       if (alto < 60 || alto > 30000) return;     // un alto absurdo no se toca
       f.style.height = alto + 'px';
@@ -2991,15 +3011,30 @@ function htmlTablero(clave) {
    Como desde afuera no se puede leer el DOM de un iframe de origen "null", se le agrega un
    pedacito que manda el HTML ya dibujado por postMessage —el mismo camino que ya usa el
    medidor de alto—. Lo que vuelve es HTML plano y sin vida, y ESO es lo que se dibuja. */
-function avisoHtml(marca) {
-  return '<scr' + 'ipt>(function(){var m=' + JSON.stringify(marca) + ';' +
+function avisoHtml(marca, local) {
+  // Antes de sacar la foto se vuelve a elegir el local que está en pantalla y se dispara el
+  // "change", que es lo que el tablero escucha para redibujarse. Sin esto el PDF salía
+  // siempre con todos los locales, mirara lo que mirara Ana (15/12/2026).
+  return '<scr' + 'ipt>(function(){var m=' + JSON.stringify(marca) + ',v=' +
+    (local ? JSON.stringify(String(local)) : 'null') + ';' +
     'function e(){try{parent.postMessage({tablero:"pdf",marca:m,' +
     'html:document.documentElement.outerHTML},"*");}catch(x){}}' +
-    'if(document.readyState==="complete")setTimeout(e,350);' +
-    'else addEventListener("load",function(){setTimeout(e,350);});})();</scr' + 'ipt>';
+    'function s(){var el=v==null?null:document.getElementById("loc");' +
+    'if(el&&el.value!==v){el.value=v;' +
+    'try{el.dispatchEvent(new Event("change",{bubbles:true}));}catch(x){}}' +
+    // No alcanza con el .value: html2canvas dibuja el desplegable leyendo el atributo
+    // "selected", no lo que está elegido de verdad. Sin esto la tabla salía filtrada por
+    // Jockey pero el cartel de arriba seguía diciendo "Todos los locales", que es peor que
+    // no filtrar (15/12/2026).
+    'if(el){for(var i=0;i<el.options.length;i++){var o=el.options[i];' +
+    'o.selected=o.value===v;if(o.selected)o.setAttribute("selected","selected");' +
+    'else o.removeAttribute("selected");}}' +
+    'setTimeout(e,350);}' +
+    'if(document.readyState==="complete")setTimeout(s,350);' +
+    'else addEventListener("load",function(){setTimeout(s,350);});})();</scr' + 'ipt>';
 }
 
-function htmlRenderizado(html) {
+function htmlRenderizado(html, local) {
   // Sin script no hay nada que esperar: Resumen de vta y Proyección se arman acá y ya vienen
   // dibujadas, así que se saltean este paso entero.
   if (!/<script/i.test(html)) return Promise.resolve(html);
@@ -3033,7 +3068,7 @@ function htmlRenderizado(html) {
       falla(new Error('el tablero no terminó de dibujarse'));
     }, 20000);
     document.body.appendChild(f);
-    f.srcdoc = html + avisoHtml(marca);
+    f.srcdoc = html + avisoHtml(marca, local);
   });
 }
 
@@ -3252,14 +3287,20 @@ function compartirTablero(clave, boton) {
     var html = htmlTablero(clave) || htmlDesdePantalla();
     if (!html) { fin('Todavía no hay nada para compartir'); return; }
     var h = new Date();
-    var nombre = (NOMBRE_TAB[clave] || 'Tablero') + ' ' + ('0' + h.getDate()).slice(-2) + '-' +
+    // Si hay un local elegido, va en el nombre: así el de una sucursal no se confunde con el
+    // completo cuando se mandan los dos (15/12/2026).
+    var elegido = SEL_LOCAL[clave];
+    var suf = (elegido && elegido.texto && !/todos/i.test(elegido.texto))
+      ? ' - ' + elegido.texto.replace(/[\\\/:*?"<>|]/g, '').trim() : '';
+    var nombre = (NOMBRE_TAB[clave] || 'Tablero') + suf + ' ' + ('0' + h.getDate()).slice(-2) + '-' +
                  ('0' + (h.getMonth() + 1)).slice(-2) + '-' + h.getFullYear() + '.pdf';
     // Cada paso con su tiempo máximo y su nombre: si alguno no contesta, el cartel dice cuál
     // fue en vez de dejar el botón girando sin fin (iPhone, 14/12/2026).
     conTiempo(Promise.all([cargarModulo('lienzo'), cargarModulo('pdf')]), 60000,
               'bajar las librerías del PDF').then(function () {
       paso('Preparando el tablero…');
-      return conTiempo(htmlRenderizado(html), 25000, 'dejar que el tablero se dibuje');
+      return conTiempo(htmlRenderizado(html, elegido && elegido.valor), 25000,
+                       'dejar que el tablero se dibuje');
     }).then(function (h) {
       paso('Armando la hoja…');
       return conTiempo(lienzoDesdeHtml(h), 25000, 'armar la hoja');
