@@ -854,7 +854,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-14 · 20';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-15 · 1';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -2921,6 +2921,36 @@ MODULOS.lienzo = 'vendor/html2canvas.min.js?v=01-00';
 MODULOS.pdf = 'vendor/jspdf.umd.min.js?v=01-00';
 
 var ANCHO_PDF = 820;      // ancho de hoja y no de teléfono, para que las tablas no se apreten
+// Tope para los tableros anchos. Por local, con los 8 locales abiertos, pasa los 1.800 px;
+// sin un techo el lienzo se iría a un tamaño que el celular no aguanta.
+var ANCHO_PDF_MAX = 3400;
+
+/* Los tableros traen contenedores con scroll propio: la tabla de Por local se desliza de
+   costado y los paneles largos de arriba abajo. html2canvas fotografía solo lo que se ve
+   adentro de esos contenedores, así que el PDF salía cortado a lo ancho Y a lo alto —el de
+   Por local llegaba hasta el tercer local y hasta el 25/12 (15/12/2026)—. Acá se los deja
+   crecer antes de la foto. Corre desde afuera, que para esto puede, porque el iframe es del
+   mismo origen: adentro los scripts están prohibidos.
+   Los que solo recortan (overflow hidden) se tocan únicamente si de verdad les sobra algo:
+   muchos lo usan para redondear esquinas y aflojarlos sin necesidad desacomoda el dibujo. */
+function soltarScrolls(d) {
+  var v = d.defaultView;
+  if (!v) return;
+  var todos = d.querySelectorAll('*');
+  for (var i = 0; i < todos.length; i++) {
+    var el = todos[i], cs;
+    try { cs = v.getComputedStyle(el); } catch (e) { continue; }
+    var o = cs.overflowX + ' ' + cs.overflowY;
+    var desborda = el.scrollWidth > el.clientWidth + 2 || el.scrollHeight > el.clientHeight + 2;
+    if (/auto|scroll/.test(o) || (/hidden/.test(o) && desborda)) {
+      el.style.overflow = 'visible';
+      el.style.maxHeight = 'none';
+      el.style.maxWidth = 'none';
+    }
+  }
+  d.documentElement.style.overflow = 'visible';
+  d.body.style.overflow = 'visible';
+}
 
 /* Los dos símbolos de la barra de los tableros. Son los de uso común: la flecha que sale de
    la cajita es compartir (el mismo del iPhone) y la flecha en círculo es actualizar. Van
@@ -3057,13 +3087,20 @@ function lienzoDesdeHtml(html) {
     function seguir(d) {
       if (terminado || !d || !d.body || !d.body.firstChild) return;
       cerrar();
+      soltarScrolls(d);
+      // El ancho sale del contenido, no de la ventana. Por local son 8 locales por 3
+      // columnas y la tabla trae su propio scroll de costado: midiendo la ventana, el PDF
+      // salía cortado en el tercer local (15/12/2026).
+      var ancho = Math.max(ANCHO_PDF, Math.min(ANCHO_PDF_MAX, d.documentElement.scrollWidth));
+      f.style.width = ancho + 'px';
       // El alto sale del contenido, no del iframe: si se deja el alto de arranque, el PDF
       // termina con un montón de hoja vacía abajo.
-      var alto = Math.max(200, d.documentElement.scrollHeight);
-      f.style.height = alto + 'px';
-      // un respiro para que termine de acomodar el alto nuevo antes de dibujar
+      f.style.height = Math.max(200, d.documentElement.scrollHeight) + 'px';
+      // un respiro para que termine de acomodar el ancho y el alto nuevos antes de dibujar
       setTimeout(function () {
-        listo({ nodo: d.body, alto: Math.max(200, d.documentElement.scrollHeight), limpiar: sacar });
+        soltarScrolls(d);               // por si el ancho nuevo destapó otro contenedor
+        listo({ nodo: d.body, ancho: ancho,
+                alto: Math.max(200, d.documentElement.scrollHeight), limpiar: sacar });
       }, 150);
     }
     function mirar() {
@@ -3125,10 +3162,28 @@ function htmlDesdePantalla() {
 
 /** El lienzo pasado a hoja A4: el ancho se lleva al ancho útil de la hoja y el alto se corta
  *  en rebanadas de una página. Hecho a mano a propósito (ver el comentario de arriba). */
-function pdfDeLienzo(canvas) {
-  var pdf = new jspdf.jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait' });
-  var m = 24, anchoHoja = pdf.internal.pageSize.getWidth(), altoHoja = pdf.internal.pageSize.getHeight();
+function pdfDeLienzo(canvas, anchoCss) {
+  // Hoja acostada para los tableros anchos (Por local). Parada, una tabla de 8 locales entra
+  // tan chica que no se lee: acostada gana 40 % de ancho (15/12/2026).
+  var apaisado = (anchoCss || ANCHO_PDF) > 1000;
+  var m = 24;
+  var anchoHoja = apaisado ? 841.89 : 595.28, altoHoja = apaisado ? 595.28 : 841.89;
   var ancho = anchoHoja - m * 2, escala = ancho / canvas.width;
+  var altoImg = canvas.height * escala;
+
+  // Si el dibujo entra en una hoja, la hoja se recorta a su medida. Por local es mucho más
+  // ancho que alto: en un A4 acostado ocupaba el tercio de arriba y quedaban dos tercios en
+  // blanco, que parece un error (15/12/2026). Al compartirlo se ve el tablero y nada más.
+  if (altoImg <= altoHoja - m * 2) {
+    var hHoja = altoImg + m * 2;
+    var uno = new jspdf.jsPDF({ unit: 'pt', format: [anchoHoja, hHoja],
+                                orientation: anchoHoja >= hHoja ? 'landscape' : 'portrait' });
+    uno.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', m, m, ancho, altoImg);
+    return uno.output('blob');
+  }
+
+  var pdf = new jspdf.jsPDF({ unit: 'pt', format: 'a4',
+                              orientation: apaisado ? 'landscape' : 'portrait' });
   var rebanada = Math.floor((altoHoja - m * 2) / escala);   // una hoja, medida en píxeles del lienzo
   var corte = document.createElement('canvas'), g = corte.getContext('2d');
   for (var y = 0, hoja = 0; y < canvas.height; y += rebanada, hoja++) {
@@ -3215,18 +3270,18 @@ function compartirTablero(clave, boton) {
       // baja la definición. 12 millones de píxeles, con margen: antes el tope era 16 y en el
       // iPhone quedaba al filo. Y el techo baja de 2 a 1,5, que para un PDF de 820 px de
       // ancho sigue sobrando y hace casi la mitad de trabajo (14/12/2026).
-      var alto = l.alto;
-      var def = Math.min(1.5, Math.max(1, Math.sqrt(12000000 / (ANCHO_PDF * alto))));
-      ultimoDibujo = alto + 'px, def ' + def.toFixed(2);
+      var alto = l.alto, ancho = l.ancho || ANCHO_PDF;
+      var def = Math.min(1.5, Math.max(1, Math.sqrt(12000000 / (ancho * alto))));
+      ultimoDibujo = ancho + '×' + alto + 'px, def ' + def.toFixed(2);
       // el lienzo se saca de la página pase lo que pase —falle o se trabe—, para no dejarlo colgado
       var dibujo = html2canvas(l.nodo, { scale: def, backgroundColor: '#ffffff', useCORS: true,
                                          imageTimeout: 15000,
-                                         width: ANCHO_PDF, windowWidth: ANCHO_PDF,
+                                         width: ancho, windowWidth: ancho,
                                          height: alto, windowHeight: alto });
       return conTiempo(dibujo, 90000, 'dibujar el tablero').then(function (c) {
         l.limpiar();
         paso('Armando el PDF…');
-        return conTiempo(Promise.resolve().then(function () { return pdfDeLienzo(c); }),
+        return conTiempo(Promise.resolve().then(function () { return pdfDeLienzo(c, ancho); }),
                          60000, 'armar el PDF');
       }, function (e) { l.limpiar(); throw e; });
     }).then(function (blob) {
