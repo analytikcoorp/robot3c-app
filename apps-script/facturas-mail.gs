@@ -194,6 +194,29 @@ function enviarPush_(avisos, destinatarios) {
 }
 
 
+// REPROCESAR UN MAIL puntual (sirve cuando un despacho/factura no se cargó). Hace lo mismo que procesarFacturas pero solo con ese mensaje,
+// ignora la etiqueta "facturas-guardadas" y deja en el registro (Ver > Registros de ejecución) qué pasó con cada PDF.
+// Para el despacho de la op 15930: reprocesarMensaje('1a275f786f9046dc')
+function reprocesarMensaje(idMensaje) {
+  var m = GmailApp.getMessageById(idMensaje);
+  Logger.log('Mail: ' + m.getSubject() + ' | de ' + m.getFrom() + ' | ' + m.getDate());
+  var adj = m.getAttachments({ includeInlineImages: false, includeAttachments: true }).filter(function (a) { return /pdf$/i.test(a.getContentType()) || /\.pdf$/i.test(a.getName()); });
+  Logger.log('PDF adjuntos: ' + adj.map(function (a) { return a.getName(); }).join(' | '));
+  if (!adj.length) return;
+  var res = llamar_({ accion: 'clasificar', mensaje: { id: m.getId(), asunto: m.getSubject(), de: m.getFrom(), cuerpo: m.getPlainBody().slice(0, 1500), adjuntos: adj.map(function (a) { return { nombre: a.getName(), base64: Utilities.base64Encode(a.getBytes()) }; }) } });
+  Logger.log('Respuesta clasificar: ' + JSON.stringify(res.archivos.map(function (it) { return { nombre: it.nombre, tipo: it.tipo, op: it.op_numero, despacho_pendiente_id: it.despacho_pendiente_id, nueva: it.nueva, error: it.error }; })));
+  res.archivos.forEach(function (it, i) {
+    if (!it.operacion_id) { Logger.log('Sin op identificada: ' + it.nombre); return; }
+    var c = carpetaOp_(it), f = subir_(c.f, adj[i].copyBlob(), it.nombre);
+    llamar_({ accion: 'registrar', registro: { nombre: it.nombre, tipo: it.tipo, operacion_id: it.operacion_id, drive_file_id: f.getId(), drive_url: f.getUrl(), carpeta: c.f.getName(), mime: 'application/pdf', gmail_msg_id: m.getId(), factura_pendiente_id: it.factura_pendiente_id || null, despacho_pendiente_id: it.despacho_pendiente_id || null } });
+    Logger.log('Registrado: ' + it.nombre + ' en ' + c.f.getName());
+  });
+  var av = llamar_({ accion: 'avisar' });
+  if (av.avisos.length) enviarPush_(av.avisos, av.destinatarios);
+  m.getThread().addLabel(GmailApp.getUserLabelByName(ETIQ_OK) || GmailApp.createLabel(ETIQ_OK));
+  Logger.log('Listo. Avisos enviados: ' + av.avisos.length);
+}
+
 // PRUEBA (no escribe nada): lee los PDF de un mail de despacho y muestra en el registro lo que entendió.
 // Para probar con el despacho 157G de la op 14405 dejá el id tal cual y ejecutá probarDespacho.
 function probarDespacho(idMensaje) {
