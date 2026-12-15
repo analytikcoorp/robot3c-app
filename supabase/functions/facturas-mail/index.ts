@@ -83,7 +83,7 @@ function leerFactura(emisor: Emisor, asunto: string, nombre: string, t: string) 
 }
 
 // Despacho de importación definitivo (IC). Los IDA4 no se leen. Devuelve null si el PDF no es la hoja principal de un despacho IC.
-const TRIB: Record<string, string> = { "010": "Derechos de importación", "011": "Tasa de estadística", "061": "Tasa estad. monto máximo", "415": "IVA", "422": "IVA adicional", "424": "Impuesto a las ganancias", "500": "Arancel SIM" };
+const TRIB: Record<string, string> = { "010": "Derechos de importación", "011": "Tasa de estadística", "061": "Tasa estad. monto máximo", "415": "IVA", "422": "IVA adicional", "424": "Impuesto a las ganancias", "500": "Arancel SIM", "900": "Ingresos brutos" };
 function leerDespacho(t: string, cuerpo: string) {
   const mn = t.match(/(\d{2})\s*(\d{3})\s*(IC\d{2})\s*(\d{6})\s*([A-Z])\b/);
   if (!mn) return null;
