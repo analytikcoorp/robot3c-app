@@ -131,7 +131,7 @@ var IMP = (function () {
     return '<div style="background:#1E3A5F;border-radius:14px;padding:14px;display:flex;align-items:center;gap:8px;margin:0 0 10px">' +
       '<div style="flex:1;min-width:0"><div style="font-size:26px;font-weight:800;line-height:1.1;color:#fff">Comex</div><div style="width:36px;height:3px;border-radius:2px;background:#fff;margin-top:5px;opacity:.9"></div></div>' +
       (extra || '').split('%BT%').join(bt) +
-      (E.perm.admin ? '<button type="button" title="Menú" aria-label="Menú" style="' + bt + ';font-size:22px" onclick="IMP.menu()">☰</button>' : '') + '</div>';
+      '<button type="button" title="Menú" aria-label="Menú" style="' + bt + ';font-size:22px" onclick="IMP.menu()">☰</button></div>';
   }
   // rezago: 60 días corridos desde la llegada a depósito fiscal; vence pronto: los 10 días anteriores
   function diasEnDeposito(o) {
@@ -189,11 +189,8 @@ var IMP = (function () {
     return '<div style="margin-top:8px;padding:8px 10px;border-radius:10px;border:1px solid ' + z.col + ';color:' + z.col + ';font-size:13px;font-weight:600">' + esc(z.que) + ': ' + z.t + ' (' + fecha(x.vence) + ')' + mu +
       (z.alm || !x.ida4_fecha ? '' : '') + '</div>';
   }
-  function solapas(act) {
-    var t = [['dash', 'Informes'], ['imp', 'Importaciones']].concat(E.perm.dinero ? [['caja', 'Caja'], ['mulc', 'Mulc']] : []);
-    return '<div style="display:flex;gap:6px;margin:0 0 10px;overflow-x:auto">' + t.map(function (k) {
-      return '<button class="chip' + (k[0] === act ? ' act' : '') + '" style="padding:6px 14px;font-size:14px;text-transform:none;white-space:nowrap" onclick="IMP.solapa(\'' + k[0] + '\')">' + k[1] + '</button>'; }).join('') + '</div>';
-  }
+  // la navegación entre pantallas está en el menú (☰) de la franja; arriba ya no hay botones de solapas
+  function solapas() { return ''; }
   function solapa(k) {
     E.sol = k;
     if (k === 'imp') pintar(); else if (k === 'caja') caja(); else if (k === 'mulc') mulc(); else dash();
@@ -1775,11 +1772,18 @@ var IMP = (function () {
 
   // ------------------------------------------------------------ despachante (admin)
   function menu() {
-    if (!E.perm.admin) return;
     var op = 'display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 4px;border:0;border-top:1px solid var(--line,#d5deea);background:transparent;font-size:15px;font-weight:700;color:var(--accent,#3f5a80);cursor:pointer';
-    $('hoja').innerHTML = '<h2 class="vt">Menú' + CRUZ + '</h2>' +
-      '<button style="' + op + '" onclick="cerrarHoja();IMP.menuIr(\'mail\')"><span style="font-size:18px">✉</span><span style="flex:1">Mailing<div class="ped-sub" style="font-weight:400;margin:0">Despachante, destinatarios y texto del mail</div></span><span style="color:#8aa0bd">›</span></button>' +
-      '<button style="' + op + '" onclick="cerrarHoja();IMP.menuIr(\'par\')"><span style="font-size:18px">☰</span><span style="flex:1">Parámetros<div class="ped-sub" style="font-weight:400;margin:0">Tributos y gastos por defecto de los cálculos</div></span><span style="color:#8aa0bd">›</span></button>';
+    var pant = [['dash', '▦', 'Informes', 'Dashboards de operaciones, BCRA y MULC'], ['imp', '📦', 'Importaciones', 'Operaciones y su seguimiento']]
+      .concat(E.perm.dinero ? [['caja', '💲', 'Caja', 'Movimientos y saldos de las cajas'], ['mulc', '🏦', 'Mulc', 'Despachos y pagos del MULC']] : []);
+    var act = E.sol || 'dash';
+    var h = '<h2 class="vt">Menú' + CRUZ + '</h2>' + pant.map(function (k) {
+      var on = k[0] === act;
+      return '<button style="' + op + (on ? ';background:var(--card-2,#eaf2fc);border-radius:10px' : '') + '" onclick="cerrarHoja();IMP.solapa(\'' + k[0] + '\')"><span style="font-size:18px;width:22px;text-align:center">' + k[1] + '</span><span style="flex:1">' + k[2] +
+        '<div class="ped-sub" style="font-weight:400;margin:0">' + k[3] + '</div></span>' + (on ? '<span style="color:var(--accent,#3f5a80)">●</span>' : '<span style="color:#8aa0bd">›</span>') + '</button>'; }).join('');
+    if (E.perm.admin) h += '<div class="ped-sub" style="margin:14px 0 2px;text-transform:uppercase;letter-spacing:.04em;font-size:11px">Administración</div>' +
+      '<button style="' + op + '" onclick="cerrarHoja();IMP.menuIr(\'mail\')"><span style="font-size:18px;width:22px;text-align:center">✉</span><span style="flex:1">Mailing<div class="ped-sub" style="font-weight:400;margin:0">Despachante, destinatarios y texto del mail</div></span><span style="color:#8aa0bd">›</span></button>' +
+      '<button style="' + op + '" onclick="cerrarHoja();IMP.menuIr(\'par\')"><span style="font-size:18px;width:22px;text-align:center">☰</span><span style="flex:1">Parámetros<div class="ped-sub" style="font-weight:400;margin:0">Tributos y gastos por defecto de los cálculos</div></span><span style="color:#8aa0bd">›</span></button>';
+    $('hoja').innerHTML = h;
     $('velo').style.display = 'block'; requestAnimationFrame(function () { $('hoja').className = 'hoja abierta'; });
   }
   function menuIr(k) { setTimeout(function () { if (k === 'mail') despachante(); else valoresDefecto(); }, 60); }
