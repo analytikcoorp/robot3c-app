@@ -233,7 +233,7 @@ var IMP = (function () {
       var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;min-width:0';
       var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8';
       var bloque = function (rot, d, mal) {
-        return '<div style="flex:1;min-width:0"><div class="ped-sub" style="margin:0">' + rot + '</div><div style="font-size:24px;font-weight:800;line-height:1.1;color:' + (mal && d.n ? 'var(--bad,#e5484d)' : 'inherit') + '">' + d.n + '<span class="ped-sub" style="margin:0 0 0 5px;font-size:12px;font-weight:400">' + (d.n === 1 ? 'operación' : 'operaciones') + '</span></div>' +
+        return '<div style="flex:1;min-width:0"><div class="ped-sub" style="margin:0">' + rot + '</div><div style="font-size:24px;font-weight:800;line-height:1.1;color:' + (mal && d.n ? '#8E3B46' : 'inherit') + '">' + d.n + '<span class="ped-sub" style="margin:0 0 0 5px;font-size:12px;font-weight:400">' + (d.n === 1 ? 'operación' : 'operaciones') + '</span></div>' +
           (din ? '<div style="font-size:13px;font-weight:700;margin-top:2px">USD ' + fmt(d.v) + '</div>' : '') + '</div>';
       };
       var h = cab + '<div style="' + tit + ';margin:8px 0 6px">Declaración al BCRA · total</div>' +
@@ -289,13 +289,13 @@ var IMP = (function () {
         T.pend += sd; T.apl += Number(x.aplicado); T.ini += Number(x.saldo_inicial);
       });
       orden.sort(function (a, b) { return pv[b].pend - pv[a].pend; });
-      var bloque = function (rot, v, mal) { return '<div style="flex:1;min-width:0"><div class="ped-sub" style="margin:0">' + rot + '</div><div style="font-size:19px;font-weight:800;line-height:1.2;color:' + (mal && v > 0.005 ? 'var(--bad,#e5484d)' : 'inherit') + '">' + fmt(v) + '</div></div>'; };
+      var bloque = function (rot, v, mal) { return '<div style="flex:1;min-width:0"><div class="ped-sub" style="margin:0">' + rot + '</div><div style="font-size:19px;font-weight:800;line-height:1.2;color:' + (mal && v > 0.005 ? '#8E3B46' : 'inherit') + '">' + fmt(v) + '</div></div>'; };
       var h = cab + '<div style="' + tit + ';margin:8px 0 6px">Pendiente de ingresar al MULC · total (USD)</div>' +
         '<div style="' + rec + ';display:flex;gap:12px">' + bloque('Pendiente', T.pend, true) + '<div style="width:1px;background:var(--line,#d5deea)"></div>' + bloque('Pagos aplicados', T.apl, false) + '</div>' +
         '<div class="ped-sub" style="margin:4px 2px 0">' + T.n + ' despachos con saldo · ' + orden.filter(function (k) { return pv[k].pend > 0.005; }).length + ' proveedores con saldo · saldo al cargarlo ' + fmt(T.ini) + '</div>' +
         '<div style="' + tit + ';margin:14px 0 6px">Por trade / proveedor</div>';
       h += orden.map(function (k) {
-        var g = pv[k], st = g.pend <= 0.005 ? ['Pagado', 'var(--ok,#2e9e5b)'] : (g.apl > 0 ? ['Parcial', '#d98a00'] : ['Pendiente', 'var(--bad,#e5484d)']);
+        var g = pv[k], st = g.pend <= 0.005 ? ['Pagado', 'var(--ok,#2e9e5b)'] : (g.apl > 0 ? ['Parcial', '#d98a00'] : ['Pendiente', '#8E3B46']);
         var ls = g.l.slice().sort(function (a, b) { return String(a.fecha_oficializacion).localeCompare(String(b.fecha_oficializacion)); });
         return '<div style="' + rec + ';margin-bottom:8px"><details><summary style="cursor:pointer;list-style:none"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b style="font-size:15px">' + esc(g.n) + '</b>' +
           '<b style="white-space:nowrap">' + fmt(g.pend) + '</b></div>' +
@@ -2452,7 +2452,7 @@ var IMP = (function () {
   function mulcEstado(x) {
     var s = Number(x.saldo), a = Number(x.aplicado);
     if (s <= 0.005) return ['Pagado', 'var(--ok,#2e9e5b)'];
-    return a > 0 ? ['Parcial', '#d98a00'] : ['Pendiente', 'var(--bad,#e5484d)'];
+    return a > 0 ? ['Parcial', '#d98a00'] : ['Pendiente', '#8E3B46'];
   }
   function mulcPintar(soloLista) {
     var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0;min-width:0;overflow-wrap:anywhere';

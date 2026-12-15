@@ -13,7 +13,7 @@ var CACHE = 'robot3c-v6';
 // Con la misma versión en la dirección que pide index.html: si no coincide, la copia
 // guardada no se usa nunca y la app no abre bien sin internet.
 var ARCHIVOS = ['./', './index.html', './config.js?v=01-37', './proforma.js?v=01-37',
-                './importaciones.js?v=02-39', './cajachica.js?v=01-02', './manifest.json', './icono-192.png',
+                './importaciones.js?v=02-40', './cajachica.js?v=01-02', './manifest.json', './icono-192.png',
                 './icono-512.png', './logo-jc-blanco.png'];
 // Las dos librerías del PDF: 564 KB que no hacen falta para abrir la app. Van aparte porque
 // si alguna no bajara, no tiene que frenar la instalación entera.
