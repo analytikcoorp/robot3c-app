@@ -88,6 +88,7 @@ var IMP = (function () {
   }
   // Pantallas que puede ver la persona (null = las que le da su rol). Caja y Mulc exigen además ver importes.
   function ve(k) {
+    if (k === 'aut') return ve('caja');
     if (E.perm.admin) return true;
     if ((k === 'caja' || k === 'mulc' || k === 'dash_mulc') && !E.perm.dinero) return false;
     if (!E.perm.pant) return true;
@@ -125,7 +126,7 @@ var IMP = (function () {
            '&order=creado_en.desc'),
       E.perm.dinero ? rest('v_bcra_estado_ops?select=operacion_id,alta_usd,cancelado_usd&limit=3000').catch(function () { return []; }) : Promise.resolve([]),
       rest('v_plazos_aduana?select=*&limit=500').catch(function () { return []; })
-    ]).then(function (r) { E.estados = r[0]; E.ops = r[1]; E.bc = {}; (r[2] || []).forEach(function (x) { E.bc[x.operacion_id] = x; }); E.pz = {}; (r[3] || []).forEach(function (x) { E.pz[x.operacion_id] = x; }); if (E.sol === 'caja') return caja(); if (E.sol === 'mulc') return mulc(); if (E.sol === 'imp') return pintar(); return dash(); })
+    ]).then(function (r) { E.estados = r[0]; E.ops = r[1]; E.bc = {}; (r[2] || []).forEach(function (x) { E.bc[x.operacion_id] = x; }); E.pz = {}; (r[3] || []).forEach(function (x) { E.pz[x.operacion_id] = x; }); if (E.sol === 'caja') return caja(); if (E.sol === 'aut') return aut(); if (E.sol === 'mulc') return mulc(); if (E.sol === 'imp') return pintar(); return dash(); })
       .catch(function (e) {
         s.innerHTML = '<div class="vacio">' + esc(e.message === 'sin_sesion'
           ? 'Cerrá sesión y volvé a entrar para conectar Comex.' : e.message) + '</div>';
@@ -220,7 +221,7 @@ var IMP = (function () {
   function solapa(k) {
     if (!solOk(k)) k = primeraSol();
     E.sol = k;
-    if (k === 'imp') pintar(); else if (k === 'caja') caja(); else if (k === 'mulc') mulc(); else dash();
+    if (k === 'imp') pintar(); else if (k === 'caja') caja(); else if (k === 'aut') aut(); else if (k === 'mulc') mulc(); else dash();
   }
   // ------------------------------------------------------------ dashboard
   var DSUB = 'ops';
@@ -1800,7 +1801,7 @@ var IMP = (function () {
   function menu() {
     var op = 'display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 4px;border:0;border-top:1px solid var(--line,#d5deea);background:transparent;font-size:15px;font-weight:700;color:var(--accent,#3f5a80);cursor:pointer';
     var pant = [['dash', '▦', 'Informes', 'Dashboards de operaciones, BCRA y MULC'], ['imp', '📦', 'Importaciones', 'Operaciones y su seguimiento'],
-      ['caja', '💲', 'Caja', 'Movimientos y saldos de las cajas'], ['mulc', '🏦', 'Mulc', 'Despachos y pagos del MULC']].filter(function (k) { return solOk(k[0]); });
+      ['caja', '💲', 'Caja', 'Movimientos y saldos de las cajas'], ['aut', '✅', 'Autorizaciones', 'Envíos, facturas y despachos por confirmar'], ['mulc', '🏦', 'Mulc', 'Despachos y pagos del MULC']].filter(function (k) { return solOk(k[0]); });
     var act = E.sol || 'dash';
     var h = '<h2 class="vt">Menú' + CRUZ + '</h2>' + pant.map(function (k) {
       var on = k[0] === act;
@@ -1884,11 +1885,23 @@ var IMP = (function () {
     var bc = e.bcra.length ? ln('Cancela BCRA:', e.bcra.map(function (b) { return esc(cajaOpTxt(cajaOp(b.operacion_id)) + ' · ' + fmt(b.importe_usd)); }).join(' · '), false) : ln('Cancela BCRA:', 'sin asignar', true);
     return pg + bc;
   }
+  // solapa Autorizaciones: todo lo que llegó por mail y espera confirmación (envíos al exterior, facturas y despachos)
+  function aut() { E.sol = 'aut'; $('vImport').innerHTML = '<div class="vacio">Cargando autorizaciones…</div>'; caja(); }
+  function autPintar() {
+    var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0;min-width:0;overflow-wrap:anywhere';
+    var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px';
+    var n = (CJ.pend || []).length + (CJ.fpend || []).length + (DPEND || []).length;
+    var h = cabComex('') + '<div style="font-size:18px;font-weight:800;margin:4px 2px 2px">Autorizaciones</div>' +
+      '<div class="ped-sub" style="margin:0 2px 6px">' + (n ? n + ' pendiente' + (n === 1 ? '' : 's') + ' de confirmar' : 'Todo al día') + '</div>' + pendHtml(rec, tit);
+    if (!n) h += '<div class="vacio">No hay envíos, facturas ni despachos por confirmar.</div>';
+    $('vImport').innerHTML = h;
+  }
   function cajaCuenta(id) { CJ.cuenta = id; CJ.mes = ''; CJ.q = ''; cajaCargar().catch(function (e) { toast(e.message || e); }); }
   function cajaMes(v) { CJ.mes = v; CJ.n = 80; cajaPintar(); }
   function cajaBuscar(v) { CJ.q = v; CJ.n = 80; cajaPintar(); }
   function cajaMas() { CJ.n += 80; cajaPintar(); }
   function cajaPintar() {
+    if (E.sol === 'aut') return autPintar();
     var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0;min-width:0;overflow-wrap:anywhere';
     var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px';
     var cu = CJ.cuentas.filter(function (x) { return x.id === CJ.cuenta; })[0] || {};
@@ -1910,7 +1923,6 @@ var IMP = (function () {
       cb('cjCuS', CJ.cuentas.map(function (c) { return { v: c.id, t: c.nombre + ' · ' + fmt(CJ.saldos[c.id] || 0) + ' ' + c.moneda }; }), CJ.cuenta, "IMP.cajaCuenta(document.getElementById('cjCuS').value)") +
       '<div style="font-size:22px;font-weight:800;margin-top:8px;color:' + (saldo < 0 ? 'var(--bad,#e5484d)' : 'inherit') + '">' + fmt(saldo) + ' ' + esc(cu.moneda || 'USD') + '</div>' +
       '<div class="ped-sub" style="margin:2px 0 0">Saldo de la cuenta · ' + CJ.movs.length + ' movimientos</div></div>';
-    h += pendHtml(rec, tit);
     h += '<input class="buscar" placeholder="Buscar detalle, OP o producto" value="' + esc(CJ.q) + '" oninput="IMP.cajaBuscar(this.value)" id="cjQ">' +
       '<select style="width:100%;margin:6px 0" onchange="IMP.cajaMes(this.value)"><option value="">Todos los meses</option>' +
       Object.keys(meses).sort().reverse().map(function (k) { return '<option value="' + k + '"' + (CJ.mes === k ? ' selected' : '') + '>' + k.slice(5) + '/' + k.slice(0, 4) + '</option>'; }).join('') + '</select>' +
@@ -2597,7 +2609,7 @@ var IMP = (function () {
   }
 
   return { esAdmin: esAdmin, accesosLista: accesosLista, accesoAsignar: accesoAsignar, accesoQuitar: accesoQuitar, token: function () { return Promise.resolve(pendiente).then(acceso); }, uid: function () { return ses && ses.uid; },
-           factOk: factOk, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
+           factOk: factOk, aut: aut, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
            caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendBcra: pendBcra, cbAbrir: cbAbrir, cbFiltrar: cbFiltrar, cbPick: cbPick, cbCerrar: cbCerrar, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaCompElegir: cajaCompElegir, cajaCompQuitar: cajaCompQuitar, cajaVerComp: cajaVerComp, cajaBorrar: cajaBorrar,
