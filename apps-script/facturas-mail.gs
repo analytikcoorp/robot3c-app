@@ -198,7 +198,7 @@ function enviarPush_(avisos, destinatarios) {
 // ignora la etiqueta "facturas-guardadas" y deja en el registro (Ver > Registros de ejecución) qué pasó con cada PDF.
 // Para el despacho de la op 15930: reprocesarMensaje('1a275f786f9046dc')
 function reprocesarMensaje(idMensaje) {
-  var m = GmailApp.getMessageById(idMensaje);
+  var m = GmailApp.getMessageById(idMensaje || '1a275f786f9046dc');
   Logger.log('Mail: ' + m.getSubject() + ' | de ' + m.getFrom() + ' | ' + m.getDate());
   var adj = m.getAttachments({ includeInlineImages: false, includeAttachments: true }).filter(function (a) { return /pdf$/i.test(a.getContentType()) || /\.pdf$/i.test(a.getName()); });
   Logger.log('PDF adjuntos: ' + adj.map(function (a) { return a.getName(); }).join(' | '));
