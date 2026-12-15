@@ -2213,7 +2213,7 @@ var IMP = (function () {
       cajaCuentaHtml(x, nuevo) +
       '<div class="sub">Tipo</div><select id="cjTi" style="width:100%" onchange="IMP.cajaForm()">' + CJ_TIPOS.map(function (k) { return '<option value="' + k[0] + '"' + (k[0] === x.tipo ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select>' +
       dato('cjFec', 'Fecha', x.fecha, 'date') + dato('cjImp', 'Importe (USD)' + (x.tipo === 'ajuste' ? ' · con signo' : ''), v, 'number') + dato('cjDet', 'Detalle', x.detalle) + dato('cjGrp', 'Referencia del envío (une en una sola tarjeta los movimientos del mismo envío)', x.grupo || '') +
-      '<div class="sub">Comprobante de transferencia</div><div id="cjCompBox" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"></div>' +
+      '<div class="sub">Comprobante de transferencia</div><div id="cjCompBox" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"></div><div class="ped-sub" style="margin:4px 0 0">Si el movimiento tiene una operación elegida, el comprobante también se guarda en la carpeta de esa operación en Drive.</div>' +
       '<div id="cjIng">' + dato('cjArs', 'Pesos enviados (ARS), si corresponde', x.importe_ars, 'number') + dato('cjTc', 'Tipo de cambio (se calcula si dejás vacío)', x.tipo_cambio, 'number') + '</div>' +
       '<div id="cjEgr"><div class="sub">Operación</div><div id="cjOpSel"></div><input id="cjOpQ" type="search" autocomplete="off" placeholder="Escribí número, producto o código…" oninput="IMP.cajaOpBuscar()" style="width:100%"><div id="cjOpLista"></div>' +
       (!x.pago_id ? '<div id="cjPg" style="margin-top:8px"><label id="cjTradeLb" style="display:flex;align-items:center;gap:8px;font-size:14px"><input type="checkbox" id="cjTrade" style="width:18px;height:18px" onchange="IMP.cajaTrade()"> <span id="cjTradeTx">Envío a la trade: solo afecta el saldo, no se registra como pago de la operación</span></label>' +
@@ -2322,10 +2322,18 @@ var IMP = (function () {
           ruta = 'comprobantes/' + String(c.fecha).slice(0, 4) + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + (pdf ? '.pdf' : '.jpg');
       toast('Subiendo comprobante…');
       return (pdf ? Promise.resolve(f) : achicar(f, 1600)).then(function (b) { return subir(ruta, b, pdf ? 'application/pdf' : 'image/jpeg'); })
-        .then(function () { c.comprobante_url = ruta; });
+        .then(function () { c.comprobante_url = ruta; cp.rutaNueva = ruta; });
     }
     if (cp.quitar) c.comprobante_url = null;
     return Promise.resolve();
+  }
+  // el comprobante nuevo se encola para que el script lo suba a la carpeta de la operación en Drive
+  function cajaColaDrive(c, opId) {
+    var cp = CJ.comp || {};
+    if (!cp.rutaNueva || !opId) return Promise.resolve();
+    var pdf = /\.pdf$/i.test(cp.rutaNueva), suf = (cp.rutaNueva.split('/').pop().split('-')[1] || '').split('.')[0];
+    return rest('archivos_a_drive', { metodo: 'POST', cuerpo: { operacion_id: opId, ruta: cp.rutaNueva, tipo: 'comprobante_pago', mime: pdf ? 'application/pdf' : 'image/jpeg',
+      nombre: 'Comprobante transferencia - ' + c.fecha + ' - ' + Math.abs(Number(c.importe)).toFixed(2) + ' USD - ' + suf + (pdf ? '.pdf' : '.jpg') } }).catch(function () {});
   }
   function cajaGuardar(id) {
     var ti = $('cjTi').value, m = Number(vv('cjImp'));
@@ -2356,7 +2364,7 @@ var IMP = (function () {
       else q = armar(null);
     }
     return q; };
-    cajaSubirComp(c).then(cpDo).then(function () { if (opId) bitacora(opId, id ? 'caja: movimiento editado' : 'caja: movimiento', { tipo: ti, importe: imp, fecha: c.fecha }); cerrarHoja(); toast('Movimiento guardado'); CJ.cuenta = c.cuenta_id; caja(); })
+    cajaSubirComp(c).then(cpDo).then(function () { return cajaColaDrive(c, opId); }).then(function () { if (opId) bitacora(opId, id ? 'caja: movimiento editado' : 'caja: movimiento', { tipo: ti, importe: imp, fecha: c.fecha }); cerrarHoja(); toast('Movimiento guardado'); CJ.cuenta = c.cuenta_id; caja(); })
       .catch(function (e) { toast(e.message || e); });
   }
   function cajaBorrar(id) {
