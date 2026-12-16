@@ -144,7 +144,7 @@ var IMP = (function () {
   function tachoBtn(onclick, titulo, estilo) { return '<button type="button" title="' + titulo + '" aria-label="' + titulo + '" style="background:none;border:0;padding:6px;line-height:0;cursor:pointer;color:#e5484d;' + (estilo || '') + '" onclick="' + onclick + '">' + TACHO_SVG + '</button>'; }
   function descartarBtn(onclick) { return '<button class="chip" title="Descartar" aria-label="Descartar" style="padding:2px 11px;font-size:16px;color:var(--text-secondary,#5b6b80)" onclick="' + onclick + '">✕</button>'; }
   // franja del título de Comex: igual en todas las solapas; el menú (☰) solo para el administrador
-  function cabComex(extra) {
+  function cabComex(extra, pie) {
     var bt = 'width:44px;height:44px;border-radius:50%;border:0.5px solid rgba(255,255,255,.45);background:rgba(255,255,255,.12);color:#fff;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;line-height:1;text-transform:none;flex:0 0 auto';
     // la franja Comex y las cotizaciones quedan fijas arriba al scrollear (main es el que scrollea; el margen negativo come el respiro de la sección)
     return '<div style="position:sticky;top:0;z-index:4;background:var(--bg);margin:-24px 0 2px;padding:24px 0 2px">' +
@@ -153,7 +153,7 @@ var IMP = (function () {
       (extra || '').split('%BT%').join(bt) +
       (E.perm.alta ? '<button type="button" title="Nueva operación" aria-label="Nueva operación" style="' + bt + ';font-size:26px" onclick="IMP.nueva()">＋</button>' : '') +
       '<button type="button" title="Menú" aria-label="Menú" style="' + bt + ';font-size:22px" onclick="IMP.menu()">☰</button></div>' +
-      '<div id="cotStrip" style="margin:-4px 0 8px">' + cotHtml() + '</div></div>';
+      '<div id="cotStrip" style="margin:-4px 0 8px">' + cotHtml() + '</div>' + (pie || '') + '</div>';
   }
   // cotización del dólar: oficial (minorista) y Banco Nación divisa. La función 'cotizaciones' trae los valores y los guarda; acá solo se leen
   var COT = { d: null, t: 0 };
@@ -274,7 +274,7 @@ var IMP = (function () {
   function dashBcra() {
     E.sol = 'dash';
     var din = !!E.perm.dinero;
-    var cab = cabComex() + solapas('dash') + subdash('bcra');
+    var cab = cabComex('', subdash('bcra')) + solapas('dash');
     $('vImport').innerHTML = cab + '<div class="vacio">Calculando…</div>';
     rest('operacion_items?select=operacion_id,cantidad,precio_unit&limit=10000').then(function (items) {
       var fob = {}; items.forEach(function (x) { fob[x.operacion_id] = (fob[x.operacion_id] || 0) + x.cantidad * x.precio_unit; });
@@ -332,7 +332,7 @@ var IMP = (function () {
   }
   function dashMulc() {
     E.sol = 'dash';
-    var cab = cabComex() + solapas('dash') + subdash('mulc');
+    var cab = cabComex('', subdash('mulc')) + solapas('dash');
     $('vImport').innerHTML = cab + '<div class="vacio">Calculando…</div>';
     mulcCargar().then(function () {
       var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;min-width:0;overflow-wrap:anywhere';
@@ -376,7 +376,7 @@ var IMP = (function () {
     var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0;min-width:0;overflow-wrap:anywhere';
     var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px';
     var din = !!E.perm.dinero;
-    $('vImport').innerHTML = cabComex() + solapas('dash') + subdash('ops') + '<div class="vacio">Calculando…</div>';
+    $('vImport').innerHTML = cabComex('', subdash('ops')) + solapas('dash') + '<div class="vacio">Calculando…</div>';
     var q = [rest('operacion_items?select=operacion_id,linea,detalle,cantidad,precio_unit&order=linea&limit=10000')];
     if (din) q.push(rest('pagos_operacion?select=operacion_id,monto&limit=10000'),
       rest('obligaciones?select=operacion_id,monto,credito_fiscal&concepto=eq.Impuestos&anulada=is.false&limit=10000'),
@@ -426,7 +426,7 @@ var IMP = (function () {
       var sinArr = E.ops.filter(function (o) { return o.estado && o.estado.orden === 60 && !(E.pz || {})[o.id]; });
       var opx = function (id) { return E.ops.filter(function (o) { return o.id === id; })[0]; };
       var bloquePz = '';
-      var h = cabComex() + solapas('dash') + subdash('ops') + bloquePz +
+      var h = cabComex('', subdash('ops')) + solapas('dash') + bloquePz +
         '<div style="' + tit + ';margin:8px 0 6px">Operaciones vigentes</div>' +
         '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">' +
         cuadro(-1, 'Total vigentes', tot.n, tot.prov, tot.imp, true) +
@@ -454,7 +454,7 @@ var IMP = (function () {
         return '<div id="dxc' + ix + '">' + cab + det + '</div>';
       }).join('');
       $('vImport').innerHTML = h;
-    }).catch(function (e) { $('vImport').innerHTML = cabComex() + solapas('dash') + subdash('ops') + '<div class="vacio">' + esc(e.message || e) + '</div>'; });
+    }).catch(function (e) { $('vImport').innerHTML = cabComex('', subdash('ops')) + solapas('dash') + '<div class="vacio">' + esc(e.message || e) + '</div>'; });
   }
   // línea de Informes › Operaciones: cuánto se despachó y cuánto queda por retirar (estimado por valor FOB)
   function dashRetiro(r, din) {
