@@ -151,9 +151,63 @@ var IMP = (function () {
       '<div style="background:#1E3A5F;border-radius:14px;padding:14px;display:flex;align-items:center;gap:8px;margin:0 0 10px">' +
       '<div style="flex:1;min-width:0"><div style="font-size:26px;font-weight:800;line-height:1.1;color:#fff">Comex</div><div style="width:36px;height:3px;border-radius:2px;background:#fff;margin-top:5px;opacity:.9"></div></div>' +
       (extra || '').split('%BT%').join(bt) +
+      '<button type="button" title="Calculadora" aria-label="Calculadora" style="' + bt + ';font-size:22px" onclick="IMP.calc()">🧮</button>' +
       (E.perm.alta ? '<button type="button" title="Nueva operación" aria-label="Nueva operación" style="' + bt + ';font-size:26px" onclick="IMP.nueva()">＋</button>' : '') +
       '<button type="button" title="Menú" aria-label="Menú" style="' + bt + ';font-size:22px" onclick="IMP.menu()">☰</button></div>' +
       '<div id="cotStrip" style="margin:-4px 0 8px">' + cotHtml() + '</div>' + (pie || '') + '</div>';
+  }
+  // ------------------------------------------------------------ mini calculadora (hoja desde el botón 🧮 de la franja Comex)
+  var CALC = { e: '', r: '', cv: 'venta' };
+  function calcNum(v) { return Number(v).toLocaleString('es-AR', { maximumFractionDigits: 6 }); }
+  function calcEval() {
+    var x = CALC.e.replace(/×/g, '*').replace(/÷/g, '/');
+    if (!x || !/^[0-9+\-*\/.() ]+$/.test(x)) return null;
+    x = x.replace(/[+\-*\/.]+$/, '');
+    try { var v = Function('"use strict";return (' + x + ')')(); return isFinite(v) ? v : null; } catch (e) { return null; }
+  }
+  function calcPintar() {
+    var v = calcEval(), e = $('calcExp'), r = $('calcRes');
+    if (e) e.textContent = CALC.e ? CALC.e.replace(/\./g, ',').replace(/\*/g, '×').replace(/\//g, '÷') : ' ';
+    if (r) r.textContent = v == null ? (CALC.e ? '…' : '0') : calcNum(v);
+    var c = $('calcCV'); if (c) c.textContent = CALC.cv === 'venta' ? 'Venta' : 'Compra';
+  }
+  function calcTecla(t) {
+    if (t === 'C') CALC.e = '';
+    else if (t === '⌫') CALC.e = CALC.e.slice(0, -1);
+    else if (t === '=') { var v = calcEval(); if (v != null) CALC.e = String(Math.round(v * 1e8) / 1e8); }
+    else if (t === '%') {
+      // 200 + 10 % = 220 (el % es sobre lo anterior); solo, 10 % = 0,1
+      var pm = CALC.e.match(/^(.*[0-9)])([+\-])(\d+\.?\d*)$/), base = pm ? (function () { var g = CALC.e; CALC.e = pm[1]; var r = calcEval(); CALC.e = g; return r; })() : null;
+      if (pm && base != null) CALC.e = pm[1] + pm[2] + '(' + Math.round(base * Number(pm[3])) / 100 + ')';
+      else if (/[0-9)]$/.test(CALC.e)) CALC.e += '/100';
+    }
+    else if (t === ',') { var u = CALC.e.split(/[+\-*\/()]/).pop(); if (u.indexOf('.') < 0) CALC.e += u === '' ? '0.' : '.'; }
+    else if (/[+\-×÷]/.test(t)) { var o = t === '×' ? '*' : t === '÷' ? '/' : t; if (!CALC.e && o !== '-') return; CALC.e = CALC.e.replace(/[+\-*\/]$/, '') + o; }
+    else CALC.e += t;
+    calcPintar();
+  }
+  function calcCot(f) {
+    var x = (COT.d || []).filter(function (r) { return r.fuente === f; })[0]; if (!x) { toast('Todavía no hay cotización cargada'); return; }
+    var v = String(Number(CALC.cv === 'venta' ? x.venta : x.compra));
+    if (/[0-9.)]$/.test(CALC.e)) CALC.e += '*';
+    CALC.e += v; calcPintar();
+  }
+  function calcCV() { CALC.cv = CALC.cv === 'venta' ? 'compra' : 'venta'; calcPintar(); }
+  function calc() {
+    var kb = 'height:48px;border-radius:12px;border:1px solid var(--line,#d5deea);background:var(--card,#fff);font-size:20px;font-weight:700;color:inherit;cursor:pointer;padding:0;text-transform:none';
+    var op = kb + ';background:var(--card-2,#eaf2fc);color:var(--accent,#3f5a80)', ch = 'flex:1;height:34px;border-radius:10px;border:1px solid var(--line,#d5deea);background:var(--card-2,#eaf2fc);font-size:12.5px;font-weight:700;color:var(--accent,#3f5a80);cursor:pointer;padding:0 4px;text-transform:none';
+    var teclas = [['C', op], ['⌫', op], ['%', op], ['÷', op], ['7'], ['8'], ['9'], ['×', op], ['4'], ['5'], ['6'], ['-', op], ['1'], ['2'], ['3'], ['+', op], ['0'], [','], ['(', op], [')', op]];
+    var h = '<h2 class="vt">Calculadora' + CRUZ + '</h2>' +
+      '<div style="background:var(--card-2,#f3f8ff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:8px 12px;text-align:right;margin-bottom:8px;overflow:hidden">' +
+      '<div id="calcExp" style="font-size:14px;color:#5b7fa8;min-height:20px;overflow-wrap:anywhere"> </div><div id="calcRes" style="font-size:30px;font-weight:800;line-height:1.2;overflow-wrap:anywhere">0</div></div>' +
+      '<div style="display:flex;gap:6px;margin-bottom:8px;align-items:center"><button style="' + ch + ';flex:0 0 64px" onclick="IMP.calcCV()" id="calcCV">Venta</button>' +
+      '<button style="' + ch + '" onclick="IMP.calcCot(\'oficial\')">Oficial</button><button style="' + ch + '" onclick="IMP.calcCot(\'bna_divisa\')">BNA divisa</button><button style="' + ch + '" onclick="IMP.calcCot(\'blue\')">Blue</button></div>' +
+      '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">' + teclas.map(function (k) { return '<button style="' + (k[1] || kb) + '" onclick="IMP.calcTecla(\'' + k[0] + '\')">' + k[0] + '</button>'; }).join('') +
+      '</div><button style="' + kb + ';width:100%;margin-top:6px;background:var(--accent,#3f5a80);color:#fff;border:0" onclick="IMP.calcTecla(\'=\')">=</button>' +
+      '<div class="ped-sub" style="margin:8px 2px 0">Los botones Oficial, BNA divisa y Blue insertan la cotización (Venta o Compra, según el botón de la izquierda).</div>';
+    $('hoja').innerHTML = h;
+    $('velo').style.display = 'block'; requestAnimationFrame(function () { $('hoja').className = 'hoja abierta'; });
+    calcPintar();
   }
   // cotización del dólar: oficial (minorista) y Banco Nación divisa. La función 'cotizaciones' trae los valores y los guarda; acá solo se leen
   var COT = { d: null, t: 0 };
@@ -2668,7 +2722,7 @@ var IMP = (function () {
   }
 
   return { esAdmin: esAdmin, accesosLista: accesosLista, accesoAsignar: accesoAsignar, accesoQuitar: accesoQuitar, token: function () { return Promise.resolve(pendiente).then(acceso); }, uid: function () { return ses && ses.uid; },
-           factOk: factOk, aut: aut, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
+           factOk: factOk, aut: aut, calc: calc, calcTecla: calcTecla, calcCot: calcCot, calcCV: calcCV, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
            caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendBcra: pendBcra, cbAbrir: cbAbrir, cbFiltrar: cbFiltrar, cbPick: cbPick, cbCerrar: cbCerrar, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaCompElegir: cajaCompElegir, cajaCompQuitar: cajaCompQuitar, cajaVerComp: cajaVerComp, cajaBorrar: cajaBorrar,
