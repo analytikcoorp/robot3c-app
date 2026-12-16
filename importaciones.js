@@ -500,6 +500,7 @@ var IMP = (function () {
             '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><span class="ped-nom" style="min-width:0;overflow-wrap:anywhere">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno || 'Sin OP')) + ((o.pedido || {}).producto ? ' <span style="font-size:14px;font-weight:600;color:var(--muted,#475569)">· ' + esc(o.pedido.producto) + '</span>' : '') + '</span>' +
             (din ? '<span style="font-size:15px;font-weight:800;white-space:nowrap">' + fmt(x.fob) + '</span>' : '') + '</div>' +
             '<div class="ped-sub" style="margin:2px 0 0">' + esc(x.prov) + '</div>' +
+            '<div class="ped-sub" style="margin:2px 0 0">ETD <b>' + fecha(o.etd) + '</b> · ETA <b>' + fecha(o.eta) + '</b></div>' +
             (rz ? '<div class="ped-sub" style="margin:4px 0 0' + (rz.col ? ';color:' + rz.col : '') + '">' + rz.t + '</div>' : (o.fecha_arribo ? '<div class="ped-sub" style="margin:4px 0 0">Arribo a depósito ' + fecha(o.fecha_arribo) + '</div>' : '')) +
             (din ? '<div class="ped-sub" style="margin:4px 0 0">Saldo proveedor <b style="color:' + (x.sp > 0.01 ? '#8E3B46' : 'inherit') + '">' + fmt(x.sp) + '</b> · Saldo impuestos <b style="color:' + (x.si > 0.01 ? '#8E3B46' : 'inherit') + '">' + fmt(x.si) + '</b></div>' : '') +
             dashRetiro(x.ret, din) +
