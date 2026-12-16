@@ -7,12 +7,12 @@ const cab = { "Content-Type": "application/json", "Access-Control-Allow-Origin":
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: cab });
 const num = (s: string) => Number(s.replace(",", "."));
 
-async function oficial() {
-  const r = await fetch("https://dolarapi.com/v1/dolares/oficial", { signal: AbortSignal.timeout(8000) });
+async function dolarapi(casa: string) {
+  const r = await fetch("https://dolarapi.com/v1/dolares/" + casa, { signal: AbortSignal.timeout(8000) });
   const j = await r.json();
   const ar = new Date(new Date(j.fechaActualizacion).getTime() - 3 * 3600e3).toISOString().slice(0, 10);
-  if (!(j.venta > 0)) throw new Error("oficial sin dato");
-  return { fuente: "oficial", fecha: ar, compra: Number(j.compra), venta: Number(j.venta) };
+  if (!(j.venta > 0)) throw new Error(casa + " sin dato");
+  return { fuente: casa, fecha: ar, compra: Number(j.compra), venta: Number(j.venta) };
 }
 async function bnaDivisa() {
   const r = await fetch("https://www.bna.com.ar/Personas", { signal: AbortSignal.timeout(10000), headers: { "User-Agent": "Mozilla/5.0" } });
@@ -31,7 +31,7 @@ Deno.serve(async (req) => {
   const { data: ult } = await db.from("cotizaciones").select("actualizado").order("actualizado", { ascending: false }).limit(1).maybeSingle();
   if (!forzar && ult && Date.now() - new Date(ult.actualizado).getTime() < 5 * 60e3) return json({ ok: true, cache: true });
   const res: any = { ok: true, errores: [] };
-  for (const f of [oficial, bnaDivisa]) {
+  for (const f of [() => dolarapi("oficial"), bnaDivisa, () => dolarapi("blue")]) {
     try {
       const c = await f();
       const { error } = await db.from("cotizaciones").upsert({ ...c, actualizado: new Date().toISOString() }, { onConflict: "fuente,fecha" });

@@ -157,7 +157,7 @@ var IMP = (function () {
   var COT = { d: null, t: 0 };
   function cotHtml() {
     if (!COT.d || !COT.d.length) return '';
-    var nom = { oficial: 'Dólar oficial', bna_divisa: 'BNA divisa' }, ord = ['oficial', 'bna_divisa'];
+    var nom = { oficial: 'Dólar oficial', bna_divisa: 'BNA divisa', blue: 'Dólar blue' }, ord = ['oficial', 'bna_divisa', 'blue'];
     var ch = 'flex:1 1 150px;min-width:0;border:1px solid var(--line,#d5deea);border-radius:10px;background:var(--card,#fff);padding:5px 9px;font-size:12px;line-height:1.35';
     return '<div style="display:flex;gap:6px;flex-wrap:wrap">' + ord.map(function (f) {
       var x = COT.d.filter(function (r) { return r.fuente === f; })[0]; if (!x) return '';
