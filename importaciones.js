@@ -181,6 +181,13 @@ var IMP = (function () {
     fetch(CONFIG.supabase_url + '/functions/v1/cotizaciones', { method: 'POST', headers: { apikey: CONFIG.supabase_key, 'Content-Type': 'application/json' }, body: '{}' })
       .then(function () { return rest('v_cotizaciones?select=fuente,fecha,compra,venta'); }).then(function (r) { COT.d = r || []; cotPintar(); }).catch(function () {});
   }
+  // con Comex abierto en pantalla se refresca cada 5 minutos; al volver a la app también (en segundo plano el reloj se frena)
+  function cotVigia() {
+    var visible = function () { return E.ok && !document.hidden && $('cotStrip') && $('cotStrip').offsetParent !== null; };
+    setInterval(function () { if (visible()) { COT.t = 0; cotCargar(); } }, 5 * 60 * 1000);
+    document.addEventListener('visibilitychange', function () { if (visible()) cotCargar(); });
+  }
+  cotVigia();
   // rezago: 60 días corridos desde la llegada a depósito fiscal; vence pronto: los 10 días anteriores
   function diasEnDeposito(o) {
     if (!o.estado || o.estado.nombre !== 'En depósito fiscal') return null;
