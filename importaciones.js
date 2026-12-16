@@ -1991,7 +1991,7 @@ var IMP = (function () {
   }
 
   // ------------------------------------------------------------ solapa Proveedores: facturas locales (nacionalización) con su estado de pago
-  var PV = { d: null, q: '', est: 'pend', g: '', sel: {}, ord: {}, pdf: null };
+  var PROV = { d: null, q: '', est: 'pend', g: '', sel: {}, ord: {}, pdf: null };
   var PVG = { impuestos: 'Impuestos', honorarios: 'Honorarios despachante', transp_int: 'Transporte internacional', deposito: 'Depósito fiscal', transp_nac: 'Transporte nacional' };
   function pvEmisor(f) { var m = String(f.descripcion || '').match(/^(.*?)\s+FA\b/i); return m && m[1].trim() ? m[1].trim() : (PVG[f.grupo] || f.grupo || ''); }
   // datos del documento a partir del texto de la factura: "Canal Verde FA 0001-00010989 · 02/12/2026 · despacho 26017IC99000157G"
@@ -2001,22 +2001,22 @@ var IMP = (function () {
     return { fa: fa ? fa[1].replace(/\s+/g, ' ') : '', desp: de ? de[1] : '', fec: fe ? fe[1] : '', resto: fa ? resto : t };
   }
   function prov() {
-    E.sol = 'prov'; PV.sel = {};
+    E.sol = 'prov'; PROV.sel = {};
     $('vImport').innerHTML = '<div class="vacio">Cargando facturas…</div>';
     Promise.all([rest('facturas_nacionalizacion?select=id,operacion_id,grupo,descripcion,importe_usd,importe_ars,pagado,fecha_pago,orden_pago_id,interno,creado_en&order=creado_en.desc&limit=5000'),
                  rest('ordenes_pago?select=id,numero,fecha,total_ars,total_usd,detalle&order=numero.desc&limit=1000').catch(function () { return []; })])
-      .then(function (r) { PV.d = r[0]; PV.ord = {}; r[1].forEach(function (x) { PV.ord[x.id] = x; }); provPintar(); })
+      .then(function (r) { PROV.d = r[0]; PROV.ord = {}; r[1].forEach(function (x) { PROV.ord[x.id] = x; }); provPintar(); })
       .catch(function (e) { $('vImport').innerHTML = '<div class="vacio">' + esc(e.message === 'sin_sesion' ? 'Cerrá sesión y volvé a entrar para conectar Comex.' : (e.message || e)) + '</div>'; });
   }
-  function provBuscar(v) { PV.q = v; provPintar(true); }
-  function provEst(v) { PV.est = v; provPintar(); }
-  function provGrupo(v) { PV.g = v; provPintar(); }
+  function provBuscar(v) { PROV.q = v; provPintar(true); }
+  function provEst(v) { PROV.est = v; provPintar(); }
+  function provGrupo(v) { PROV.g = v; provPintar(); }
   // la selección no paga nada: solo se arma la lista; "Confirmar selección" registra la fecha de pago y genera la orden de pago
-  function provSel(fid, marcar) { if (marcar) PV.sel[fid] = true; else delete PV.sel[fid]; provBarra(); }
-  function provLimpiar() { PV.sel = {}; provPintar(true); }
+  function provSel(fid, marcar) { if (marcar) PROV.sel[fid] = true; else delete PROV.sel[fid]; provBarra(); }
+  function provLimpiar() { PROV.sel = {}; provPintar(true); }
   function provSelTot() {
     var n = 0, ars = 0, usd = 0;
-    (PV.d || []).forEach(function (f) { if (PV.sel[f.id] && !f.pagado) { n++; if (f.importe_ars != null) ars += Number(f.importe_ars); else usd += Number(f.importe_usd || 0); } });
+    (PROV.d || []).forEach(function (f) { if (PROV.sel[f.id] && !f.pagado) { n++; if (f.importe_ars != null) ars += Number(f.importe_ars); else usd += Number(f.importe_usd || 0); } });
     return { n: n, ars: ars, usd: usd };
   }
   function provBarra() {
@@ -2029,8 +2029,8 @@ var IMP = (function () {
   }
   function provConfirmar() {
     var ids = [], items = [], ops = {}; (E.ops || []).forEach(function (o) { ops[o.id] = o; });
-    (PV.d || []).forEach(function (f) {
-      if (!PV.sel[f.id] || f.pagado) return;
+    (PROV.d || []).forEach(function (f) {
+      if (!PROV.sel[f.id] || f.pagado) return;
       var o = ops[f.operacion_id] || {}, p = o.pedido || {}, dc = pvDoc(f);
       ids.push(f.id);
       items.push({ emisor: pvEmisor(f), factura: dc.fa, fecha_doc: dc.fec, despacho: dc.desp, detalle: dc.resto, op: o.op_numero || '', producto: p.producto || '', concepto: PVG[f.grupo] || f.grupo || '', importe_ars: f.importe_ars, importe_usd: f.importe_usd });
@@ -2041,13 +2041,13 @@ var IMP = (function () {
     rest('rpc/confirmar_orden_pago', { metodo: 'POST', cuerpo: { p_ids: ids, p_detalle: items } })
       .then(function (r) {
         var ord = { id: r.id, numero: r.numero, fecha: r.fecha, total_ars: t.ars, total_usd: t.usd, detalle: items };
-        PV.sel = {}; PV.ord[ord.id] = ord;
-        (PV.d || []).forEach(function (f) { if (ids.indexOf(f.id) >= 0) { f.pagado = true; f.fecha_pago = r.fecha; f.orden_pago_id = r.id; } });
+        PROV.sel = {}; PROV.ord[ord.id] = ord;
+        (PROV.d || []).forEach(function (f) { if (ids.indexOf(f.id) >= 0) { f.pagado = true; f.fecha_pago = r.fecha; f.orden_pago_id = r.id; } });
         items.forEach(function () {});
         provResultado(ord);
       }).catch(function (e) { toast(e.message || e); });
   }
-  function provOrdenPdf(oid) { var o = (PV.ord || {})[oid]; if (o) provResultado(o); }
+  function provOrdenPdf(oid) { var o = (PROV.ord || {})[oid]; if (o) provResultado(o); }
   function provResultado(ord) {
     var tit = 'Orden de pago N° ' + pdfNum(ord.numero);
     $('vImport').innerHTML = cabComex('') + '<div style="font-size:18px;font-weight:800;margin:4px 2px 2px">' + tit + '</div>' +
@@ -2055,7 +2055,7 @@ var IMP = (function () {
       '<div id="pvPdf" class="ped-sub">Armando el PDF…</div>' +
       '<div class="acciones" style="margin-top:12px"><button class="btn sec" onclick="IMP.prov()">Volver a Proveedores</button></div>';
     ordenPdf(ord).then(function (bytes) {
-      PV.pdf = { bytes: bytes, nombre: 'Orden de pago ' + pdfNum(ord.numero) + '.pdf' };
+      PROV.pdf = { bytes: bytes, nombre: 'Orden de pago ' + pdfNum(ord.numero) + '.pdf' };
       if ($('pvPdf')) $('pvPdf').innerHTML = '<div class="acciones"><button class="btn" onclick="IMP.provPdfMandar(true)">Compartir PDF</button><button class="btn sec" onclick="IMP.provPdfMandar(false)">Descargar</button></div>';
     }).catch(function (e) { if ($('pvPdf')) $('pvPdf').innerHTML = '<span style="color:var(--bad,#e5484d)">' + esc(e.message || e) + '</span>'; });
   }
@@ -2114,31 +2114,31 @@ var IMP = (function () {
     });
   }
   function provPdfMandar(compartir) {
-    if (!PV.pdf) return;
-    var blob = new Blob([PV.pdf.bytes], { type: 'application/pdf' }), file = null;
-    try { file = new File([blob], PV.pdf.nombre, { type: 'application/pdf' }); } catch (e) { /* navegador viejo */ }
-    if (compartir && file && navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file], title: PV.pdf.nombre }).catch(function () { /* canceló */ }); return; }
+    if (!PROV.pdf) return;
+    var blob = new Blob([PROV.pdf.bytes], { type: 'application/pdf' }), file = null;
+    try { file = new File([blob], PROV.pdf.nombre, { type: 'application/pdf' }); } catch (e) { /* navegador viejo */ }
+    if (compartir && file && navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file], title: PROV.pdf.nombre }).catch(function () { /* canceló */ }); return; }
     var url = URL.createObjectURL(blob), a = document.createElement('a');
-    a.href = url; a.download = PV.pdf.nombre; a.rel = 'noopener'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    a.href = url; a.download = PROV.pdf.nombre; a.rel = 'noopener'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
     setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
   }
   function provPintar(soloLista) {
     var ops = {}; (E.ops || []).forEach(function (o) { ops[o.id] = o; });
-    var q = norm(PV.q), d = PV.d || [], ed = !!E.perm.dinero;
+    var q = norm(PROV.q), d = PROV.d || [], ed = !!E.perm.dinero;
     var l = d.filter(function (f) {
-      if (PV.est === 'pend' && f.pagado) return false;
-      if (PV.est === 'pag' && !f.pagado) return false;
-      if (PV.g && f.grupo !== PV.g) return false;
+      if (PROV.est === 'pend' && f.pagado) return false;
+      if (PROV.est === 'pag' && !f.pagado) return false;
+      if (PROV.g && f.grupo !== PROV.g) return false;
       if (!q) return true;
       var o = ops[f.operacion_id] || {};
       return norm([pvEmisor(f), f.descripcion, o.op_numero, (o.pedido || {}).producto, PVG[f.grupo]].join(' ')).indexOf(q) >= 0;
     });
     var pend = 0, pendU = 0, nPend = 0, pag = 0; d.forEach(function (f) { if (f.pagado) pag++; else { nPend++; if (f.importe_ars != null) pend += Number(f.importe_ars); else pendU += Number(f.importe_usd || 0); } });
     var lista = l.slice(0, 200).map(function (f) {
-      var o = ops[f.operacion_id] || {}, p = o.pedido || {}, dc = pvDoc(f), ord = f.orden_pago_id ? (PV.ord || {})[f.orden_pago_id] : null;
+      var o = ops[f.operacion_id] || {}, p = o.pedido || {}, dc = pvDoc(f), ord = f.orden_pago_id ? (PROV.ord || {})[f.orden_pago_id] : null;
       return '<div style="padding:9px 0;border-top:1px solid var(--line,#d5deea);display:flex;gap:10px;align-items:flex-start">' +
         (f.pagado ? '<span style="width:22px;flex:none;text-align:center;margin-top:1px">' + OKMARCA + '</span>' :
-          '<input type="checkbox" style="width:22px;height:22px;margin-top:2px;flex:none"' + (PV.sel[f.id] ? ' checked' : '') + (ed ? ' onchange="IMP.provSel(\'' + f.id + '\',this.checked)"' : ' disabled') + '>') +
+          '<input type="checkbox" style="width:22px;height:22px;margin-top:2px;flex:none"' + (PROV.sel[f.id] ? ' checked' : '') + (ed ? ' onchange="IMP.provSel(\'' + f.id + '\',this.checked)"' : ' disabled') + '>') +
         '<div style="flex:1;min-width:0;overflow-wrap:anywhere"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(pvEmisor(f)) + '</b><b style="white-space:nowrap">' + (f.importe_ars != null ? '$ ' + fmt(f.importe_ars) : 'U$S ' + fmt(f.importe_usd)) + '</b></div>' +
         (dc.fa ? '<div class="ped-sub" style="margin:1px 0 0">Factura <b>' + esc(dc.fa) + '</b>' + (dc.fec ? ' · ' + esc(dc.fec) : '') + '</div>' : '') +
         (dc.desp ? '<div class="ped-sub" style="margin:1px 0 0">Despacho <b>' + esc(dc.desp) + '</b></div>' : '') +
@@ -2151,9 +2151,9 @@ var IMP = (function () {
     var sel = 'width:100%;margin:0 0 8px';
     $('vImport').innerHTML = cabComex('') + '<div style="font-size:18px;font-weight:800;margin:4px 2px 2px">Proveedores</div>' +
       '<div class="ped-sub" style="margin:0 2px 8px">' + nPend + ' pendiente' + (nPend === 1 ? '' : 's') + ' (' + (pend ? '$ ' + fmt(pend) : '') + (pend && pendU ? ' · ' : '') + (pendU ? 'U$S ' + fmt(pendU) : '') + (pend || pendU ? '' : '–') + ') · ' + pag + ' pagada' + (pag === 1 ? '' : 's') + '</div>' +
-      '<input class="buscar" placeholder="Buscar proveedor, factura, OP o producto" value="' + esc(PV.q) + '" oninput="IMP.provBuscar(this.value)" id="pvQ">' +
-      '<div style="display:flex;gap:8px"><select style="' + sel + ';flex:1" onchange="IMP.provEst(this.value)"><option value="pend"' + (PV.est === 'pend' ? ' selected' : '') + '>Pendientes</option><option value="pag"' + (PV.est === 'pag' ? ' selected' : '') + '>Pagadas</option><option value="todas"' + (PV.est === 'todas' ? ' selected' : '') + '>Todas</option></select>' +
-      '<select style="' + sel + ';flex:1" onchange="IMP.provGrupo(this.value)"><option value="">Todos los conceptos</option>' + Object.keys(PVG).map(function (k) { return '<option value="' + k + '"' + (PV.g === k ? ' selected' : '') + '>' + esc(PVG[k]) + '</option>'; }).join('') + '</select></div>' +
+      '<input class="buscar" placeholder="Buscar proveedor, factura, OP o producto" value="' + esc(PROV.q) + '" oninput="IMP.provBuscar(this.value)" id="pvQ">' +
+      '<div style="display:flex;gap:8px"><select style="' + sel + ';flex:1" onchange="IMP.provEst(this.value)"><option value="pend"' + (PROV.est === 'pend' ? ' selected' : '') + '>Pendientes</option><option value="pag"' + (PROV.est === 'pag' ? ' selected' : '') + '>Pagadas</option><option value="todas"' + (PROV.est === 'todas' ? ' selected' : '') + '>Todas</option></select>' +
+      '<select style="' + sel + ';flex:1" onchange="IMP.provGrupo(this.value)"><option value="">Todos los conceptos</option>' + Object.keys(PVG).map(function (k) { return '<option value="' + k + '"' + (PROV.g === k ? ' selected' : '') + '>' + esc(PVG[k]) + '</option>'; }).join('') + '</select></div>' +
       '<div id="pvLista">' + lista + '</div><div id="pvBarra" style="position:sticky;bottom:8px;z-index:3;margin-top:8px"></div>';
     provBarra();
   }
