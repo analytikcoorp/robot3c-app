@@ -923,19 +923,18 @@ var IMP = (function () {
   function pfBna() { var x = (COT.d || []).filter(function (q) { return q.fuente === 'bna_divisa'; })[0]; return x ? Number(x.venta) : null; }
   function pfCot() { return PF.manual != null ? PF.manual : pfBna(); }
   function pfHtml() {
-    var r = CA.r, usd = r.costoT + r.credT, cot = pfCot(), mon = esc((CA.o.pedido || {}).moneda || 'USD');
-    var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px';
-    return '<div style="' + tit + '">Previsión de fondos</div>' +
-      '<div style="display:flex;justify-content:space-between;gap:8px"><span>Costo + crédito de tributos</span><b>' + mon + ' ' + fmt(usd) + '</b></div>' +
-      '<div style="display:flex;align-items:center;gap:6px;margin:6px 0"><span class="ped-sub" style="margin:0;flex:1">Cotización BNA divisa' + (PF.manual != null ? ' (a mano)' : ' (venta)') + '</span>' +
-      '<input id="pfCot" type="number" step="any" inputmode="decimal" value="' + (cot == null ? '' : esc(String(cot))) + '" style="width:104px;text-align:right" oninput="IMP.pfInput(this.value)">' +
-      '<button type="button" class="chip" title="Actualizar cotización" aria-label="Actualizar cotización" style="padding:0;width:34px;height:34px;font-size:18px;line-height:1" onclick="IMP.pfActualizar()">↻</button></div>' +
-      '<div style="display:flex;justify-content:space-between;gap:8px;font-size:17px"><b>Total en pesos</b><b id="pfTotal">' + (cot ? '$ ' + fmt(usd * cot) : '–') + '</b></div>';
+    var r = CA.r, usd = r.costoT + r.credT, cot = pfCot();
+    return '<div class="tabla-items ajusta"><table><colgroup><col style="width:29%"><col style="width:22%"><col style="width:23%"><col style="width:26%"></colgroup>' +
+      '<thead><tr><th>Previsión de fondos</th><th style="text-align:right">' + esc((CA.o.pedido || {}).moneda || 'USD') + '</th><th style="text-align:right">BNA divisa' + (PF.manual != null ? ' *' : '') + '</th><th style="text-align:right">Total $</th></tr></thead>' +
+      '<tfoot><tr><td><button type="button" class="chip" title="Actualizar cotización BNA divisa (venta)" aria-label="Actualizar cotización" style="padding:0;width:30px;height:30px;font-size:17px;line-height:1;margin:0" onclick="IMP.pfActualizar()">↻</button></td>' +
+      '<td class="n">' + fmt(usd) + '</td>' +
+      '<td class="n"><input id="pfCot" type="number" step="any" inputmode="decimal" value="' + (cot == null ? '' : esc(String(cot))) + '" style="width:100%;min-width:0;text-align:right;padding:4px 2px;font-size:inherit" oninput="IMP.pfInput(this.value)"></td>' +
+      '<td class="n" id="pfTotal">' + (cot ? fmtP(usd * cot) : '–') + '</td></tr></tfoot></table></div>';
   }
   function pfRefrescar() { var e = $('pfBox'); if (e && CA) e.innerHTML = pfHtml(); }
   function pfInput(v) {
     var t = String(v).trim(); PF.manual = t === '' ? null : (Number(t) > 0 ? Number(t) : PF.manual);
-    var e = $('pfTotal'), usd = CA.r.costoT + CA.r.credT, c = pfCot(); if (e) e.textContent = c ? '$ ' + fmt(usd * c) : '–';
+    var e = $('pfTotal'), usd = CA.r.costoT + CA.r.credT, c = pfCot(); if (e) e.textContent = c ? fmtP(usd * c) : '–';
   }
   function pfActualizar() {
     fetch(CONFIG.supabase_url + '/functions/v1/cotizaciones', { method: 'POST', headers: { apikey: CONFIG.supabase_key, 'Content-Type': 'application/json' }, body: '{"forzar":true}' })
@@ -963,7 +962,7 @@ var IMP = (function () {
           '</td></tr>'; }).join('') +
       '</tbody><tfoot><tr><td colspan="3">Total</td><td class="n">' + fmt(r.costoT) + '</td><td class="n">' + fmt(r.credT) + '</td></tr></tfoot></table></div>');
     if (PF.op !== id) { PF.op = id; PF.manual = null; }
-    h += '<div id="pfBox" style="background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0">' + pfHtml() + '</div>';
+    h += '<div id="pfBox" style="margin:8px 0">' + pfHtml() + '</div>';
     if (!COT.d) rest('v_cotizaciones?select=fuente,fecha,compra,venta').then(function (x) { COT.d = x || []; pfRefrescar(); cotPintar(); }).catch(function () {});
     h += tablaGastos('hon') + tablaGastos('log');
     // valor criterio
