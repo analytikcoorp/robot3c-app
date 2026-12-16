@@ -152,7 +152,7 @@ var IMP = (function () {
       '<div style="flex:1;min-width:0"><div style="font-size:26px;font-weight:800;line-height:1.1;color:#fff">Comex</div><div style="width:36px;height:3px;border-radius:2px;background:#fff;margin-top:5px;opacity:.9"></div></div>' +
       (extra || '').split('%BT%').join(bt) +
       '<button type="button" title="Calculadora" aria-label="Calculadora" style="' + bt + ';font-size:22px" onclick="IMP.calc()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><rect x="8" y="6" width="8" height="3.5" rx="0.6"/><path d="M8.5 13h.01M12 13h.01M15.5 13h.01M8.5 16.5h.01M12 16.5h.01M15.5 16.5h.01"/></svg></button>' +
-      (E.perm.alta ? '<button type="button" title="Nueva operación" aria-label="Nueva operación" style="' + bt + ';font-size:26px" onclick="IMP.nueva()">＋</button>' : '') +
+      (E.perm.alta ? '<button type="button" title="Nueva operación" aria-label="Nueva operación" style="' + bt + ';font-size:22px" onclick="IMP.nueva()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M12 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v5"/><path d="M16 19h6M19 16v6"/></svg></button>' : '') +
       '<button type="button" title="Menú" aria-label="Menú" style="' + bt + ';font-size:22px" onclick="IMP.menu()">☰</button></div>' +
       '<div id="cotStrip" style="margin:-4px 0 8px">' + cotHtml() + '</div>' + (pie || '') + '</div>';
   }
