@@ -88,7 +88,7 @@ var IMP = (function () {
   }
   // Pantallas que puede ver la persona (null = las que le da su rol). Caja y Mulc exigen además ver importes.
   function ve(k) {
-    if (k === 'aut') return ve('caja');
+    if (k === 'aut' || k === 'prov') return ve('caja');
     if (E.perm.admin) return true;
     if ((k === 'caja' || k === 'mulc' || k === 'dash_mulc') && !E.perm.dinero) return false;
     if (!E.perm.pant) return true;
@@ -127,7 +127,7 @@ var IMP = (function () {
            '&order=creado_en.desc'),
       E.perm.dinero ? rest('v_bcra_estado_ops?select=operacion_id,alta_usd,cancelado_usd&limit=3000').catch(function () { return []; }) : Promise.resolve([]),
       rest('v_plazos_aduana?select=*&limit=500').catch(function () { return []; })
-    ]).then(function (r) { E.estados = r[0]; E.ops = r[1]; E.bc = {}; (r[2] || []).forEach(function (x) { E.bc[x.operacion_id] = x; }); E.pz = {}; (r[3] || []).forEach(function (x) { E.pz[x.operacion_id] = x; }); if (E.sol === 'caja') return caja(); if (E.sol === 'aut') return aut(); if (E.sol === 'mulc') return mulc(); if (E.sol === 'imp') return pintar(); return dash(); })
+    ]).then(function (r) { E.estados = r[0]; E.ops = r[1]; E.bc = {}; (r[2] || []).forEach(function (x) { E.bc[x.operacion_id] = x; }); E.pz = {}; (r[3] || []).forEach(function (x) { E.pz[x.operacion_id] = x; }); if (E.sol === 'caja') return caja(); if (E.sol === 'aut') return aut(); if (E.sol === 'prov') return prov(); if (E.sol === 'mulc') return mulc(); if (E.sol === 'imp') return pintar(); return dash(); })
       .catch(function (e) {
         s.innerHTML = '<div class="vacio">' + esc(e.message === 'sin_sesion'
           ? 'Cerrá sesión y volvé a entrar para conectar Comex.' : e.message) + '</div>';
@@ -314,7 +314,7 @@ var IMP = (function () {
   function solapa(k) {
     if (!solOk(k)) k = primeraSol();
     E.sol = k;
-    if (k === 'imp') pintar(); else if (k === 'caja') caja(); else if (k === 'aut') aut(); else if (k === 'mulc') mulc(); else dash();
+    if (k === 'imp') pintar(); else if (k === 'caja') caja(); else if (k === 'aut') aut(); else if (k === 'prov') prov(); else if (k === 'mulc') mulc(); else dash();
   }
   // ------------------------------------------------------------ dashboard
   var DSUB = 'ops';
@@ -1914,7 +1914,7 @@ var IMP = (function () {
   function menu() {
     var op = 'display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 4px;border:0;border-top:1px solid var(--line,#d5deea);background:transparent;font-size:15px;font-weight:700;color:var(--accent,#3f5a80);cursor:pointer';
     var pant = [['dash', '▦', 'Informes', 'Dashboards de operaciones, BCRA y MULC'], ['imp', '📦', 'Importaciones', 'Operaciones y su seguimiento'],
-      ['caja', '💲', 'Caja', 'Movimientos y saldos de las cajas'], ['aut', '✅', 'Autorizaciones', 'Envíos, facturas y despachos por confirmar'], ['mulc', '🏦', 'Mulc', 'Despachos y pagos del MULC']].filter(function (k) { return solOk(k[0]); });
+      ['caja', '💲', 'Caja', 'Movimientos y saldos de las cajas'], ['aut', '✅', 'Autorizaciones', 'Envíos, facturas y despachos por confirmar'], ['prov', '🧾', 'Proveedores', 'Facturas de proveedores: pagadas y pendientes'], ['mulc', '🏦', 'Mulc', 'Despachos y pagos del MULC']].filter(function (k) { return solOk(k[0]); });
     var act = E.sol || 'dash';
     var h = '<h2 class="vt">Menú' + CRUZ + '</h2>' + pant.map(function (k) {
       var on = k[0] === act;
@@ -1997,6 +1997,58 @@ var IMP = (function () {
       : e.pagos.length ? ln('Paga:', e.pagos.map(function (p) { return esc(cajaOpTxt(cajaOp(p.operacion_id)) + ' · ' + p.concepto + ' ' + fmt(p.monto)); }).join(' · '), false) : ln('Paga:', 'sin asignar', true);
     var bc = e.bcra.length ? ln('Cancela BCRA:', e.bcra.map(function (b) { return esc(cajaOpTxt(cajaOp(b.operacion_id)) + ' · ' + fmt(b.importe_usd)); }).join(' · '), false) : ln('Cancela BCRA:', 'sin asignar', true);
     return pg + bc;
+  }
+
+  // ------------------------------------------------------------ solapa Proveedores: facturas locales (nacionalización) con su estado de pago
+  var PV = { d: null, q: '', est: 'pend', g: '' };
+  var PVG = { impuestos: 'Impuestos', honorarios: 'Honorarios despachante', transp_int: 'Transporte internacional', deposito: 'Depósito fiscal', transp_nac: 'Transporte nacional' };
+  function pvEmisor(f) { var m = String(f.descripcion || '').match(/^(.*?)\s+FA\b/i); return m && m[1].trim() ? m[1].trim() : (PVG[f.grupo] || f.grupo || ''); }
+  function prov() {
+    E.sol = 'prov';
+    $('vImport').innerHTML = '<div class="vacio">Cargando facturas…</div>';
+    rest('facturas_nacionalizacion?select=id,operacion_id,grupo,descripcion,importe_usd,importe_ars,pagado,fecha_pago,creado_en&order=creado_en.desc&limit=5000')
+      .then(function (r) { PV.d = r; provPintar(); })
+      .catch(function (e) { $('vImport').innerHTML = '<div class="vacio">' + esc(e.message === 'sin_sesion' ? 'Cerrá sesión y volvé a entrar para conectar Comex.' : (e.message || e)) + '</div>'; });
+  }
+  function provBuscar(v) { PV.q = v; provPintar(true); }
+  function provEst(v) { PV.est = v; provPintar(); }
+  function provGrupo(v) { PV.g = v; provPintar(); }
+  function provTilde(fid, marcar) {
+    var f = (PV.d || []).filter(function (x) { return x.id === fid; })[0]; if (!f) return;
+    var c = { pagado: marcar, fecha_pago: marcar ? (f.fecha_pago || hoyIso()) : null };
+    rest('facturas_nacionalizacion?id=eq.' + fid, { metodo: 'PATCH', cuerpo: c })
+      .then(function () { f.pagado = c.pagado; f.fecha_pago = c.fecha_pago; bitacora(f.operacion_id, marcar ? 'factura pagada' : 'factura desmarcada', { id: fid }); toast(marcar ? 'Marcada como pagada' : 'Marcada como pendiente'); provPintar(true); })
+      .catch(function (e) { toast(e.message || e); provPintar(true); });
+  }
+  function provPintar(soloLista) {
+    var ops = {}; (E.ops || []).forEach(function (o) { ops[o.id] = o; });
+    var q = norm(PV.q), d = PV.d || [], ed = !!(E.perm.cargar || E.perm.admin || E.perm.dinero);
+    var l = d.filter(function (f) {
+      if (PV.est === 'pend' && f.pagado) return false;
+      if (PV.est === 'pag' && !f.pagado) return false;
+      if (PV.g && f.grupo !== PV.g) return false;
+      if (!q) return true;
+      var o = ops[f.operacion_id] || {};
+      return norm([pvEmisor(f), f.descripcion, o.op_numero, (o.pedido || {}).producto, PVG[f.grupo]].join(' ')).indexOf(q) >= 0;
+    });
+    var pend = 0, nPend = 0, pag = 0; d.forEach(function (f) { if (f.pagado) pag++; else { nPend++; pend += Number(f.importe_ars || 0); } });
+    var lista = l.slice(0, 200).map(function (f) {
+      var o = ops[f.operacion_id] || {}, p = o.pedido || {};
+      return '<div style="padding:9px 0;border-top:1px solid var(--line,#d5deea);display:flex;gap:10px;align-items:flex-start">' +
+        '<input type="checkbox" style="width:22px;height:22px;margin-top:2px;flex:none"' + (f.pagado ? ' checked' : '') + (ed ? ' onchange="IMP.provTilde(\'' + f.id + '\',this.checked)"' : ' disabled') + '>' +
+        '<div style="flex:1;min-width:0;overflow-wrap:anywhere"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(pvEmisor(f)) + '</b><b style="white-space:nowrap">' + (f.importe_ars != null ? '$ ' + fmt(f.importe_ars) : 'U$S ' + fmt(f.importe_usd)) + '</b></div>' +
+        '<div class="ped-sub" style="margin:1px 0 0">' + esc(f.descripcion || '') + '</div>' +
+        '<div class="ped-sub" style="margin:1px 0 0;cursor:pointer" onclick="IMP.ficha(\'' + f.operacion_id + '\')">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : 'Sin OP') + (p.producto ? ' · ' + esc(p.producto) : '') + ' · ' + esc(PVG[f.grupo] || f.grupo || '') +
+        ' · <b style="color:' + (f.pagado ? 'var(--ok,#2e9e5b)' : '#8E3B46') + '">' + (f.pagado ? 'Pagada' + (f.fecha_pago ? ' ' + esc(fecha(f.fecha_pago)) : '') : 'Pendiente') + '</b></div></div></div>';
+    }).join('') + (l.length > 200 ? '<div class="ped-sub" style="padding:8px 0">Mostrando 200 de ' + l.length + '. Afiná la búsqueda.</div>' : '') + (l.length ? '' : '<div class="vacio">No hay facturas con ese filtro.</div>');
+    if (soloLista && $('pvLista')) { $('pvLista').innerHTML = lista; return; }
+    var sel = 'width:100%;margin:0 0 8px';
+    $('vImport').innerHTML = cabComex('') + '<div style="font-size:18px;font-weight:800;margin:4px 2px 2px">Proveedores</div>' +
+      '<div class="ped-sub" style="margin:0 2px 8px">' + nPend + ' pendiente' + (nPend === 1 ? '' : 's') + ' ($ ' + fmt(pend) + ') · ' + pag + ' pagada' + (pag === 1 ? '' : 's') + '</div>' +
+      '<input class="buscar" placeholder="Buscar proveedor, factura, OP o producto" value="' + esc(PV.q) + '" oninput="IMP.provBuscar(this.value)" id="pvQ">' +
+      '<div style="display:flex;gap:8px"><select style="' + sel + ';flex:1" onchange="IMP.provEst(this.value)"><option value="pend"' + (PV.est === 'pend' ? ' selected' : '') + '>Pendientes</option><option value="pag"' + (PV.est === 'pag' ? ' selected' : '') + '>Pagadas</option><option value="todas"' + (PV.est === 'todas' ? ' selected' : '') + '>Todas</option></select>' +
+      '<select style="' + sel + ';flex:1" onchange="IMP.provGrupo(this.value)"><option value="">Todos los conceptos</option>' + Object.keys(PVG).map(function (k) { return '<option value="' + k + '"' + (PV.g === k ? ' selected' : '') + '>' + esc(PVG[k]) + '</option>'; }).join('') + '</select></div>' +
+      '<div id="pvLista">' + lista + '</div>';
   }
   // solapa Autorizaciones: todo lo que llegó por mail y espera confirmación (envíos al exterior, facturas y despachos)
   function aut() { E.sol = 'aut'; $('vImport').innerHTML = '<div class="vacio">Cargando autorizaciones…</div>'; caja(); }
@@ -2722,7 +2774,7 @@ var IMP = (function () {
   }
 
   return { esAdmin: esAdmin, accesosLista: accesosLista, accesoAsignar: accesoAsignar, accesoQuitar: accesoQuitar, token: function () { return Promise.resolve(pendiente).then(acceso); }, uid: function () { return ses && ses.uid; },
-           factOk: factOk, aut: aut, calc: calc, calcTecla: calcTecla, calcCot: calcCot, calcCV: calcCV, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
+           factOk: factOk, aut: aut, prov: prov, provBuscar: provBuscar, provEst: provEst, provGrupo: provGrupo, provTilde: provTilde, calc: calc, calcTecla: calcTecla, calcCot: calcCot, calcCV: calcCV, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
            caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendBcra: pendBcra, cbAbrir: cbAbrir, cbFiltrar: cbFiltrar, cbPick: cbPick, cbCerrar: cbCerrar, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaCompElegir: cajaCompElegir, cajaCompQuitar: cajaCompQuitar, cajaVerComp: cajaVerComp, cajaBorrar: cajaBorrar,
