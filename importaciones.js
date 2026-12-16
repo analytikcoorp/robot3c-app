@@ -918,6 +918,31 @@ var IMP = (function () {
       (PFE ? '<div class="ped-sub">Dejá un precio final vacío para que copie el estimado.</div><div class="acciones" style="margin-top:8px"><button class="btn" onclick="IMP.precioFinalGuardar()">Guardar</button><button class="btn sec" onclick="IMP.precioFinalEditar(false)">Cancelar</button></div>' : '');
     $('hoja').innerHTML = h;
   }
+  // previsión de fondos: costo + crédito de los tributos de importación, por la cotización BNA divisa (venta) o la que se ponga a mano
+  var PF = { op: null, manual: null };
+  function pfBna() { var x = (COT.d || []).filter(function (q) { return q.fuente === 'bna_divisa'; })[0]; return x ? Number(x.venta) : null; }
+  function pfCot() { return PF.manual != null ? PF.manual : pfBna(); }
+  function pfHtml() {
+    var r = CA.r, usd = r.costoT + r.credT, cot = pfCot(), mon = esc((CA.o.pedido || {}).moneda || 'USD');
+    var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px';
+    return '<div style="' + tit + '">Previsión de fondos</div>' +
+      '<div style="display:flex;justify-content:space-between;gap:8px"><span>Costo + crédito de tributos</span><b>' + mon + ' ' + fmt(usd) + '</b></div>' +
+      '<div style="display:flex;align-items:center;gap:6px;margin:6px 0"><span class="ped-sub" style="margin:0;flex:1">Cotización BNA divisa' + (PF.manual != null ? ' (a mano)' : ' (venta)') + '</span>' +
+      '<input id="pfCot" type="number" step="any" inputmode="decimal" value="' + (cot == null ? '' : esc(String(cot))) + '" style="width:104px;text-align:right" oninput="IMP.pfInput(this.value)">' +
+      '<button type="button" class="chip" title="Actualizar cotización" aria-label="Actualizar cotización" style="padding:0;width:34px;height:34px;font-size:18px;line-height:1" onclick="IMP.pfActualizar()">↻</button></div>' +
+      '<div style="display:flex;justify-content:space-between;gap:8px;font-size:17px"><b>Total en pesos</b><b id="pfTotal">' + (cot ? '$ ' + fmt(usd * cot) : '–') + '</b></div>';
+  }
+  function pfRefrescar() { var e = $('pfBox'); if (e && CA) e.innerHTML = pfHtml(); }
+  function pfInput(v) {
+    var t = String(v).trim(); PF.manual = t === '' ? null : (Number(t) > 0 ? Number(t) : PF.manual);
+    var e = $('pfTotal'), usd = CA.r.costoT + CA.r.credT, c = pfCot(); if (e) e.textContent = c ? '$ ' + fmt(usd * c) : '–';
+  }
+  function pfActualizar() {
+    fetch(CONFIG.supabase_url + '/functions/v1/cotizaciones', { method: 'POST', headers: { apikey: CONFIG.supabase_key, 'Content-Type': 'application/json' }, body: '{"forzar":true}' })
+      .then(function () { return rest('v_cotizaciones?select=fuente,fecha,compra,venta'); })
+      .then(function (r) { COT.d = r || []; COT.t = Date.now(); PF.manual = null; pfRefrescar(); cotPintar(); toast('Cotización actualizada'); })
+      .catch(function () { toast('No pude actualizar la cotización'); });
+  }
   function pintarCalculos() {
     var c = CA, o = c.o, r = c.r, mon = esc((o.pedido || {}).moneda || 'USD'), id = c.id;
     var vacio = !c.trib.length && !c.obl.length;
@@ -937,6 +962,9 @@ var IMP = (function () {
           '</td><td class="n">' + (t.es_credito ? '' : fmt(t._monto)) + '</td><td class="n">' + (t.es_credito ? fmt(t._monto) : '') +
           '</td></tr>'; }).join('') +
       '</tbody><tfoot><tr><td colspan="3">Total</td><td class="n">' + fmt(r.costoT) + '</td><td class="n">' + fmt(r.credT) + '</td></tr></tfoot></table></div>');
+    if (PF.op !== id) { PF.op = id; PF.manual = null; }
+    h += '<div id="pfBox" style="background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0">' + pfHtml() + '</div>';
+    if (!COT.d) rest('v_cotizaciones?select=fuente,fecha,compra,venta').then(function (x) { COT.d = x || []; pfRefrescar(); cotPintar(); }).catch(function () {});
     h += tablaGastos('hon') + tablaGastos('log');
     // valor criterio
     var ref = Number(o.valor_criterio_unit || 0) * r.q, gar = ref ? ref - r.fobImp : 0;
@@ -2911,7 +2939,7 @@ var IMP = (function () {
   }
 
   return { esAdmin: esAdmin, accesosLista: accesosLista, accesoAsignar: accesoAsignar, accesoQuitar: accesoQuitar, token: function () { return Promise.resolve(pendiente).then(acceso); }, uid: function () { return ses && ses.uid; },
-           factOk: factOk, aut: aut, prov: prov, provBuscar: provBuscar, provEst: provEst, provGrupo: provGrupo, provSel: provSel, provPago: provPago, provFecha: provFecha, provAnular: provAnular, provPintar: provPintar, provLimpiar: provLimpiar, provConfirmar: provConfirmar, provOrdenPdf: provOrdenPdf, provPdfMandar: provPdfMandar, calc: calc, calcTecla: calcTecla, calcCot: calcCot, calcCV: calcCV, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
+           factOk: factOk, aut: aut, prov: prov, provBuscar: provBuscar, provEst: provEst, provGrupo: provGrupo, pfInput: pfInput, pfActualizar: pfActualizar, provSel: provSel, provPago: provPago, provFecha: provFecha, provAnular: provAnular, provPintar: provPintar, provLimpiar: provLimpiar, provConfirmar: provConfirmar, provOrdenPdf: provOrdenPdf, provPdfMandar: provPdfMandar, calc: calc, calcTecla: calcTecla, calcCot: calcCot, calcCV: calcCV, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacVer: nacVer, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
            caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendBcra: pendBcra, cbAbrir: cbAbrir, cbFiltrar: cbFiltrar, cbPick: cbPick, cbCerrar: cbCerrar, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaCompElegir: cajaCompElegir, cajaCompQuitar: cajaCompQuitar, cajaVerComp: cajaVerComp, cajaBorrar: cajaBorrar,
