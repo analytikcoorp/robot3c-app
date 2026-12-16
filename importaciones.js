@@ -161,11 +161,19 @@ var IMP = (function () {
     var ch = 'flex:1 1 150px;min-width:0;border:1px solid var(--line,#d5deea);border-radius:10px;background:var(--card,#fff);padding:5px 9px;font-size:12px;line-height:1.35';
     return '<div style="display:flex;gap:6px;flex-wrap:wrap">' + ord.map(function (f) {
       var x = COT.d.filter(function (r) { return r.fuente === f; })[0]; if (!x) return '';
-      return '<div style="' + ch + '"><div style="font-weight:700;color:#5b7fa8;font-size:11px;letter-spacing:.04em;text-transform:uppercase">' + nom[f] + ' · ' + esc(String(x.fecha).split('-').reverse().slice(0, 2).join('/')) + '</div>' +
+      return '<div role="button" title="Tocá para actualizar" onclick="IMP.cotActualizar()" style="' + ch + ';cursor:pointer"><div style="font-weight:700;color:#5b7fa8;font-size:11px;letter-spacing:.04em;text-transform:uppercase">' + nom[f] + ' · ' + esc(String(x.fecha).split('-').reverse().slice(0, 2).join('/')) + '</div>' +
         '<div>Compra <b>' + fmt(x.compra) + '</b> · Venta <b>' + fmt(x.venta) + '</b></div></div>';
     }).join('') + '</div>';
   }
   function cotPintar() { var e = $('cotStrip'); if (e) e.innerHTML = cotHtml(); }
+  // tocar un cuadro fuerza la actualización (sin esperar los 5 minutos)
+  function cotActualizar() {
+    var e = $('cotStrip'); if (e) e.style.opacity = '.5';
+    fetch(CONFIG.supabase_url + '/functions/v1/cotizaciones', { method: 'POST', headers: { apikey: CONFIG.supabase_key, 'Content-Type': 'application/json' }, body: '{"forzar":true}' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { return rest('v_cotizaciones?select=fuente,fecha,compra,venta').then(function (r) { COT.d = r || []; COT.t = Date.now(); cotPintar(); if (e) e.style.opacity = ''; toast(j && j.errores && j.errores.length ? 'No pude actualizar todo: ' + j.errores.join(' · ') : 'Cotizaciones actualizadas'); }); })
+      .catch(function () { if (e) e.style.opacity = ''; toast('No pude actualizar las cotizaciones'); });
+  }
   function cotCargar() {
     if (Date.now() - COT.t < 120000) return;
     COT.t = Date.now();
@@ -2651,7 +2659,7 @@ var IMP = (function () {
   }
 
   return { esAdmin: esAdmin, accesosLista: accesosLista, accesoAsignar: accesoAsignar, accesoQuitar: accesoQuitar, token: function () { return Promise.resolve(pendiente).then(acceso); }, uid: function () { return ses && ses.uid; },
-           factOk: factOk, aut: aut, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
+           factOk: factOk, aut: aut, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
            caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendBcra: pendBcra, cbAbrir: cbAbrir, cbFiltrar: cbFiltrar, cbPick: cbPick, cbCerrar: cbCerrar, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaCompElegir: cajaCompElegir, cajaCompQuitar: cajaCompQuitar, cajaVerComp: cajaVerComp, cajaBorrar: cajaBorrar,

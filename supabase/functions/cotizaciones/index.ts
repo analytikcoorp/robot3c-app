@@ -27,8 +27,9 @@ async function bnaDivisa() {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cab });
+  let forzar = false; try { forzar = (await req.json()).forzar === true; } catch { /* sin cuerpo */ }
   const { data: ult } = await db.from("cotizaciones").select("actualizado").order("actualizado", { ascending: false }).limit(1).maybeSingle();
-  if (ult && Date.now() - new Date(ult.actualizado).getTime() < 5 * 60e3) return json({ ok: true, cache: true });
+  if (!forzar && ult && Date.now() - new Date(ult.actualizado).getTime() < 5 * 60e3) return json({ ok: true, cache: true });
   const res: any = { ok: true, errores: [] };
   for (const f of [oficial, bnaDivisa]) {
     try {
