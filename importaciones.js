@@ -194,17 +194,17 @@ var IMP = (function () {
   }
   function calcCV() { CALC.cv = CALC.cv === 'venta' ? 'compra' : 'venta'; calcPintar(); }
   function calc() {
-    var kb = 'height:48px;border-radius:12px;border:1px solid var(--line,#d5deea);background:var(--card,#fff);font-size:20px;font-weight:700;color:inherit;cursor:pointer;padding:0;text-transform:none';
-    var op = kb + ';background:var(--card-2,#eaf2fc);color:var(--accent,#3f5a80)', ch = 'flex:1;height:34px;border-radius:10px;border:1px solid var(--line,#d5deea);background:var(--card-2,#eaf2fc);font-size:12.5px;font-weight:700;color:var(--accent,#3f5a80);cursor:pointer;padding:0 4px;text-transform:none';
+    var kb = 'touch-action:manipulation;-webkit-user-select:none;user-select:none;height:48px;border-radius:12px;border:1px solid var(--line,#d5deea);background:var(--card,#fff);font-size:20px;font-weight:700;color:inherit;cursor:pointer;padding:0;text-transform:none';
+    var op = kb + ';background:var(--card-2,#eaf2fc);color:var(--accent,#3f5a80)', ch = 'touch-action:manipulation;-webkit-user-select:none;user-select:none;flex:1;min-width:0;height:34px;border-radius:10px;border:1px solid var(--line,#d5deea);background:var(--card-2,#eaf2fc);font-size:12.5px;font-weight:700;color:var(--accent,#3f5a80);cursor:pointer;padding:0 4px;text-transform:none';
     var teclas = [['C', op], ['⌫', op], ['%', op], ['÷', op], ['7'], ['8'], ['9'], ['×', op], ['4'], ['5'], ['6'], ['-', op], ['1'], ['2'], ['3'], ['+', op], ['0'], [','], ['(', op], [')', op]];
-    var h = '<h2 class="vt">Calculadora' + CRUZ + '</h2>' +
+    var h = '<div style="touch-action:manipulation;max-width:100%;overflow-x:hidden"><h2 class="vt">Calculadora' + CRUZ + '</h2>' +
       '<div style="background:var(--card-2,#f3f8ff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:8px 12px;text-align:right;margin-bottom:8px;overflow:hidden">' +
       '<div id="calcExp" style="font-size:14px;color:#5b7fa8;min-height:20px;overflow-wrap:anywhere"> </div><div id="calcRes" style="font-size:30px;font-weight:800;line-height:1.2;overflow-wrap:anywhere">0</div></div>' +
       '<div style="display:flex;gap:6px;margin-bottom:8px;align-items:center"><button style="' + ch + ';flex:0 0 64px" onclick="IMP.calcCV()" id="calcCV">Venta</button>' +
       '<button style="' + ch + '" onclick="IMP.calcCot(\'oficial\')">Oficial</button><button style="' + ch + '" onclick="IMP.calcCot(\'bna_divisa\')">BNA divisa</button><button style="' + ch + '" onclick="IMP.calcCot(\'blue\')">Blue</button></div>' +
-      '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">' + teclas.map(function (k) { return '<button style="' + (k[1] || kb) + '" onclick="IMP.calcTecla(\'' + k[0] + '\')">' + k[0] + '</button>'; }).join('') +
+      '<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px">' + teclas.map(function (k) { return '<button style="' + (k[1] || kb) + '" onclick="IMP.calcTecla(\'' + k[0] + '\')">' + k[0] + '</button>'; }).join('') +
       '</div><button style="' + kb + ';width:100%;margin-top:6px;background:var(--accent,#3f5a80);color:#fff;border:0" onclick="IMP.calcTecla(\'=\')">=</button>' +
-      '<div class="ped-sub" style="margin:8px 2px 0">Los botones Oficial, BNA divisa y Blue insertan la cotización (Venta o Compra, según el botón de la izquierda).</div>';
+      '<div class="ped-sub" style="margin:8px 2px 0">Los botones Oficial, BNA divisa y Blue insertan la cotización (Venta o Compra, según el botón de la izquierda).</div></div>';
     $('hoja').innerHTML = h;
     $('velo').style.display = 'block'; requestAnimationFrame(function () { $('hoja').className = 'hoja abierta'; });
     calcPintar();
