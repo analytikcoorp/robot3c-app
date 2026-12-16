@@ -364,9 +364,11 @@ var IMP = (function () {
     if (din) q.push(rest('pagos_operacion?select=operacion_id,monto&limit=10000'),
       rest('obligaciones?select=operacion_id,monto,credito_fiscal&concepto=eq.Impuestos&anulada=is.false&limit=10000'),
       rest('facturas_nacionalizacion?select=operacion_id,importe_usd,pagado&grupo=eq.impuestos&limit=10000'));
+    // despachos ya cargados: el despacho no trae cantidades, solo FOB; lo que queda por retirar se estima por valor
+    q.push(rest('despachos_operacion?select=operacion_id,fob_usd&limit=10000').catch(function () { return []; }));
     Promise.all(q).then(function (r) {
       var por = function (arr) { var m = {}; (arr || []).forEach(function (x) { (m[x.operacion_id] = m[x.operacion_id] || []).push(x); }); return m; };
-      var it = por(r[0]), pg = din ? por(r[1]) : {}, ob = din ? por(r[2]) : {}, fa = din ? por(r[3]) : {};
+      var it = por(r[0]), pg = din ? por(r[1]) : {}, ob = din ? por(r[2]) : {}, fa = din ? por(r[3]) : {}, dp = por(r[r.length - 1]);
       var sum = function (a, f) { return (a || []).reduce(function (t, x) { return t + f(x); }, 0); };
       var cats = {}, orden = [];
       E.ops.filter(function (o) { return !(o.estado && o.estado.es_final); }).forEach(function (o) {
@@ -379,7 +381,14 @@ var IMP = (function () {
         var prod = nom.length ? nom.slice(0, 2).join(' · ') + (nom.length > 2 ? ' · +' + (nom.length - 2) : '') : (p.producto || '');
         var k = o.estado ? o.estado.nombre : '—';
         if (!cats[k]) { cats[k] = { k: k, ord: o.estado ? o.estado.orden || 0 : 0, ops: [], prov: 0, imp: 0, fob: 0 }; orden.push(k); }
-        var c = cats[k]; c.ops.push({ o: o, prov: (p.proveedor || {}).nombre || '', prod: prod, fob: fob, sp: fob - pagado, si: salI });
+        // saldo por retirar: FOB de los ítems menos el FOB de los despachos cargados (solo si hay al menos un despacho)
+        var ds = dp[o.id] || [], ret = null;
+        if (ds.length) {
+          var fobIt = sum(items, function (x) { return x.cantidad * x.precio_unit; }), uTot = sum(items, function (x) { return Number(x.cantidad || 0); });
+          var desp = sum(ds, function (x) { return Number(x.fob_usd || 0); }), queda = Math.max(0, fobIt - desp), frac = fobIt > 0 ? queda / fobIt : 0;
+          ret = { n: ds.length, desp: desp, tot: fobIt, queda: queda, pct: Math.round(frac * 100), u: Math.round(frac * uTot), uTot: uTot, excede: desp > fobIt + 0.01 };
+        }
+        var c = cats[k]; c.ops.push({ o: o, prov: (p.proveedor || {}).nombre || '', prod: prod, fob: fob, sp: fob - pagado, si: salI, ret: ret });
         c.prov += fob - pagado; c.imp += salI; c.fob += fob;
       });
       var ORD_DASH = ['en depósito fiscal', 'en montevideo', 'en transporte', 'producción terminada', 'en producción', 'pedido sin señar', 'pedido de información'];
@@ -422,12 +431,23 @@ var IMP = (function () {
             '<div class="ped-sub" style="margin:2px 0 0">' + esc(x.prov) + '</div>' +
             (rz ? '<div class="ped-sub" style="margin:4px 0 0' + (rz.col ? ';color:' + rz.col : '') + '">' + rz.t + '</div>' : '') +
             (din ? '<div class="ped-sub" style="margin:4px 0 0">Saldo proveedor <b style="color:' + (x.sp > 0.01 ? '#8E3B46' : 'inherit') + '">' + fmt(x.sp) + '</b> · Saldo impuestos <b style="color:' + (x.si > 0.01 ? '#8E3B46' : 'inherit') + '">' + fmt(x.si) + '</b></div>' : '') +
+            dashRetiro(x.ret, din) +
             '</div></div>';
         }).join('');
         return '<div id="dxc' + ix + '">' + cab + det + '</div>';
       }).join('');
       $('vImport').innerHTML = h;
     }).catch(function (e) { $('vImport').innerHTML = cabComex() + solapas('dash') + subdash('ops') + '<div class="vacio">' + esc(e.message || e) + '</div>'; });
+  }
+  // línea de Informes › Operaciones: cuánto se despachó y cuánto queda por retirar (estimado por valor FOB)
+  function dashRetiro(r, din) {
+    if (!r) return '';
+    var nd = r.n + (r.n === 1 ? ' despacho' : ' despachos'), un = function (n) { return Number(n || 0).toLocaleString('es-AR', { maximumFractionDigits: 0 }); };
+    if (r.queda <= 0.01) return '<div class="ped-sub" style="margin:4px 0 0">Mercadería: <b style="color:var(--ok,#2e9e5b)">todo despachado</b> en ' + nd +
+      (din ? ' · ' + fmt(r.desp) + ' de ' + fmt(r.tot) + ' USD' : '') + (r.excede ? ' · <b style="color:#d98a00">los despachos superan el total de la operación</b>' : '') + '</div>';
+    return '<div class="ped-sub" style="margin:4px 0 0">Mercadería: despachado ' + (din ? fmt(r.desp) + ' de ' + fmt(r.tot) + ' USD ' : (100 - r.pct) + '% ') + 'en ' + nd +
+      ' · queda por retirar <b style="color:#8E3B46">' + (din ? fmt(r.queda) + ' USD (' + r.pct + '%)' : r.pct + '%') + '</b>' +
+      (r.uTot > 0 ? ' · ≈' + un(r.u) + ' de ' + un(r.uTot) + ' u.' : '') + '</div>';
   }
   function pintar(soloLista) {
     var q = norm(E.q);
