@@ -855,10 +855,11 @@ var IMP = (function () {
     }).then(function () { if (VISTA === 'precio') pintarPrecio(); else if (VISTA === 'pagos') pagosPintar(); else pintarCalculos(); }).catch(function (e) { $('hoja').innerHTML = '<div class="vacio">' + esc(e.message || e) + '</div>'; });
   }
   var PV = false;
+  function cotBlue() { var x = (COT.d || []).filter(function (q) { return q.fuente === 'blue'; })[0]; return x ? Number(x.venta) : null; }
   function precioVars() {
     var o = CA.o, r = CA.r, rec = r.fob ? (r.total / r.fob - 1) * 100 : 0;
     return { pct: o.precio_pct != null ? Number(o.precio_pct) : rec, rec: rec, pctPropio: o.precio_pct != null,
-             cot: o.precio_cotizacion != null ? Number(o.precio_cotizacion) : 1650, inc: o.precio_incremento != null ? Number(o.precio_incremento) : 5 };
+             cot: o.precio_cotizacion != null ? Number(o.precio_cotizacion) : (cotBlue() || 1650), cotPropia: o.precio_cotizacion != null, inc: o.precio_incremento != null ? Number(o.precio_incremento) : 5 };
   }
   function precioEditar(v) { PV = !!v; pintarPrecio(); }
   function precioGuardar() {
@@ -899,11 +900,11 @@ var IMP = (function () {
     if (PV) {
       var inp = function (k, lab, val, ph) { return '<div style="margin-bottom:8px"><div class="ped-sub" style="margin:0 0 2px"><b>' + lab + '</b></div><input id="' + k + '" type="number" step="any" min="0" placeholder="' + ph + '" value="' + (val == null ? '' : esc(val)) + '" class="cel" style="width:100%;box-sizing:border-box"></div>'; };
       h += inp('pvPct', 'Costos de nacionalización (% sobre el precio U$S)', o.precio_pct, 'vacío = recargo sobre el FOB (' + pct(v.rec / 100) + ')') +
-        inp('pvCot', 'Cotización ($ por U$S)', o.precio_cotizacion, 'vacío = 1650') +
+        inp('pvCot', 'Cotización ($ por U$S)', o.precio_cotizacion, 'vacío = dólar blue (venta' + (cotBlue() ? ': ' + fmt(cotBlue()) : '') + ')') +
         inp('pvInc', 'Incremento (número por el que se multiplica el Costo $)', o.precio_incremento, 'vacío = 5').replace('step="any"', 'step="1"') +
         '<div style="display:flex;gap:8px"><button class="btn" onclick="IMP.precioGuardar()">Guardar</button><button class="btn sec" onclick="IMP.precioEditar(false)">Cancelar</button></div>';
     } else {
-      h += fila('Costos de nacionalización', pct(v.pct / 100) + (v.pctPropio ? '' : ' (recargo sobre el FOB)')) + fila('Cotización', fmt(v.cot)) + fila('Incremento', String(v.inc));
+      h += fila('Costos de nacionalización', pct(v.pct / 100) + (v.pctPropio ? '' : ' (recargo sobre el FOB)')) + fila('Cotización', fmt(v.cot) + (v.cotPropia ? '' : (cotBlue() ? ' (dólar blue)' : ''))) + fila('Incremento', String(v.inc));
     }
     h += '</div>';
     h += '<div class="sub" style="display:flex;align-items:center;gap:6px"><span style="flex:1">Precios por producto</span>' + (E.perm.cargar && !PFE ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;margin-left:auto" title="Editar precio final" onclick="IMP.precioFinalEditar(true)">✎</button>' : '') + '</div>';
