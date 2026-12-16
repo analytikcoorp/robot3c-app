@@ -9,15 +9,16 @@
 // estuviera bien. Con el nombre nuevo, lo que haya quedado mal se tira.
 // v6 (14/12/2026): entran las dos librerías del PDF. Antes no estaban acá, así que cada vez
 // que se tocaba Compartir había que bajar 564 KB en vivo; ahora quedan guardadas de una vez.
-var CACHE = 'robot3c-v6';
+var CACHE = 'robot3c-v7';
 // Con la misma versión en la dirección que pide index.html: si no coincide, la copia
 // guardada no se usa nunca y la app no abre bien sin internet.
 var ARCHIVOS = ['./', './index.html', './config.js?v=01-37', './proforma.js?v=01-37',
-                './importaciones.js?v=02-50', './cajachica.js?v=01-02', './manifest.json', './icono-192.png',
+                './importaciones.js?v=02-50', './cajachica.js?v=01-03', './manifest.json', './icono-192.png',
                 './icono-512.png', './logo-jc-blanco.png'];
 // Las dos librerías del PDF: 564 KB que no hacen falta para abrir la app. Van aparte porque
 // si alguna no bajara, no tiene que frenar la instalación entera.
-var EXTRAS = ['./vendor/html2canvas.min.js?v=01-00', './vendor/jspdf.umd.min.js?v=01-00'];
+var EXTRAS = ['./vendor/html2canvas.min.js?v=01-00', './vendor/jspdf.umd.min.js?v=01-00',
+              './vendor/pdf-lib.min.js?v=01-00', './vendor/macro-cr0967.pdf?v=01-00'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) {

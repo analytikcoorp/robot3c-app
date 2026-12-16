@@ -6,7 +6,7 @@
  */
 var CC = (function () {
   var C = { ok: false, perm: {}, sol: 'caja', vista: 'dias', mes: null, dia: null, conceptos: [], destinos: [],
-            movs: [], rend: [], saldos: [], base: 0, cheques: [], filtro: 'cartera', q: '', abiertos: {} };
+            movs: [], rend: [], saldos: [], base: 0, cheques: [], cuentas: [], opers: [], sel: {}, filtro: 'cartera', q: '', abiertos: {} };
   var LOCALES = ['Olmos', 'Jockey', 'Nuevo', 'Urban', 'Urban 2', '9 de julio'];
   var TACHO_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>';
   function tachoBtn(onclick, titulo, estilo) { return '<button type="button" title="' + titulo + '" aria-label="' + titulo + '" style="background:none;border:0;padding:6px;line-height:0;cursor:pointer;color:#e5484d;' + (estilo || '') + '" onclick="' + onclick + '">' + TACHO_SVG + '</button>'; }
@@ -262,8 +262,15 @@ var CC = (function () {
 
   // ------------------------------------------------------------ cheques de terceros
   function cargarCheques() {
-    return rest('cc_cheques?select=id,fecha_recepcion,firmante,numero,banco,vencimiento,importe,destino,codigo,fecha_entrega&order=vencimiento&limit=5000')
-      .then(function (r) { C.cheques = r; });
+    return Promise.all([
+      rest('cc_cheques?select=id,fecha_recepcion,firmante,numero,banco,vencimiento,importe,destino,codigo,fecha_entrega,operacion_id&order=vencimiento&limit=5000'),
+      rest('cc_cuentas?select=*&order=codigo.asc.nullslast,alias'),
+      rest('cc_operaciones?select=*&order=fecha.desc,creado.desc&limit=400')
+    ]).then(function (r) {
+      C.cheques = r[0]; C.cuentas = r[1]; C.opers = r[2];
+      var vivos = {}; r[0].forEach(function (c) { vivos[c.id] = c; });
+      Object.keys(C.sel).forEach(function (k) { if (!vivos[k] || !enCartera(vivos[k])) delete C.sel[k]; });
+    });
   }
   function enCartera(c) { return !c.destino && !c.fecha_entrega; }
   function dias(c) { return Math.round((new Date(c.vencimiento + 'T12:00:00') - new Date(hoyIso() + 'T12:00:00')) / 86400000); }
@@ -276,12 +283,15 @@ var CC = (function () {
     var h = solapas() + '<div class="pedido"><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">' +
       kpi('En cartera (' + car.length + ')', tot(car), true) + kpi('Recibidos (' + all.length + ')', tot(all)) +
       kpi('Vencidos (' + venc.length + ')', tot(venc)) + kpi('Vencen en 7 días (' + prox.length + ')', tot(prox)) + '</div></div>' +
-      '<div style="display:flex;gap:6px;margin:10px 0;flex-wrap:wrap">' + [['cartera', 'En cartera'], ['entregados', 'Entregados'], ['todos', 'Todos']].map(function (k) {
+      '<div style="display:flex;gap:6px;margin:10px 0;flex-wrap:wrap">' + [['cartera', 'En cartera'], ['operaciones', 'Operaciones'], ['entregados', 'Entregados'], ['todos', 'Todos']].map(function (k) {
         return '<button class="chip' + (k[0] === C.filtro ? ' act' : '') + '" style="text-transform:none" onclick="CC.filtroCheq(\'' + k[0] + '\')">' + k[1] + '</button>'; }).join('') +
-      (C.perm.cargar ? '<button class="btn" style="margin-left:auto;padding:6px 14px" onclick="CC.cheque()">＋ Cheque</button>' : '') + '</div>' +
-      '<input id="ccQ" type="search" autocomplete="off" placeholder="Buscar firmante, número, banco o destino…" value="' + esc(C.q) + '" oninput="CC.buscarCheq()" style="width:100%;margin-bottom:10px">' +
-      '<div id="ccLista">' + listaCheques(lista) + '</div>';
-    $('vCaja').innerHTML = h;
+      '<button class="btn sec" style="margin-left:auto;padding:6px 14px" onclick="CC.cuentas()">Empresas y cuentas</button>' +
+      (C.perm.cargar ? '<button class="btn" style="padding:6px 14px" onclick="CC.cheque()">＋ Cheque</button>' : '') + '</div>' +
+      (C.filtro === 'operaciones' ? '<div id="ccLista">' + listaOpers() + '</div>' :
+        '<input id="ccQ" type="search" autocomplete="off" placeholder="Buscar firmante, número, banco o destino…" value="' + esc(C.q) + '" oninput="CC.buscarCheq()" style="width:100%;margin-bottom:10px">' +
+        (C.filtro === 'cartera' && C.perm.cargar ? '<div id="ccBarra"></div>' : '') +
+        '<div id="ccLista">' + listaCheques(lista) + '</div>');
+    $('vCaja').innerHTML = h; barra();
   }
   function listaCheques(lista) {
     if (!lista.length) return '<div class="vacio">No hay cheques.</div>';
@@ -302,9 +312,10 @@ var CC = (function () {
   function filaCheque(c) {
     var d = dias(c), st = enCartera(c) ? (d < 0 ? '<span style="color:#e5484d">vencido hace ' + (-d) + ' d</span>' : d === 0 ? '<span style="color:#d98a00">vence hoy</span>' : 'faltan ' + d + ' d')
       : 'entregado a ' + esc(c.destino || '—') + (c.fecha_entrega ? ' · ' + corto(c.fecha_entrega) : '');
-    return '<div style="padding:7px 0;border-top:1px solid var(--line);' + (C.perm.cargar ? 'cursor:pointer' : '') + '"' + (C.perm.cargar ? ' onclick="CC.cheque(\'' + c.id + '\')"' : '') + '>' +
+    var tilde = enCartera(c) && C.perm.cargar ? '<input type="checkbox" aria-label="Elegir cheque" ' + (C.sel[c.id] ? 'checked ' : '') + 'style="width:22px;height:22px;flex:none;margin:0 10px 0 0;align-self:center" onclick="event.stopPropagation()" onchange="CC.elegir(\'' + c.id + '\',this.checked)">' : '';
+    return '<div style="padding:7px 0;border-top:1px solid var(--line);display:flex;align-items:flex-start">' + tilde + '<div style="flex:1;min-width:0;' + (C.perm.cargar ? 'cursor:pointer' : '') + '"' + (C.perm.cargar ? ' onclick="CC.cheque(\'' + c.id + '\')"' : '') + '>' +
       '<div style="display:flex;gap:8px;font-size:14px"><span><b>' + esc(c.numero || 's/n') + '</b> · ' + esc(c.banco || '—') + (C.filtro !== 'cartera' ? ' · ' + esc(c.firmante) : '') + '</span><span style="margin-left:auto;font-weight:600">$ ' + fmt(c.importe) + '</span></div>' +
-      '<div class="ped-sub" style="margin:0">Vence ' + deIso(c.vencimiento) + ' · ' + st + '</div></div>';
+      '<div class="ped-sub" style="margin:0">Vence ' + deIso(c.vencimiento) + ' · ' + st + '</div></div></div>';
   }
   function abrirFirm(k) { k = JSON.parse(k); C.abiertos[k] = !C.abiertos[k]; pintarCheques(); }
   function filtroCheq(f) { C.filtro = f; pintarCheques(); }
@@ -335,6 +346,7 @@ var CC = (function () {
     var dest = vv('chD'), ent = vv('chE'); if (dest && !ent) ent = hoyIso();
     var cuerpo = { fecha_recepcion: vv('chFr') || null, firmante: vv('chFi'), numero: vv('chN') || null, banco: vv('chB') || null, vencimiento: v, importe: imp,
                    destino: dest || null, fecha_entrega: dest || ent ? ent : null, modificado: new Date().toISOString() };
+    if (!dest) cuerpo.operacion_id = null;
     var dd = C.destinos.filter(function (d) { return d.nombre === dest.toLowerCase(); })[0]; cuerpo.codigo = dd ? dd.codigo : (dest ? 31 : null);
     (id ? rest('cc_cheques?id=eq.' + id, { metodo: 'PATCH', cuerpo: cuerpo }) : rest('cc_cheques', { metodo: 'POST', cuerpo: cuerpo }))
       .then(function () { cerrarHoja(); toast('Guardado'); return cargarCheques().then(pintar); }).catch(function (e) { toast(e.message || e); });
@@ -344,7 +356,225 @@ var CC = (function () {
     rest('cc_cheques?id=eq.' + id, { metodo: 'DELETE' }).then(function () { cerrarHoja(); toast('Cheque sacado'); return cargarCheques().then(pintar); }).catch(function (e) { toast(e.message || e); });
   }
 
+  // ------------------------------------------------------------ operaciones con cheques (16/12/2026)
+  // Igual que el Excel: se tildan cheques de la cartera y se les da un destino concreto —descuento
+  // en un banco, depósito o pago a un proveedor—. Cada operación queda registrada con sus cheques
+  // (cc_operaciones + cc_cheques.operacion_id) y los cheques salen de la cartera.
+  var TIPOS = { descuento: 'Descuento de cheques', deposito: 'Depósito', proveedor: 'Pago a proveedores' };
+  function seleccion() { return C.cheques.filter(function (c) { return C.sel[c.id] && enCartera(c); }); }
+  function sumaImp(a) { return a.reduce(function (s, c) { return s + Number(c.importe); }, 0); }
+  function barra() {
+    var b = $('ccBarra'); if (!b) return;
+    var s = seleccion();
+    b.innerHTML = s.length ? '<div class="pedido" style="position:sticky;top:0;z-index:5;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>' + s.length + ' elegido' + (s.length > 1 ? 's' : '') + ' · $ ' + fmt(sumaImp(s)) + '</b>' +
+      '<button class="btn" style="margin-left:auto;padding:6px 14px" onclick="CC.asignar()">Asignar a operación</button>' +
+      '<button class="chip" style="text-transform:none" onclick="CC.elegirTodos(false)">Quitar tildes</button></div>'
+      : (C.cheques.some(enCartera) ? '<div class="ped-sub" style="margin:0 0 8px">Tildá los cheques que salen de la cartera para asignarlos a un descuento, depósito o pago.</div>' : '');
+  }
+  function elegir(id, v) { if (v) C.sel[id] = 1; else delete C.sel[id]; barra(); }
+  function elegirTodos(v) {
+    C.cheques.filter(enCartera).forEach(function (c) { delete C.sel[c.id]; });
+    pintarCheques();
+  }
+  function cuentaDe(id) { return C.cuentas.filter(function (x) { return x.id === id; })[0]; }
+  function listaOpers() {
+    if (!C.opers.length) return '<div class="vacio">Todavía no hay operaciones. Tildá cheques en la cartera y asignalos.</div>';
+    return C.opers.map(function (o) {
+      var cu = cuentaDe(o.cuenta_id), donde = o.tipo === 'proveedor' ? (o.proveedor || '—') : (cu ? cu.alias : '—');
+      var pdf = o.tipo === 'descuento' && C.perm.cargar ? '<button class="btn" style="padding:6px 12px" onclick="CC.pdfOper(\'' + o.id + '\')">📄 Formulario Macro</button>' : '';
+      return '<div class="pedido"><div class="ped-top"><span class="ped-nom">' + esc(TIPOS[o.tipo] || o.tipo) + ' · ' + esc(donde) + '</span><span style="margin-left:auto;font-weight:700">$ ' + fmt(o.total) + '</span></div>' +
+        '<div class="ped-sub">' + deIso(o.fecha) + ' · ' + o.cantidad + ' cheque' + (o.cantidad === 1 ? '' : 's') + (o.neto != null ? ' · neto recibido $ ' + fmt(o.neto) : '') + (o.nota ? ' · ' + esc(o.nota) : '') + '</div>' +
+        '<div class="acciones" style="margin-top:8px"><button class="btn sec" style="padding:6px 12px" onclick="CC.verOper(\'' + o.id + '\')">Ver cheques</button>' + pdf +
+        (C.perm.cargar ? tachoBtn('CC.anularOper(\'' + o.id + '\')', 'Deshacer operación', 'margin-left:auto') : '') + '</div></div>';
+    }).join('');
+  }
+  function verOper(id) {
+    var o = C.opers.filter(function (x) { return x.id === id; })[0]; if (!o) return;
+    var ch = C.cheques.filter(function (c) { return c.operacion_id === id; }).sort(function (a, b) { return a.vencimiento.localeCompare(b.vencimiento); });
+    abrirHoja('<h2 class="vt">' + esc(TIPOS[o.tipo]) + ' · ' + deIso(o.fecha) + CRUZ + '</h2>' +
+      (ch.length ? ch.map(function (c) { return '<div style="padding:6px 0;border-top:1px solid var(--line);font-size:14px;display:flex;gap:8px"><span>' + esc(c.firmante) + ' · <b>' + esc(c.numero || 's/n') + '</b> · ' + esc(c.banco || '—') + '</span><span style="margin-left:auto">$ ' + fmt(c.importe) + '</span></div>'; }).join('')
+        : '<div class="vacio">Esta operación no tiene cheques enlazados (se cargó antes de este registro).</div>') +
+      '<div style="margin-top:10px;text-align:right;font-weight:700">Total $ ' + fmt(o.total) + '</div>', true);
+  }
+  function asignar() {
+    var s = seleccion(); if (!s.length) { toast('Tildá al menos un cheque'); return; }
+    var prov = {}; C.opers.forEach(function (o) { if (o.proveedor) prov[o.proveedor] = 1; });
+    C.cheques.forEach(function (c) { if (c.destino && (!c.codigo || c.codigo === 31)) prov[c.destino] = 1; });
+    abrirHoja('<h2 class="vt">Asignar a una operación' + CRUZ + '</h2>' +
+      '<div class="pedido"><b>' + s.length + ' cheque' + (s.length > 1 ? 's' : '') + ' · $ ' + fmt(sumaImp(s)) + '</b><div class="ped-sub" style="margin:4px 0 0">' +
+      s.slice(0, 6).map(function (c) { return esc(c.firmante) + ' ' + esc(c.numero || '') + ' ($ ' + fmt0(c.importe) + ')'; }).join(' · ') + (s.length > 6 ? ' · y ' + (s.length - 6) + ' más' : '') + '</div></div>' +
+      '<div class="sub">Operación</div><select id="opT" style="width:100%" onchange="CC.tipoOp()">' + Object.keys(TIPOS).map(function (k) { return '<option value="' + k + '">' + TIPOS[k] + '</option>'; }).join('') + '</select>' +
+      dato('opF', 'Fecha', hoyIso(), 'date') +
+      '<div id="opCu"><div class="sub">Empresa y cuenta</div><select id="opC" style="width:100%">' + C.cuentas.filter(function (x) { return x.activa; }).map(function (x) { return '<option value="' + x.id + '">' + esc(x.alias) + '</option>'; }).join('') + '</select></div>' +
+      '<div id="opPr" hidden>' + dato('opP', 'Proveedor', '', 'text', ' list="opPL"') + '<datalist id="opPL">' + Object.keys(prov).sort().map(function (k) { return '<option value="' + esc(k) + '">'; }).join('') + '</datalist></div>' +
+      '<div id="opNe">' + dato('opN', 'Neto recibido ($, opcional)', '', 'number', ' inputmode="decimal" step="0.01"') + '</div>' +
+      dato('opO', 'Nota (opcional)', '') +
+      '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="CC.guardarOper()">Asignar</button><button class="btn sec" onclick="cerrarHoja()">Cancelar</button></div>', true);
+  }
+  function tipoOp() {
+    var t = $('opT').value;
+    $('opCu').hidden = t === 'proveedor'; $('opPr').hidden = t !== 'proveedor'; $('opNe').hidden = t !== 'descuento';
+  }
+  function guardarOper() {
+    var s = seleccion(), t = $('opT').value, f = vv('opF'); if (!s.length) return; if (!f) { toast('Poné la fecha'); return; }
+    var cu = t === 'proveedor' ? null : cuentaDe($('opC').value), prov = vv('opP');
+    if (t !== 'proveedor' && !cu) { toast('Elegí la cuenta (si falta, cargala en Empresas y cuentas)'); return; }
+    if (t === 'proveedor' && !prov) { toast('Poné el proveedor'); return; }
+    var neto = num('opN');
+    var dd = cu && cu.codigo ? C.destinos.filter(function (d) { return d.codigo === cu.codigo; })[0] : null;
+    var destino = t === 'proveedor' ? prov : (dd ? dd.nombre : cu.alias.toLowerCase()) + (t === 'deposito' ? ' deposito' : '');
+    var codigo = t === 'proveedor' ? 31 : (cu.codigo || null);
+    var cuerpo = { tipo: t, fecha: f, cuenta_id: cu ? cu.id : null, proveedor: t === 'proveedor' ? prov : null, cantidad: s.length, total: sumaImp(s),
+                   neto: t === 'descuento' && neto > 0 ? neto : null, nota: vv('opO') || null };
+    var ids = s.map(function (c) { return c.id; });
+    rest('cc_operaciones', { metodo: 'POST', cuerpo: cuerpo, prefer: 'return=representation' }).then(function (r) {
+      var op = Array.isArray(r) ? r[0] : r;
+      return rest('cc_cheques?id=in.(' + ids.join(',') + ')', { metodo: 'PATCH', cuerpo: { operacion_id: op.id, destino: destino, codigo: codigo, fecha_entrega: f, modificado: new Date().toISOString() } })
+        .catch(function (e) { return rest('cc_operaciones?id=eq.' + op.id, { metodo: 'DELETE' }).then(function () { throw e; }); })
+        .then(function () { return op; });
+    }).then(function (op) {
+      C.sel = {}; cerrarHoja(); toast('Operación registrada'); C.filtro = t === 'descuento' ? 'operaciones' : C.filtro;
+      return cargarCheques().then(function () { pintarCheques(); if (t === 'descuento') pdfOper(op.id); });
+    }).catch(function (e) { toast(e.message || e); });
+  }
+  function anularOper(id) {
+    if (!confirm('¿Deshacer esta operación? Los cheques vuelven a la cartera.')) return;
+    rest('cc_cheques?operacion_id=eq.' + id, { metodo: 'PATCH', cuerpo: { operacion_id: null, destino: null, codigo: null, fecha_entrega: null, modificado: new Date().toISOString() } })
+      .then(function () { return rest('cc_operaciones?id=eq.' + id, { metodo: 'DELETE' }); })
+      .then(function () { toast('Operación deshecha'); return cargarCheques().then(pintarCheques); }).catch(function (e) { toast(e.message || e); });
+  }
+
+  // ------------------------------------------------------------ empresas y cuentas
+  function cuentas() {
+    abrirHoja('<h2 class="vt">Empresas y cuentas' + CRUZ + '</h2><div class="ped-sub" style="margin:0 0 8px">Los datos de acá completan el formulario del banco en cada descuento.</div>' +
+      C.cuentas.map(function (x) {
+        var falta = !x.cuit || !x.nro_cuenta || !x.empresa;
+        return '<div class="pedido" style="cursor:pointer' + (x.activa ? '' : ';opacity:.5') + '" onclick="CC.cuenta(\'' + x.id + '\')"><div class="ped-top"><span class="ped-nom">' + esc(x.alias) + '</span>' +
+          (falta ? '<span style="margin-left:auto;color:#d98a00;font-size:13px">faltan datos</span>' : '') + '</div>' +
+          '<div class="ped-sub">' + esc(x.empresa || '—') + ' · CUIT ' + esc(x.cuit || '—') + ' · Cta. ' + esc(x.nro_cuenta || '—') + '</div></div>';
+      }).join('') + (C.perm.cargar ? '<div class="acciones" style="margin-top:10px"><button class="btn" onclick="CC.cuenta()">＋ Cuenta</button></div>' : ''), true);
+  }
+  function cuenta(id) {
+    var x = id ? cuentaDe(id) : { alias: '', empresa: '', cuit: '', banco: 'Macro', nro_cuenta: '', sucursal_nro: '', sucursal_nombre: '', email: '', caracter: '', codigo: '', activa: true };
+    if (!C.perm.cargar) return;
+    abrirHoja('<h2 class="vt">' + (id ? esc(x.alias) : 'Nueva cuenta') + CRUZ + '</h2>' +
+      dato('cuA', 'Nombre corto (ej. Macro Texmood 3059)', x.alias) + dato('cuE', 'Razón social', x.empresa) + dato('cuC', 'CUIT', x.cuit, 'text', ' inputmode="numeric" placeholder="30-12345678-9"') +
+      dato('cuB', 'Banco', x.banco) + dato('cuN', 'Número de cuenta corriente', x.nro_cuenta, 'text', ' inputmode="numeric"') +
+      dato('cuS', 'Sucursal (Nº)', x.sucursal_nro) + dato('cuSn', 'Sucursal (nombre)', x.sucursal_nombre) + dato('cuM', 'Correo electrónico para la liquidación', x.email, 'email') +
+      dato('cuK', 'Carácter en que firma (opcional)', x.caracter) +
+      '<div class="sub">Destino del Excel (código)</div><select id="cuD" style="width:100%"><option value="">Ninguno</option>' + C.destinos.filter(function (d) { return d.codigo !== 31; }).map(function (d) { return '<option value="' + d.codigo + '"' + (d.codigo === x.codigo ? ' selected' : '') + '>' + d.codigo + ' · ' + esc(d.nombre) + '</option>'; }).join('') + '</select>' +
+      '<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="cuV"' + (x.activa ? ' checked' : '') + ' style="width:20px;height:20px"> Cuenta en uso</label>' +
+      '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="CC.guardarCuenta(\'' + (id || '') + '\')">Guardar</button><button class="btn sec" onclick="CC.cuentas()">Volver</button></div>', true);
+  }
+  function guardarCuenta(id) {
+    if (!vv('cuA')) { toast('Poné un nombre corto'); return; }
+    var cuit = vv('cuC'), dg = cuit.replace(/\D/g, '');
+    if (cuit && dg.length !== 11) { toast('El CUIT tiene 11 dígitos'); return; }
+    if (dg) cuit = dg.slice(0, 2) + '-' + dg.slice(2, 10) + '-' + dg.slice(10);
+    var cuerpo = { alias: vv('cuA'), empresa: vv('cuE'), cuit: cuit || null, banco: vv('cuB') || 'Macro', nro_cuenta: vv('cuN').replace(/\s/g, '') || null,
+                   sucursal_nro: vv('cuS') || null, sucursal_nombre: vv('cuSn') || null, email: vv('cuM') || null, caracter: vv('cuK') || null,
+                   codigo: $('cuD').value ? Number($('cuD').value) : null, activa: $('cuV').checked };
+    (id ? rest('cc_cuentas?id=eq.' + id, { metodo: 'PATCH', cuerpo: cuerpo }) : rest('cc_cuentas', { metodo: 'POST', cuerpo: cuerpo }))
+      .then(function () { toast('Guardado'); return cargarCheques(); }).then(function () { pintarCheques(); cuentas(); }).catch(function (e) { toast(e.message || e); });
+  }
+
+  // ------------------------------------------------------------ formulario de Macro (CR-0967)
+  // Se llena en el teléfono con pdf-lib sobre la plantilla en blanco del repo. Hasta 15 cheques van
+  // en el cuadro; con más, el formulario manda "Cliente adjunta listado": se completan cantidad y
+  // valor nominal total y se agrega al final una hoja con el listado.
+  var PDFLIB = 'vendor/pdf-lib.min.js?v=01-00', PLANTILLA = 'vendor/macro-cr0967.pdf?v=01-00', PDF_ULTIMO = null;
+  function cargarLib() {
+    if (window.PDFLib) return Promise.resolve();
+    return new Promise(function (ok, no) {
+      var s = document.createElement('script'); s.src = PDFLIB; s.onload = ok; s.onerror = function () { no(new Error('No pude bajar el armado de PDF: revisá la conexión')); };
+      document.head.appendChild(s);
+    });
+  }
+  function ascii(t) { return String(t == null ? '' : t).replace(/[^\x20-\x7E -ÿ]/g, '?'); }
+  function pdfOper(id) {
+    var o = C.opers.filter(function (x) { return x.id === id; })[0]; if (!o) return;
+    var cu = cuentaDe(o.cuenta_id), falta = [];
+    if (!cu) falta.push('la cuenta'); else { if (!cu.empresa) falta.push('razón social'); if (!cu.cuit) falta.push('CUIT'); if (!cu.nro_cuenta) falta.push('número de cuenta'); }
+    var ch = C.cheques.filter(function (c) { return c.operacion_id === id; }).sort(function (a, b) { return a.vencimiento.localeCompare(b.vencimiento); });
+    if (falta.length) { toast('Antes de armar el formulario completá en la cuenta: ' + falta.join(', ')); if (cu) cuenta(cu.id); else cuentas(); return; }
+    if (!ch.length) { toast('Esta operación no tiene cheques enlazados'); return; }
+    toast('Armando el formulario…');
+    Promise.all([cargarLib(), fetch(PLANTILLA).then(function (r) { if (!r.ok) throw new Error('No encuentro la plantilla del banco'); return r.arrayBuffer(); })])
+      .then(function (r) { return llenarMacro(r[1], o, cu, ch); })
+      .then(function (bytes) {
+        var nombre = 'Macro descuento ' + cu.alias.replace(/[^A-Za-z0-9 ._-]/g, '') + ' ' + o.fecha + '.pdf';
+        PDF_ULTIMO = { bytes: bytes, nombre: nombre };
+        abrirHoja('<h2 class="vt">Formulario listo' + CRUZ + '</h2><div class="pedido"><b>' + esc(nombre) + '</b><div class="ped-sub" style="margin:4px 0 0">' + ch.length + ' cheques · $ ' + fmt(o.total) + (ch.length > 15 ? ' · con listado adjunto (más de 15 cheques)' : '') +
+          '</div></div><div class="ped-sub">Revisá la firma y el carácter antes de presentarlo: el formulario se firma a mano en la página 2.</div>' +
+          '<div class="acciones" style="margin-top:12px"><button class="btn" onclick="CC.mandarPdf(true)">📤 Compartir</button><button class="btn sec" onclick="CC.mandarPdf(false)">⬇ Descargar</button></div>');
+      }).catch(function (e) { toast(e.message || e); });
+  }
+  function llenarMacro(buf, o, cu, ch) {
+    var L = window.PDFLib;
+    return L.PDFDocument.load(buf).then(function (doc) {
+      var f = doc.getForm();
+      function t(n, v) { try { f.getTextField(n).setText(ascii(v)); } catch (e) { /* campo ausente: no frena el resto */ } }
+      var d = o.fecha.split('-'), fecha = d[2] + '/' + d[1] + '/' + d[0];
+      t('1', cu.sucursal_nro); t('2', cu.sucursal_nombre); t('Fecha', fecha); t('Correo electrónico1', cu.email); t('Cuenta Corriente Nro', cu.nro_cuenta); t('cuit', cu.cuit);
+      t('3D', cu.caracter); t('4', cu.empresa);
+      var total = sumaImp(ch), monto = function (n) { return '$ ' + fmt(n); };
+      t('BANCO GIRADOCANTIDAD DE CHEQUES', String(ch.length)); t('VNT', monto(total)); t('monto total', monto(total));
+      if (ch.length <= 15) {
+        ch.forEach(function (c, i) {
+          var n = i + 1;
+          t('LIBRADORRow' + n, String(c.firmante).length > 24 ? String(c.firmante).slice(0, 24) : c.firmante); t('BANCO GIRADORow' + n, c.banco); t('CHEQUE NRORow' + n, c.numero);
+          t(n === 3 ? '98i' : 'MONTORow' + n, monto(c.importe));
+        });
+      } else {
+        t('MONTO NOMINAL TOTAL', monto(total));
+        try { f.getCheckBox('Cliente adjunta listado de Cheques Cedidos').check(); } catch (e) { /* sin casilla */ }
+      }
+      return doc.embedFont(L.StandardFonts.Helvetica).then(function (fn) {
+        return doc.embedFont(L.StandardFonts.HelveticaBold).then(function (fb) {
+          f.updateFieldAppearances(fn);
+          if (ch.length > 15) {
+            var A = 595, H = 842, pag = null, y = 0, porPag = 0;
+            var nueva = function () {
+              pag = doc.addPage([A, H]); y = H - 60; porPag++;
+              pag.drawText('Listado de cheques cedidos', { x: 40, y: y, size: 14, font: fb }); y -= 16;
+              pag.drawText(ascii(cu.empresa + ' · CUIT ' + cu.cuit + ' · Cta. Cte. ' + cu.nro_cuenta + ' · ' + fecha), { x: 40, y: y, size: 9, font: fn }); y -= 24;
+              [['Librador', 40], ['Banco girado', 250], ['Cheque Nro.', 370], ['Monto', 480]].forEach(function (k) { pag.drawText(k[0], { x: k[1], y: y, size: 9, font: fb }); });
+              y -= 6; pag.drawLine({ start: { x: 40, y: y }, end: { x: A - 40, y: y }, thickness: 0.8 }); y -= 14;
+            };
+            nueva();
+            ch.forEach(function (c, i) {
+              if (y < 90) nueva();
+              var m = fmt(c.importe);
+              pag.drawText(ascii((i + 1) + '. ' + String(c.firmante).slice(0, 34)), { x: 40, y: y, size: 9, font: fn });
+              pag.drawText(ascii(String(c.banco || '').slice(0, 24)), { x: 250, y: y, size: 9, font: fn });
+              pag.drawText(ascii(c.numero || ''), { x: 370, y: y, size: 9, font: fn });
+              pag.drawText(m, { x: 535 - fn.widthOfTextAtSize(m, 9), y: y, size: 9, font: fn }); y -= 14;
+            });
+            y -= 8; pag.drawLine({ start: { x: 40, y: y + 6 }, end: { x: A - 40, y: y + 6 }, thickness: 0.8 });
+            var tt = 'Total ' + ch.length + ' cheques   $ ' + fmt(total);
+            pag.drawText(tt, { x: 535 - fb.widthOfTextAtSize(tt, 10), y: y - 8, size: 10, font: fb });
+          }
+          return doc.save();
+        });
+      });
+    });
+  }
+  function mandarPdf(compartir) {
+    if (!PDF_ULTIMO) return;
+    var blob = new Blob([PDF_ULTIMO.bytes], { type: 'application/pdf' }), file = null;
+    try { file = new File([blob], PDF_ULTIMO.nombre, { type: 'application/pdf' }); } catch (e) { /* navegador viejo */ }
+    if (compartir && file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: PDF_ULTIMO.nombre }).catch(function () { /* canceló */ });
+      return;
+    }
+    var url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = PDF_ULTIMO.nombre; a.rel = 'noopener'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+  }
+
   return { iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, mesIr: mesIr, vistaMes: vistaMes, nuevoDia: nuevoDia, irDia: irDia, verDia: verDia, volver: volver,
            mov: mov, guardarMov: guardarMov, borrarMov: borrarMov, rendicion: rendicion, guardarRend: guardarRend,
-           filtroCheq: filtroCheq, buscarCheq: buscarCheq, abrirFirm: abrirFirm, cheque: cheque, guardarCheque: guardarCheque, borrarCheque: borrarCheque };
+           filtroCheq: filtroCheq, buscarCheq: buscarCheq, abrirFirm: abrirFirm, cheque: cheque, guardarCheque: guardarCheque, borrarCheque: borrarCheque,
+           elegir: elegir, elegirTodos: elegirTodos, asignar: asignar, tipoOp: tipoOp, guardarOper: guardarOper, anularOper: anularOper, verOper: verOper,
+           cuentas: cuentas, cuenta: cuenta, guardarCuenta: guardarCuenta, pdfOper: pdfOper, mandarPdf: mandarPdf };
 })();
