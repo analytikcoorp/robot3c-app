@@ -463,7 +463,7 @@ var IMP = (function () {
         var c = cats[k]; c.ops.push({ o: o, prov: (p.proveedor || {}).nombre || '', prod: prod, fob: fob, sp: fob - pagado, si: salI, ret: ret });
         c.prov += fob - pagado; c.imp += salI; c.fob += fob;
       });
-      var ORD_DASH = ['en depósito fiscal', 'en montevideo', 'en transporte', 'producción terminada', 'en producción', 'pedido sin señar', 'pedido de información'];
+      var ORD_DASH = ['nacionalizada-conceptos pendientes', 'en depósito fiscal', 'en montevideo', 'en transporte', 'producción terminada', 'en producción', 'pedido sin señar', 'pedido de información'];
       var pos = function (k) { var x = ORD_DASH.indexOf(norm(k)); if (x < 0) x = ORD_DASH.map(norm).indexOf(norm(k)); return x < 0 ? 100 : x; };
       orden.sort(function (a, b) { return (pos(a) - pos(b)) || (cats[b].ord - cats[a].ord); });
       var ROT = { 'pedido de informacion': 'Nuevas operaciones' };
