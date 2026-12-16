@@ -2004,6 +2004,12 @@ var IMP = (function () {
   var PV = { d: null, q: '', est: 'pend', g: '' };
   var PVG = { impuestos: 'Impuestos', honorarios: 'Honorarios despachante', transp_int: 'Transporte internacional', deposito: 'Depósito fiscal', transp_nac: 'Transporte nacional' };
   function pvEmisor(f) { var m = String(f.descripcion || '').match(/^(.*?)\s+FA\b/i); return m && m[1].trim() ? m[1].trim() : (PVG[f.grupo] || f.grupo || ''); }
+  // datos del documento a partir del texto de la factura: "Canal Verde FA 0001-00010989 · 02/12/2026 · despacho 26017IC99000157G"
+  function pvDoc(f) {
+    var t = String(f.descripcion || ''), fa = t.match(/\bFA\s+((?:[A-C]\s+)?\d{4}-\d{8})/i), de = t.match(/despacho\s+([0-9A-Za-z]{6,})/i), fe = t.match(/\b(\d{2}\/\d{2}\/\d{4})\b/);
+    var resto = t.replace(/^.*?\bFA\s+(?:[A-C]\s+)?\d{4}-\d{8}/i, '').replace(/\b\d{2}\/\d{2}\/\d{4}\b/, '').replace(/despacho\s+[0-9A-Za-z]{6,}/i, '').replace(/^[\s·\-–,]+|[\s·\-–,]+$/g, '').replace(/\s*·\s*·\s*/g, ' · ');
+    return { fa: fa ? fa[1].replace(/\s+/g, ' ') : '', desp: de ? de[1] : '', fec: fe ? fe[1] : '', resto: fa ? resto : t };
+  }
   function prov() {
     E.sol = 'prov';
     $('vImport').innerHTML = '<div class="vacio">Cargando facturas…</div>';
@@ -2034,11 +2040,13 @@ var IMP = (function () {
     });
     var pend = 0, nPend = 0, pag = 0; d.forEach(function (f) { if (f.pagado) pag++; else { nPend++; pend += Number(f.importe_ars || 0); } });
     var lista = l.slice(0, 200).map(function (f) {
-      var o = ops[f.operacion_id] || {}, p = o.pedido || {};
+      var o = ops[f.operacion_id] || {}, p = o.pedido || {}, dc = pvDoc(f);
       return '<div style="padding:9px 0;border-top:1px solid var(--line,#d5deea);display:flex;gap:10px;align-items:flex-start">' +
         '<input type="checkbox" style="width:22px;height:22px;margin-top:2px;flex:none"' + (f.pagado ? ' checked' : '') + (ed ? ' onchange="IMP.provTilde(\'' + f.id + '\',this.checked)"' : ' disabled') + '>' +
         '<div style="flex:1;min-width:0;overflow-wrap:anywhere"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(pvEmisor(f)) + '</b><b style="white-space:nowrap">' + (f.importe_ars != null ? '$ ' + fmt(f.importe_ars) : 'U$S ' + fmt(f.importe_usd)) + '</b></div>' +
-        '<div class="ped-sub" style="margin:1px 0 0">' + esc(f.descripcion || '') + '</div>' +
+        (dc.fa ? '<div class="ped-sub" style="margin:1px 0 0">Factura <b>' + esc(dc.fa) + '</b>' + (dc.fec ? ' · ' + esc(dc.fec) : '') + '</div>' : '') +
+        (dc.desp ? '<div class="ped-sub" style="margin:1px 0 0">Despacho <b>' + esc(dc.desp) + '</b></div>' : '') +
+        (dc.resto ? '<div class="ped-sub" style="margin:1px 0 0">' + esc(dc.resto) + '</div>' : '') +
         '<div class="ped-sub" style="margin:1px 0 0;cursor:pointer" onclick="IMP.ficha(\'' + f.operacion_id + '\')">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : 'Sin OP') + (p.producto ? ' · ' + esc(p.producto) : '') + ' · ' + esc(PVG[f.grupo] || f.grupo || '') +
         ' · <b style="color:' + (f.pagado ? 'var(--ok,#2e9e5b)' : '#8E3B46') + '">' + (f.pagado ? 'Pagada' + (f.fecha_pago ? ' ' + esc(fecha(f.fecha_pago)) : '') : 'Pendiente') + '</b></div></div></div>';
     }).join('') + (l.length > 200 ? '<div class="ped-sub" style="padding:8px 0">Mostrando 200 de ' + l.length + '. Afiná la búsqueda.</div>' : '') + (l.length ? '' : '<div class="vacio">No hay facturas con ese filtro.</div>');
