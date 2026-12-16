@@ -497,7 +497,7 @@ var IMP = (function () {
           return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:pointer;display:flex;padding:0;overflow:hidden">' +
             '<div style="width:5px;flex:0 0 5px;background:' + ur.col + '"></div>' +
             '<div style="padding:10px 12px;flex:1;min-width:0">' +
-            '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><span class="ped-nom" style="min-width:0;overflow-wrap:anywhere">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno || 'Sin OP')) + '</span>' +
+            '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><span class="ped-nom" style="min-width:0;overflow-wrap:anywhere">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno || 'Sin OP')) + ((o.pedido || {}).producto ? ' <span style="font-size:14px;font-weight:600;color:var(--muted,#475569)">· ' + esc(o.pedido.producto) + '</span>' : '') + '</span>' +
             (din ? '<span style="font-size:15px;font-weight:800;white-space:nowrap">' + fmt(x.fob) + '</span>' : '') + '</div>' +
             '<div class="ped-sub" style="margin:2px 0 0">' + esc(x.prov) + '</div>' +
             (rz ? '<div class="ped-sub" style="margin:4px 0 0' + (rz.col ? ';color:' + rz.col : '') + '">' + rz.t + '</div>' : '') +
