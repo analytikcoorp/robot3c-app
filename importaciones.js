@@ -436,7 +436,7 @@ var IMP = (function () {
       rest('obligaciones?select=operacion_id,monto,credito_fiscal&concepto=eq.Impuestos&anulada=is.false&limit=10000'),
       rest('facturas_nacionalizacion?select=operacion_id,importe_usd,pagado&grupo=eq.impuestos&limit=10000'));
     // despachos ya cargados: el despacho no trae cantidades, solo FOB; lo que queda por retirar se estima por valor
-    q.push(rest('despachos_operacion?select=operacion_id,fob_usd&limit=10000').catch(function () { return []; }));
+    q.push(rest('despachos_operacion?select=operacion_id,fob_usd,total_usd&limit=10000').catch(function () { return []; }));
     Promise.all(q).then(function (r) {
       var por = function (arr) { var m = {}; (arr || []).forEach(function (x) { (m[x.operacion_id] = m[x.operacion_id] || []).push(x); }); return m; };
       var it = por(r[0]), pg = din ? por(r[1]) : {}, ob = din ? por(r[2]) : {}, fa = din ? por(r[3]) : {}, dp = por(r[r.length - 1]);
@@ -447,7 +447,8 @@ var IMP = (function () {
         var pagado = sum(pg[o.id], function (x) { return Number(x.monto); });
         var debeI = sum(ob[o.id], function (x) { return Number(x.monto) + Number(x.credito_fiscal); }), fs = fa[o.id] || [];
         var impI = debeI > 0 ? debeI : sum(fs, function (f) { return Number(f.importe_usd || 0); });
-        var salI = Math.max(0, impI - sum(fs, function (f) { return f.pagado ? Number(f.importe_usd || 0) : 0; }));   // saldo = importe en USD - pagado en USD
+        var dsI = dp[o.id] || [], pagI = dsI.length ? sum(dsI, function (x) { return Number(x.total_usd || 0); }) : sum(fs, function (f) { return f.pagado ? Number(f.importe_usd || 0) : 0; });   // los despachos se consideran pagados al llegar
+        var salI = Math.max(0, impI - pagI);   // saldo = importe en USD - pagado en USD
         var nom = []; items.forEach(function (x) { var d = String(x.detalle || '').trim(); if (d && nom.indexOf(d) < 0) nom.push(d); });
         var prod = nom.length ? nom.slice(0, 2).join(' · ') + (nom.length > 2 ? ' · +' + (nom.length - 2) : '') : (p.producto || '');
         var k = o.estado ? o.estado.nombre : '—';
@@ -1701,6 +1702,7 @@ var IMP = (function () {
     ['deposito', 'Depósito fiscal', ['Depósito fiscal', 'Almacenaje y manipuleo']],
     ['transp_nac', 'Transporte nacional', ['Transporte nacional']]
   ];
+  var OKMARCA = '<span title="Pagado" style="color:#2e9d5b;font-weight:800;font-size:16px">✓</span>';
   var NACST = { debe: {} }, NACX = {};   // NACX: conceptos desplegados
   function nacVer(grupo) { NACX[grupo] = !NACX[grupo]; pintarPagos(FI, FI._obl, FI._fact); }
   function fmtP(n) { return Number(n || 0).toLocaleString('es-AR', { maximumFractionDigits: 0 }); }
@@ -1748,17 +1750,18 @@ var IMP = (function () {
       fs.forEach(function (f) { ars += Number(f.importe_ars || 0); if (f.pagado) pag += Number(f.importe_usd || 0); });
       var ds = g[0] === 'impuestos' ? (o._desp || []) : [], real = 0, realArs = 0;
       ds.forEach(function (d) { real += Number(d.total_usd || 0); realArs += Number(d.total_usd || 0) * Number(d.cotizacion || 0); });
+      if (ds.length) pag = real;   // los despachos se consideran pagados desde que llegan
       var impG = debe > 0 ? debe : fs.reduce(function (a, f) { return a + Number(f.importe_usd || 0); }, 0);   // importe en USD del renglón (sin obligación cargada, el de las facturas)
       var sal = Math.max(0, impG - pag); NACST.debe[g[0]] = debe;   // saldo = importe en USD - lo ya pagado en USD
       td += debe; tu += ars; tsal += sal;
       filas += '<tr style="background:var(--card-2)"><td class="d">' + '<b>' + esc(g[1]) + '</b>' + (ed ? ' <button class="chip" style="padding:0 6px;font-size:12px;text-transform:none" title="Agregar factura" onclick="IMP.nacFactura(\'' + o.id + '\',\'' + g[0] + '\',\'\')">＋</button>' : '') + '</td>' +
         '<td class="n"><b>' + (debe ? fmt(debe) : '–') + '</b></td><td class="n">' + (ars ? fmtP(ars) : '–') + '</td><td class="n"><b>' + ((debe || fs.length) ? fmt(sal) : '–') + '</b></td>' +
-        '<td style="text-align:center;white-space:nowrap">' + ((debe || fs.length) ? chk(sal <= 0.01 && (debe > 0 || fs.length > 0), "IMP.nacTildar(\'" + g[0] + "\',this.checked)") : '') + ((fs.length + ds.length) ? '<button class="chip" style="margin:0 0 0 4px;padding:0 6px;font-size:11px;text-transform:none" title="' + (NACX[g[0]] ? 'Plegar' : 'Desplegar') + ' detalle (' + (fs.length + ds.length) + ')" onclick="IMP.nacVer(\'' + g[0] + '\')">' + (NACX[g[0]] ? '▲' : '▼ ' + (fs.length + ds.length)) + '</button>' : '') + '</td></tr>';
+        '<td style="text-align:center;white-space:nowrap">' + ((debe || fs.length) && sal <= 0.01 ? OKMARCA : '') + ((fs.length + ds.length) ? '<button class="chip" style="margin:0 0 0 4px;padding:0 6px;font-size:11px;text-transform:none" title="' + (NACX[g[0]] ? 'Plegar' : 'Desplegar') + ' detalle (' + (fs.length + ds.length) + ')" onclick="IMP.nacVer(\'' + g[0] + '\')">' + (NACX[g[0]] ? '▲' : '▼ ' + (fs.length + ds.length)) + '</button>' : '') + '</td></tr>';
       if (NACX[g[0]] && ds.length) {
         ds.forEach(function (d) {
           var ab = NACX['d' + d.id];
           filas += '<tr style="background:#f3f8ff"><td class="d" style="padding-left:12px"><span class="ped-sub" style="margin:0"><b>Despacho real</b> ' + esc(String(d.numero).slice(-9)) + (d.fecha ? ' · ' + esc(fecha(d.fecha)) : '') + '</span></td>' +
-            '<td class="n">' + fmt(d.total_usd) + '</td><td class="n">' + (d.cotizacion ? fmtP(Number(d.total_usd) * Number(d.cotizacion)) : '–') + '</td><td class="n">–</td><td style="text-align:right">' + '<button class="chip" style="margin:0;padding:0 6px;font-size:11px;text-transform:none" onclick="IMP.nacVer(\'d' + d.id + '\')">' + (ab ? '▲' : '▼') + '</button>' + '</td></tr>';
+            '<td class="n">' + fmt(d.total_usd) + '</td><td class="n">' + (d.cotizacion ? fmtP(Number(d.total_usd) * Number(d.cotizacion)) : '–') + '</td><td class="n">–</td><td style="text-align:right;white-space:nowrap">' + OKMARCA + ' <button class="chip" style="margin:0;padding:0 6px;font-size:11px;text-transform:none" onclick="IMP.nacVer(\'d' + d.id + '\')">' + (ab ? '▲' : '▼') + '</button>' + '</td></tr>';
           if (ab) {
             (d.tributos || []).forEach(function (t) {
               filas += '<tr><td class="d" style="padding-left:24px"><span class="ped-sub" style="margin:0">' + esc(t.concepto) + '</span></td><td class="n">' + fmt(t.importe) + '</td><td class="n">' + (d.cotizacion ? fmtP(Number(t.importe) * Number(d.cotizacion)) : '–') + '</td><td></td><td></td></tr>';
@@ -1775,30 +1778,18 @@ var IMP = (function () {
         filas += '<tr><td class="d" style="padding-left:12px"><span class="ped-sub" style="margin:0">' + esc(f.descripcion || 'Factura') + (f.fecha_pago ? ' · ' + esc(fecha(f.fecha_pago)) : '') + '</span>' +
           (ed ? ' <button class="chip" style="padding:0 6px;font-size:12px" title="Editar factura" onclick="IMP.nacFactura(\'' + o.id + '\',\'' + g[0] + '\',\'' + f.id + '\')">✎</button>' : '') + '</td>' +
           '<td class="n">' + fmt(f.importe_usd) + '</td><td class="n">' + (f.importe_ars != null ? fmtP(f.importe_ars) : '–') + '</td><td class="n">' + fmt(f.pagado ? 0 : f.importe_usd) + '</td>' +
-          '<td style="text-align:center">' + chk(f.pagado, "IMP.nacFactTilde(\'" + f.id + "\',this.checked)") + '</td></tr>';
+          '<td style="text-align:center">' + (f.pagado ? OKMARCA : '') + '</td></tr>';
       });
     });
     h += '<div style="' + rec + '"><div style="' + tit + '">Obligaciones para nacionalizar</div>' +
       '<div class="tabla-items ajusta nac"><table><colgroup><col style="width:31%"><col style="width:16%"><col style="width:18%"><col style="width:15%"><col style="width:20%"></colgroup>' +
-      '<thead><tr><th>Concepto</th><th style="text-align:right">Imp. U$S</th><th style="text-align:right">Imp. $</th><th style="text-align:right">Saldo</th><th style="text-align:center">Pagado</th></tr></thead><tbody>' + filas +
+      '<thead><tr><th>Concepto</th><th style="text-align:right">Imp. U$S</th><th style="text-align:right">Imp. $</th><th style="text-align:right">Saldo</th><th style="text-align:center">✓</th></tr></thead><tbody>' + filas +
       '</tbody><tfoot><tr><td>Total</td><td class="n">' + fmt(td) + '</td><td class="n">' + (tu ? fmtP(tu) : '–') + '</td><td class="n">' + fmt(tsal) + '</td><td></td></tr></tfoot></table></div></div>';
     $('hoja').innerHTML = h;
   }
 
   // ---- facturas de cada concepto de nacionalización
   function hoyIso() { return new Date().toISOString().slice(0, 10); }
-  function nacTildar(grupo, marcar) {
-    var o = FI, fs = (o._fact || []).filter(function (f) { return f.grupo === grupo; }), q;
-    if (fs.length) q = Promise.all(fs.map(function (f) { return rest('facturas_nacionalizacion?id=eq.' + f.id, { metodo: 'PATCH', cuerpo: { pagado: marcar, fecha_pago: marcar ? (f.fecha_pago || hoyIso()) : null } }); }));
-    else if (marcar && NACST.debe[grupo] > 0) q = rest('facturas_nacionalizacion', { metodo: 'POST', cuerpo: { operacion_id: o.id, grupo: grupo, descripcion: 'Total', importe_usd: Math.round(NACST.debe[grupo] * 100) / 100, pagado: true, fecha_pago: hoyIso(), creado_por: ses && ses.uid } });
-    else { pagos(o.id); return; }
-    q.then(function () { bitacora(o.id, marcar ? 'nacionalización: pagado' : 'nacionalización: desmarcado', { grupo: grupo }); pagos(o.id); }).catch(function (e) { toast(e.message || e); pagos(o.id); });
-  }
-  function nacFactTilde(fid, marcar) {
-    var o = FI;
-    rest('facturas_nacionalizacion?id=eq.' + fid, { metodo: 'PATCH', cuerpo: { pagado: marcar, fecha_pago: marcar ? hoyIso() : null } })
-      .then(function () { bitacora(o.id, marcar ? 'factura pagada' : 'factura desmarcada', { id: fid }); pagos(o.id); }).catch(function (e) { toast(e.message || e); pagos(o.id); });
-  }
   function nacFactura(opId, grupo, fid) {
     var o = FI, f = (o._fact || []).filter(function (x) { return x.id === fid; })[0], nuevo = !f, nom = '';
     NAC.forEach(function (g) { if (g[0] === grupo) nom = g[1]; });
@@ -1807,8 +1798,7 @@ var IMP = (function () {
     $('hoja').innerHTML = '<h2 class="vt">' + (nuevo ? 'Agregar factura' : 'Editar factura') + ' · ' + esc(nom) + '</h2>' +
       dato('nfDes', 'N° de factura / detalle', f.descripcion) + dato('nfUsd', 'Importe U$S', f.importe_usd, 'number') +
       dato('nfCot', 'Cotización ($ por U$S)', f.cotizacion || cot, 'number') + dato('nfArs', 'Importe $ (vacío = U$S × cotización)', f.importe_ars, 'number') +
-      '<div class="sub">Estado</div><select id="nfPag"><option value="0"' + (f.pagado ? '' : ' selected') + '>Pendiente</option><option value="1"' + (f.pagado ? ' selected' : '') + '>Pagada</option></select>' +
-      dato('nfFec', 'Fecha de pago', f.fecha_pago, 'date') +
+      '<div class="ped-sub">El pago se registra en Proveedores, con la orden de pago.</div>' +
       '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="IMP.nacGuardar(\'' + opId + '\',\'' + grupo + '\',\'' + (nuevo ? '' : fid) + '\')">Guardar</button>' +
       '<button class="btn sec" onclick="IMP.pagos(\'' + opId + '\')">Cancelar</button>' +
       (nuevo ? '' : '' + tachoBtn('IMP.nacBorrar(\'' + opId + '\',\'' + fid + '\')', 'Quitar', 'margin-left:auto') + '') + '</div>';
@@ -1818,8 +1808,8 @@ var IMP = (function () {
     if (!(usd >= 0) || vv('nfUsd') === '') { toast('Poné el importe en U$S'); return; }
     if (ars == null && cot) ars = Math.round(usd * cot * 100) / 100;
     if (ars != null && !cot && usd > 0) cot = Math.round(ars / usd * 10000) / 10000;
-    var pag = $('nfPag').value === '1';
-    var c = { grupo: grupo, descripcion: nul(vv('nfDes')), importe_usd: usd, cotizacion: cot, importe_ars: ars, pagado: pag, fecha_pago: pag ? (nul(vv('nfFec')) || hoyIso()) : nul(vv('nfFec')) };
+    var c = { grupo: grupo, descripcion: nul(vv('nfDes')), importe_usd: usd, cotizacion: cot, importe_ars: ars };
+    if (!fid) c.pagado = false;
     var q = fid ? rest('facturas_nacionalizacion?id=eq.' + fid, { metodo: 'PATCH', cuerpo: c }) : (c.operacion_id = opId, c.creado_por = ses && ses.uid, rest('facturas_nacionalizacion', { metodo: 'POST', cuerpo: c }));
     q.then(function () { bitacora(opId, fid ? 'factura editada' : 'factura agregada', { grupo: grupo, importe_usd: usd }); toast('Factura guardada'); NACX[grupo] = true; pagos(opId); }).catch(function (e) { toast(e.message || e); });
   }
@@ -2001,7 +1991,7 @@ var IMP = (function () {
   }
 
   // ------------------------------------------------------------ solapa Proveedores: facturas locales (nacionalización) con su estado de pago
-  var PV = { d: null, q: '', est: 'pend', g: '' };
+  var PV = { d: null, q: '', est: 'pend', g: '', sel: {}, ord: {}, pdf: null };
   var PVG = { impuestos: 'Impuestos', honorarios: 'Honorarios despachante', transp_int: 'Transporte internacional', deposito: 'Depósito fiscal', transp_nac: 'Transporte nacional' };
   function pvEmisor(f) { var m = String(f.descripcion || '').match(/^(.*?)\s+FA\b/i); return m && m[1].trim() ? m[1].trim() : (PVG[f.grupo] || f.grupo || ''); }
   // datos del documento a partir del texto de la factura: "Canal Verde FA 0001-00010989 · 02/12/2026 · despacho 26017IC99000157G"
@@ -2011,25 +2001,130 @@ var IMP = (function () {
     return { fa: fa ? fa[1].replace(/\s+/g, ' ') : '', desp: de ? de[1] : '', fec: fe ? fe[1] : '', resto: fa ? resto : t };
   }
   function prov() {
-    E.sol = 'prov';
+    E.sol = 'prov'; PV.sel = {};
     $('vImport').innerHTML = '<div class="vacio">Cargando facturas…</div>';
-    rest('facturas_nacionalizacion?select=id,operacion_id,grupo,descripcion,importe_usd,importe_ars,pagado,fecha_pago,creado_en&order=creado_en.desc&limit=5000')
-      .then(function (r) { PV.d = r; provPintar(); })
+    Promise.all([rest('facturas_nacionalizacion?select=id,operacion_id,grupo,descripcion,importe_usd,importe_ars,pagado,fecha_pago,orden_pago_id,interno,creado_en&order=creado_en.desc&limit=5000'),
+                 rest('ordenes_pago?select=id,numero,fecha,total_ars,total_usd,detalle&order=numero.desc&limit=1000').catch(function () { return []; })])
+      .then(function (r) { PV.d = r[0]; PV.ord = {}; r[1].forEach(function (x) { PV.ord[x.id] = x; }); provPintar(); })
       .catch(function (e) { $('vImport').innerHTML = '<div class="vacio">' + esc(e.message === 'sin_sesion' ? 'Cerrá sesión y volvé a entrar para conectar Comex.' : (e.message || e)) + '</div>'; });
   }
   function provBuscar(v) { PV.q = v; provPintar(true); }
   function provEst(v) { PV.est = v; provPintar(); }
   function provGrupo(v) { PV.g = v; provPintar(); }
-  function provTilde(fid, marcar) {
-    var f = (PV.d || []).filter(function (x) { return x.id === fid; })[0]; if (!f) return;
-    var c = { pagado: marcar, fecha_pago: marcar ? (f.fecha_pago || hoyIso()) : null };
-    rest('facturas_nacionalizacion?id=eq.' + fid, { metodo: 'PATCH', cuerpo: c })
-      .then(function () { f.pagado = c.pagado; f.fecha_pago = c.fecha_pago; bitacora(f.operacion_id, marcar ? 'factura pagada' : 'factura desmarcada', { id: fid }); toast(marcar ? 'Marcada como pagada' : 'Marcada como pendiente'); provPintar(true); })
-      .catch(function (e) { toast(e.message || e); provPintar(true); });
+  // la selección no paga nada: solo se arma la lista; "Confirmar selección" registra la fecha de pago y genera la orden de pago
+  function provSel(fid, marcar) { if (marcar) PV.sel[fid] = true; else delete PV.sel[fid]; provBarra(); }
+  function provLimpiar() { PV.sel = {}; provPintar(true); }
+  function provSelTot() {
+    var n = 0, ars = 0, usd = 0;
+    (PV.d || []).forEach(function (f) { if (PV.sel[f.id] && !f.pagado) { n++; if (f.importe_ars != null) ars += Number(f.importe_ars); else usd += Number(f.importe_usd || 0); } });
+    return { n: n, ars: ars, usd: usd };
+  }
+  function provBarra() {
+    var b = $('pvBarra'); if (!b) return;
+    var t = provSelTot();
+    b.innerHTML = t.n ? '<div style="background:#1E3A5F;color:#fff;border-radius:14px;padding:10px 12px;display:flex;align-items:center;gap:8px;box-shadow:0 4px 14px rgba(0,0,0,.25)">' +
+      '<div style="flex:1;min-width:0;font-size:13px"><b>' + t.n + ' seleccionada' + (t.n === 1 ? '' : 's') + '</b><br>' + (t.ars ? '$ ' + fmt(t.ars) : '') + (t.ars && t.usd ? ' · ' : '') + (t.usd ? 'U$S ' + fmt(t.usd) : '') + '</div>' +
+      '<button class="chip" style="background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.4)" onclick="IMP.provLimpiar()">Limpiar</button>' +
+      '<button class="btn" style="margin:0;padding:8px 12px" onclick="IMP.provConfirmar()">Confirmar selección</button></div>' : '';
+  }
+  function provConfirmar() {
+    var ids = [], items = [], ops = {}; (E.ops || []).forEach(function (o) { ops[o.id] = o; });
+    (PV.d || []).forEach(function (f) {
+      if (!PV.sel[f.id] || f.pagado) return;
+      var o = ops[f.operacion_id] || {}, p = o.pedido || {}, dc = pvDoc(f);
+      ids.push(f.id);
+      items.push({ emisor: pvEmisor(f), factura: dc.fa, fecha_doc: dc.fec, despacho: dc.desp, detalle: dc.resto, op: o.op_numero || '', producto: p.producto || '', concepto: PVG[f.grupo] || f.grupo || '', importe_ars: f.importe_ars, importe_usd: f.importe_usd });
+    });
+    if (!ids.length) { toast('No hay comprobantes seleccionados'); return; }
+    var t = provSelTot();
+    if (!confirm('Vas a confirmar el pago de ' + ids.length + ' comprobante' + (ids.length === 1 ? '' : 's') + ' por ' + (t.ars ? '$ ' + fmt(t.ars) : '') + (t.ars && t.usd ? ' y ' : '') + (t.usd ? 'U$S ' + fmt(t.usd) : '') + '. Se registra la fecha de pago de hoy y se genera la orden de pago. ¿Confirmás?')) return;
+    rest('rpc/confirmar_orden_pago', { metodo: 'POST', cuerpo: { p_ids: ids, p_detalle: items } })
+      .then(function (r) {
+        var ord = { id: r.id, numero: r.numero, fecha: r.fecha, total_ars: t.ars, total_usd: t.usd, detalle: items };
+        PV.sel = {}; PV.ord[ord.id] = ord;
+        (PV.d || []).forEach(function (f) { if (ids.indexOf(f.id) >= 0) { f.pagado = true; f.fecha_pago = r.fecha; f.orden_pago_id = r.id; } });
+        items.forEach(function () {});
+        provResultado(ord);
+      }).catch(function (e) { toast(e.message || e); });
+  }
+  function provOrdenPdf(oid) { var o = (PV.ord || {})[oid]; if (o) provResultado(o); }
+  function provResultado(ord) {
+    var tit = 'Orden de pago N° ' + pdfNum(ord.numero);
+    $('vImport').innerHTML = cabComex('') + '<div style="font-size:18px;font-weight:800;margin:4px 2px 2px">' + tit + '</div>' +
+      '<div class="ped-sub" style="margin:0 2px 8px">' + esc(fecha(ord.fecha)) + ' · ' + (ord.detalle || []).length + ' comprobante' + ((ord.detalle || []).length === 1 ? '' : 's') + ' · ' + (Number(ord.total_ars) ? '$ ' + fmt(ord.total_ars) : '') + (Number(ord.total_ars) && Number(ord.total_usd) ? ' · ' : '') + (Number(ord.total_usd) ? 'U$S ' + fmt(ord.total_usd) : '') + '</div>' +
+      '<div id="pvPdf" class="ped-sub">Armando el PDF…</div>' +
+      '<div class="acciones" style="margin-top:12px"><button class="btn sec" onclick="IMP.prov()">Volver a Proveedores</button></div>';
+    ordenPdf(ord).then(function (bytes) {
+      PV.pdf = { bytes: bytes, nombre: 'Orden de pago ' + pdfNum(ord.numero) + '.pdf' };
+      if ($('pvPdf')) $('pvPdf').innerHTML = '<div class="acciones"><button class="btn" onclick="IMP.provPdfMandar(true)">Compartir PDF</button><button class="btn sec" onclick="IMP.provPdfMandar(false)">Descargar</button></div>';
+    }).catch(function (e) { if ($('pvPdf')) $('pvPdf').innerHTML = '<span style="color:var(--bad,#e5484d)">' + esc(e.message || e) + '</span>'; });
+  }
+  function pdfNum(n) { return ('000000' + n).slice(-6); }
+  function pdfLib() {
+    if (window.PDFLib) return Promise.resolve();
+    return new Promise(function (ok, no) {
+      var sc = document.createElement('script'); sc.src = 'vendor/pdf-lib.min.js?v=01-00'; sc.onload = ok;
+      sc.onerror = function () { no(new Error('No pude bajar el armado de PDF: revisá la conexión')); }; document.head.appendChild(sc);
+    });
+  }
+  function pdfAscii(t) { return String(t == null ? '' : t).replace(/[^\x20-\x7E -ÿ]/g, '?'); }
+  function ordenPdf(ord) {
+    return pdfLib().then(function () {
+      var L = window.PDFLib, items = ord.detalle || [];
+      return L.PDFDocument.create().then(function (doc) {
+        return Promise.all([doc.embedFont(L.StandardFonts.Helvetica), doc.embedFont(L.StandardFonts.HelveticaBold)]).then(function (fs) {
+          var f = fs[0], fb = fs[1], W = 595, H = 842, M = 40, pag = null, y = 0, gris = L.rgb(0.35, 0.4, 0.47), azul = L.rgb(0.12, 0.23, 0.37), linea = L.rgb(0.82, 0.86, 0.92);
+          var corta = function (t, font, size, max) { t = pdfAscii(t); if (font.widthOfTextAtSize(t, size) <= max) return t; while (t.length > 1 && font.widthOfTextAtSize(t + '...', size) > max) t = t.slice(0, -1); return t + '...'; };
+          var der = function (t, font, size, yy, color) { t = pdfAscii(t); pag.drawText(t, { x: W - M - font.widthOfTextAtSize(t, size), y: yy, size: size, font: font, color: color || L.rgb(0, 0, 0) }); };
+          var nueva = function (primera) {
+            pag = doc.addPage([W, H]); y = H - M;
+            if (primera) {
+              pag.drawText('ORDEN DE PAGO', { x: M, y: y - 16, size: 20, font: fb, color: azul });
+              der('N° ' + pdfNum(ord.numero), fb, 16, y - 16, azul);
+              pag.drawText('Fecha: ' + fecha(ord.fecha), { x: M, y: y - 36, size: 10, font: f, color: gris });
+              der(items.length + ' comprobante' + (items.length === 1 ? '' : 's'), f, 10, y - 36, gris);
+              y -= 54;
+            } else { pag.drawText('Orden de pago N° ' + pdfNum(ord.numero) + ' (continuación)', { x: M, y: y - 10, size: 10, font: fb, color: azul }); y -= 28; }
+            pag.drawLine({ start: { x: M, y: y }, end: { x: W - M, y: y }, thickness: 1, color: azul }); y -= 6;
+          };
+          nueva(true);
+          items.forEach(function (x) {
+            if (y < 110) nueva(false);
+            var imp = x.importe_ars != null ? '$ ' + fmt(x.importe_ars) : 'U$S ' + fmt(x.importe_usd);
+            pag.drawText(corta(x.emisor, fb, 10, W - 2 * M - 120), { x: M, y: y - 14, size: 10, font: fb });
+            der(imp, fb, 10, y - 14);
+            var l2 = [x.factura ? 'Factura ' + x.factura : '', x.fecha_doc || '', x.despacho ? 'Despacho ' + x.despacho : '', x.detalle || ''].filter(Boolean).join(' · ');
+            if (l2) pag.drawText(corta(l2, f, 8.5, W - 2 * M), { x: M, y: y - 27, size: 8.5, font: f, color: gris });
+            var l3 = [x.op ? 'OP ' + x.op : 'Sin OP', x.producto, x.concepto].filter(Boolean).join(' · ');
+            pag.drawText(corta(l3, f, 8.5, W - 2 * M), { x: M, y: y - 39, size: 8.5, font: f, color: gris });
+            y -= 48; pag.drawLine({ start: { x: M, y: y }, end: { x: W - M, y: y }, thickness: 0.5, color: linea });
+          });
+          if (y < 170) nueva(false);
+          y -= 18;
+          if (Number(ord.total_ars)) { pag.drawText('Total en pesos', { x: M, y: y, size: 11, font: fb }); der('$ ' + fmt(ord.total_ars), fb, 11, y); y -= 16; }
+          if (Number(ord.total_usd)) { pag.drawText('Total en dólares', { x: M, y: y, size: 11, font: fb }); der('U$S ' + fmt(ord.total_usd), fb, 11, y); y -= 16; }
+          y -= 60;
+          [['Elaboró', M, M + 150], ['Autorizó', M + 190, M + 340]].forEach(function (s) {
+            pag.drawLine({ start: { x: s[1], y: y }, end: { x: s[2], y: y }, thickness: 0.7, color: gris });
+            pag.drawText(s[0], { x: s[1], y: y - 12, size: 9, font: f, color: gris });
+          });
+          return doc.save();
+        });
+      });
+    });
+  }
+  function provPdfMandar(compartir) {
+    if (!PV.pdf) return;
+    var blob = new Blob([PV.pdf.bytes], { type: 'application/pdf' }), file = null;
+    try { file = new File([blob], PV.pdf.nombre, { type: 'application/pdf' }); } catch (e) { /* navegador viejo */ }
+    if (compartir && file && navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file], title: PV.pdf.nombre }).catch(function () { /* canceló */ }); return; }
+    var url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = PV.pdf.nombre; a.rel = 'noopener'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
   }
   function provPintar(soloLista) {
     var ops = {}; (E.ops || []).forEach(function (o) { ops[o.id] = o; });
-    var q = norm(PV.q), d = PV.d || [], ed = !!(E.perm.cargar || E.perm.admin || E.perm.dinero);
+    var q = norm(PV.q), d = PV.d || [], ed = !!E.perm.dinero;
     var l = d.filter(function (f) {
       if (PV.est === 'pend' && f.pagado) return false;
       if (PV.est === 'pag' && !f.pagado) return false;
@@ -2038,26 +2133,29 @@ var IMP = (function () {
       var o = ops[f.operacion_id] || {};
       return norm([pvEmisor(f), f.descripcion, o.op_numero, (o.pedido || {}).producto, PVG[f.grupo]].join(' ')).indexOf(q) >= 0;
     });
-    var pend = 0, nPend = 0, pag = 0; d.forEach(function (f) { if (f.pagado) pag++; else { nPend++; pend += Number(f.importe_ars || 0); } });
+    var pend = 0, pendU = 0, nPend = 0, pag = 0; d.forEach(function (f) { if (f.pagado) pag++; else { nPend++; if (f.importe_ars != null) pend += Number(f.importe_ars); else pendU += Number(f.importe_usd || 0); } });
     var lista = l.slice(0, 200).map(function (f) {
-      var o = ops[f.operacion_id] || {}, p = o.pedido || {}, dc = pvDoc(f);
+      var o = ops[f.operacion_id] || {}, p = o.pedido || {}, dc = pvDoc(f), ord = f.orden_pago_id ? (PV.ord || {})[f.orden_pago_id] : null;
       return '<div style="padding:9px 0;border-top:1px solid var(--line,#d5deea);display:flex;gap:10px;align-items:flex-start">' +
-        '<input type="checkbox" style="width:22px;height:22px;margin-top:2px;flex:none"' + (f.pagado ? ' checked' : '') + (ed ? ' onchange="IMP.provTilde(\'' + f.id + '\',this.checked)"' : ' disabled') + '>' +
+        (f.pagado ? '<span style="width:22px;flex:none;text-align:center;margin-top:1px">' + OKMARCA + '</span>' :
+          '<input type="checkbox" style="width:22px;height:22px;margin-top:2px;flex:none"' + (PV.sel[f.id] ? ' checked' : '') + (ed ? ' onchange="IMP.provSel(\'' + f.id + '\',this.checked)"' : ' disabled') + '>') +
         '<div style="flex:1;min-width:0;overflow-wrap:anywhere"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(pvEmisor(f)) + '</b><b style="white-space:nowrap">' + (f.importe_ars != null ? '$ ' + fmt(f.importe_ars) : 'U$S ' + fmt(f.importe_usd)) + '</b></div>' +
         (dc.fa ? '<div class="ped-sub" style="margin:1px 0 0">Factura <b>' + esc(dc.fa) + '</b>' + (dc.fec ? ' · ' + esc(dc.fec) : '') + '</div>' : '') +
         (dc.desp ? '<div class="ped-sub" style="margin:1px 0 0">Despacho <b>' + esc(dc.desp) + '</b></div>' : '') +
         (dc.resto ? '<div class="ped-sub" style="margin:1px 0 0">' + esc(dc.resto) + '</div>' : '') +
         '<div class="ped-sub" style="margin:1px 0 0;cursor:pointer" onclick="IMP.ficha(\'' + f.operacion_id + '\')">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : 'Sin OP') + (p.producto ? ' · ' + esc(p.producto) : '') + ' · ' + esc(PVG[f.grupo] || f.grupo || '') +
-        ' · <b style="color:' + (f.pagado ? 'var(--ok,#2e9e5b)' : '#8E3B46') + '">' + (f.pagado ? 'Pagada' + (f.fecha_pago ? ' ' + esc(fecha(f.fecha_pago)) : '') : 'Pendiente') + '</b></div></div></div>';
+        ' · <b style="color:' + (f.pagado ? 'var(--ok,#2e9e5b)' : '#8E3B46') + '">' + (f.pagado ? 'Pagada' + (f.fecha_pago ? ' ' + esc(fecha(f.fecha_pago)) : '') : 'Pendiente') + '</b></div>' +
+        (ord ? '<div class="ped-sub" style="margin:1px 0 0"><a href="#" style="color:#1E3A5F;font-weight:700" onclick="IMP.provOrdenPdf(\'' + ord.id + '\');return false">Orden de pago N° ' + pdfNum(ord.numero) + ' · ver PDF</a></div>' : '') + '</div></div>';
     }).join('') + (l.length > 200 ? '<div class="ped-sub" style="padding:8px 0">Mostrando 200 de ' + l.length + '. Afiná la búsqueda.</div>' : '') + (l.length ? '' : '<div class="vacio">No hay facturas con ese filtro.</div>');
-    if (soloLista && $('pvLista')) { $('pvLista').innerHTML = lista; return; }
+    if (soloLista && $('pvLista')) { $('pvLista').innerHTML = lista; provBarra(); return; }
     var sel = 'width:100%;margin:0 0 8px';
     $('vImport').innerHTML = cabComex('') + '<div style="font-size:18px;font-weight:800;margin:4px 2px 2px">Proveedores</div>' +
-      '<div class="ped-sub" style="margin:0 2px 8px">' + nPend + ' pendiente' + (nPend === 1 ? '' : 's') + ' ($ ' + fmt(pend) + ') · ' + pag + ' pagada' + (pag === 1 ? '' : 's') + '</div>' +
+      '<div class="ped-sub" style="margin:0 2px 8px">' + nPend + ' pendiente' + (nPend === 1 ? '' : 's') + ' (' + (pend ? '$ ' + fmt(pend) : '') + (pend && pendU ? ' · ' : '') + (pendU ? 'U$S ' + fmt(pendU) : '') + (pend || pendU ? '' : '–') + ') · ' + pag + ' pagada' + (pag === 1 ? '' : 's') + '</div>' +
       '<input class="buscar" placeholder="Buscar proveedor, factura, OP o producto" value="' + esc(PV.q) + '" oninput="IMP.provBuscar(this.value)" id="pvQ">' +
       '<div style="display:flex;gap:8px"><select style="' + sel + ';flex:1" onchange="IMP.provEst(this.value)"><option value="pend"' + (PV.est === 'pend' ? ' selected' : '') + '>Pendientes</option><option value="pag"' + (PV.est === 'pag' ? ' selected' : '') + '>Pagadas</option><option value="todas"' + (PV.est === 'todas' ? ' selected' : '') + '>Todas</option></select>' +
       '<select style="' + sel + ';flex:1" onchange="IMP.provGrupo(this.value)"><option value="">Todos los conceptos</option>' + Object.keys(PVG).map(function (k) { return '<option value="' + k + '"' + (PV.g === k ? ' selected' : '') + '>' + esc(PVG[k]) + '</option>'; }).join('') + '</select></div>' +
-      '<div id="pvLista">' + lista + '</div>';
+      '<div id="pvLista">' + lista + '</div><div id="pvBarra" style="position:sticky;bottom:8px;z-index:3;margin-top:8px"></div>';
+    provBarra();
   }
   // solapa Autorizaciones: todo lo que llegó por mail y espera confirmación (envíos al exterior, facturas y despachos)
   function aut() { E.sol = 'aut'; $('vImport').innerHTML = '<div class="vacio">Cargando autorizaciones…</div>'; caja(); }
@@ -2783,8 +2881,8 @@ var IMP = (function () {
   }
 
   return { esAdmin: esAdmin, accesosLista: accesosLista, accesoAsignar: accesoAsignar, accesoQuitar: accesoQuitar, token: function () { return Promise.resolve(pendiente).then(acceso); }, uid: function () { return ses && ses.uid; },
-           factOk: factOk, aut: aut, prov: prov, provBuscar: provBuscar, provEst: provEst, provGrupo: provGrupo, provTilde: provTilde, calc: calc, calcTecla: calcTecla, calcCot: calcCot, calcCV: calcCV, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
-           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacTildar: nacTildar, nacVer: nacVer, nacFactTilde: nacFactTilde, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
+           factOk: factOk, aut: aut, prov: prov, provBuscar: provBuscar, provEst: provEst, provGrupo: provGrupo, provSel: provSel, provLimpiar: provLimpiar, provConfirmar: provConfirmar, provOrdenPdf: provOrdenPdf, provPdfMandar: provPdfMandar, calc: calc, calcTecla: calcTecla, calcCot: calcCot, calcCV: calcCV, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
+           ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacVer: nacVer, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
            caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendBcra: pendBcra, cbAbrir: cbAbrir, cbFiltrar: cbFiltrar, cbPick: cbPick, cbCerrar: cbCerrar, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaCompElegir: cajaCompElegir, cajaCompQuitar: cajaCompQuitar, cajaVerComp: cajaVerComp, cajaBorrar: cajaBorrar,
            cajaPdf: cajaPdf, cajaPdfRango: cajaPdfRango, cajaPdfGenerar: cajaPdfGenerar, cajaPdfCompartir: cajaPdfCompartir, mulc: mulc, mulcBuscar: mulcBuscar, mulcGrupo: mulcGrupo, resFiltro: resFiltro, mulcFiltro: mulcFiltro, mulcVer: mulcVer, mulcPagar: mulcPagar, mulcQuitar: mulcQuitar, mulcEditar: mulcEditar,
