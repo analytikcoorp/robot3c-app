@@ -146,12 +146,14 @@ var IMP = (function () {
   // franja del título de Comex: igual en todas las solapas; el menú (☰) solo para el administrador
   function cabComex(extra) {
     var bt = 'width:44px;height:44px;border-radius:50%;border:0.5px solid rgba(255,255,255,.45);background:rgba(255,255,255,.12);color:#fff;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;line-height:1;text-transform:none;flex:0 0 auto';
-    return '<div style="background:#1E3A5F;border-radius:14px;padding:14px;display:flex;align-items:center;gap:8px;margin:0 0 10px">' +
+    // la franja Comex y las cotizaciones quedan fijas arriba al scrollear (main es el que scrollea; el margen negativo come el respiro de la sección)
+    return '<div style="position:sticky;top:0;z-index:4;background:var(--bg);margin:-24px 0 2px;padding:24px 0 2px">' +
+      '<div style="background:#1E3A5F;border-radius:14px;padding:14px;display:flex;align-items:center;gap:8px;margin:0 0 10px">' +
       '<div style="flex:1;min-width:0"><div style="font-size:26px;font-weight:800;line-height:1.1;color:#fff">Comex</div><div style="width:36px;height:3px;border-radius:2px;background:#fff;margin-top:5px;opacity:.9"></div></div>' +
       (extra || '').split('%BT%').join(bt) +
       (E.perm.alta ? '<button type="button" title="Nueva operación" aria-label="Nueva operación" style="' + bt + ';font-size:26px" onclick="IMP.nueva()">＋</button>' : '') +
       '<button type="button" title="Menú" aria-label="Menú" style="' + bt + ';font-size:22px" onclick="IMP.menu()">☰</button></div>' +
-      '<div id="cotStrip" style="margin:-4px 0 10px">' + cotHtml() + '</div>';
+      '<div id="cotStrip" style="margin:-4px 0 8px">' + cotHtml() + '</div></div>';
   }
   // cotización del dólar: oficial (minorista) y Banco Nación divisa. La función 'cotizaciones' trae los valores y los guarda; acá solo se leen
   var COT = { d: null, t: 0 };
