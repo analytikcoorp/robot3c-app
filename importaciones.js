@@ -157,12 +157,12 @@ var IMP = (function () {
   var COT = { d: null, t: 0 };
   function cotHtml() {
     if (!COT.d || !COT.d.length) return '';
-    var nom = { oficial: 'Dólar oficial', bna_divisa: 'BNA divisa', blue: 'Dólar blue' }, ord = ['oficial', 'bna_divisa', 'blue'];
-    var ch = 'flex:1 1 150px;min-width:0;border:1px solid var(--line,#d5deea);border-radius:10px;background:var(--card,#fff);padding:5px 9px;font-size:12px;line-height:1.35';
-    return '<div style="display:flex;gap:6px;flex-wrap:wrap">' + ord.map(function (f) {
+    var nom = { oficial: 'Oficial', bna_divisa: 'BNA divisa', blue: 'Blue' }, ord = ['oficial', 'bna_divisa', 'blue'];
+    var ch = 'flex:1 1 0;min-width:0;border:1px solid var(--line,#d5deea);border-radius:10px;background:var(--card,#fff);padding:5px 7px;font-size:11.5px;line-height:1.35;white-space:nowrap;overflow:hidden;cursor:pointer';
+    return '<div style="display:flex;flex-wrap:nowrap;gap:6px">' + ord.map(function (f) {
       var x = COT.d.filter(function (r) { return r.fuente === f; })[0]; if (!x) return '';
-      return '<div role="button" title="Tocá para actualizar" onclick="IMP.cotActualizar()" style="' + ch + ';cursor:pointer"><div style="font-weight:700;color:#5b7fa8;font-size:11px;letter-spacing:.04em;text-transform:uppercase">' + nom[f] + ' · ' + esc(String(x.fecha).split('-').reverse().slice(0, 2).join('/')) + '</div>' +
-        '<div>Compra <b>' + fmt(x.compra) + '</b> · Venta <b>' + fmt(x.venta) + '</b></div></div>';
+      return '<div role="button" title="Tocá para actualizar" onclick="IMP.cotActualizar()" style="' + ch + '"><div style="font-weight:700;color:#5b7fa8;font-size:10.5px;letter-spacing:.03em;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis">' + nom[f] + ' · ' + esc(String(x.fecha).split('-').reverse().slice(0, 2).join('/')) + '</div>' +
+        '<div>Compra <b>' + fmt(x.compra) + '</b></div><div>Venta <b>' + fmt(x.venta) + '</b></div></div>';
     }).join('') + '</div>';
   }
   function cotPintar() { var e = $('cotStrip'); if (e) e.innerHTML = cotHtml(); }
