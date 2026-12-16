@@ -142,7 +142,7 @@ var IMP = (function () {
   // tacho de basura (outline, rojo): el único símbolo para borrar en toda la app
   var TACHO_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>';
   function tachoBtn(onclick, titulo, estilo) { return '<button type="button" title="' + titulo + '" aria-label="' + titulo + '" style="background:none;border:0;padding:6px;line-height:0;cursor:pointer;color:#e5484d;' + (estilo || '') + '" onclick="' + onclick + '">' + TACHO_SVG + '</button>'; }
-  function descartarBtn(onclick) { return '<button class="chip" title="Descartar" aria-label="Descartar" style="padding:2px 11px;font-size:16px;color:var(--text-secondary,#5b6b80)" onclick="' + onclick + '">✕</button>'; }
+  function descartarBtn(onclick) { return tachoBtn(onclick, 'Descartar'); }
   // franja del título de Comex: igual en todas las solapas; el menú (☰) solo para el administrador
   function cabComex(extra, pie) {
     var bt = 'width:44px;height:44px;border-radius:50%;border:0.5px solid rgba(255,255,255,.45);background:rgba(255,255,255,.12);color:#fff;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;line-height:1;text-transform:none;flex:0 0 auto';
