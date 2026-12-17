@@ -318,10 +318,17 @@ var IMP = (function () {
   }
   // ------------------------------------------------------------ dashboard
   var DSUB = 'ops';
+  // solapas con línea inferior (Informes, Facturas y ficha de la operación): items = [[clave, texto]], alClick(clave) = código del onclick
+  function solapasLinea(items, act, alClick, extra) {
+    var base = 'text-align:center;padding:10px 4px;font-size:14px;cursor:pointer;margin-bottom:-1px;border-bottom:3px solid transparent;color:var(--text-secondary,#5b6b80);flex:1;min-width:0;white-space:nowrap';
+    return '<div role="tablist" style="display:flex;align-items:stretch;border-bottom:1px solid var(--line,#d5deea);margin:0 0 8px">' + items.map(function (k) {
+      var on = k[0] === act;
+      return '<span role="tab" aria-selected="' + on + '" style="' + base + (on ? ';color:#1E3A5F;font-weight:700;border-bottom-color:#1E3A5F' : '') + '"' + (on ? '' : ' onclick="' + alClick(k[0]) + '"') + '>' + k[1] + '</span>';
+    }).join('') + (extra || '') + '</div>';
+  }
   function subdash(act) {
     var t = [['ops', 'Operaciones'], ['bcra', 'BCRA'], ['mulc', 'MULC']].filter(function (k) { return subOk(k[0]); });
-    return '<div style="display:flex;gap:6px;margin:0 0 8px">' + t.map(function (k) {
-      return '<button class="chip' + (k[0] === act ? ' act' : '') + '" style="padding:4px 12px;font-size:13px;text-transform:none" onclick="IMP.dashSub(\'' + k[0] + '\')">' + k[1] + '</button>'; }).join('') + '</div>';
+    return solapasLinea(t, act, function (k) { return "IMP.dashSub('" + k + "')"; });
   }
   function dashSub(k) { DSUB = k; dash(); }
   function dash() { E.sol = 'dash'; if (!subOk(DSUB)) DSUB = ['ops', 'bcra', 'mulc'].filter(subOk)[0] || 'ops'; if (DSUB === 'bcra') dashBcra(); else if (DSUB === 'mulc') dashMulc(); else dashOps(); }
@@ -1293,8 +1300,10 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   var CRUZ = '<button class="chip" style="margin-left:auto;padding:2px 11px;font-size:16px;text-transform:none" title="Cerrar" onclick="cerrarHoja()">✕</button>';
   var CARPETA = '<svg width="22" height="18" viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="vertical-align:middle"><path d="M2 4a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/></svg>';
   function pestanas(id, act) {
-    function t(k, txt, fn, extra) { return '<span class="chip' + (k === act ? ' act' : '') + '"' + (extra ? ' style="' + extra + '" title="Archivos"' : '') + (k === act ? '' : ' onclick="IMP.' + fn + '(\'' + id + '\')"') + '>' + txt + '</span>'; }
-    return '<div class="chips">' + t('op', 'Operación', 'ficha') + (E.perm.dinero ? t('calc', 'Cálculos', 'calculos') + t('precio', 'Precio', 'precio') + t('pagos', 'Pagos', 'pagos') : '') + t('arch', CARPETA, 'archivos', 'margin-left:auto') + '</div>';
+    var it = [['op', 'Operación']].concat(E.perm.dinero ? [['calc', 'Cálculos'], ['precio', 'Precio'], ['pagos', 'Pagos']] : []);
+    var fn = { op: 'ficha', calc: 'calculos', precio: 'precio', pagos: 'pagos' };
+    var carp = '<span role="tab" title="Archivos" aria-label="Archivos" aria-selected="' + (act === 'arch') + '" style="flex:0 0 auto;padding:8px 12px;cursor:pointer;margin-bottom:-1px;border-bottom:3px solid ' + (act === 'arch' ? '#1E3A5F' : 'transparent') + ';color:' + (act === 'arch' ? '#1E3A5F' : 'var(--text-secondary,#5b6b80)') + '"' + (act === 'arch' ? '' : ' onclick="IMP.archivos(\'' + id + '\')"') + '>' + CARPETA + '</span>';
+    return solapasLinea(it, act, function (k) { return "IMP." + fn[k] + "('" + id + "')"; }, carp);
   }
   function icono(m) {
     m = String(m || '');
@@ -2306,10 +2315,8 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   }
   // sub-solapas de Facturas: Facturas | Órdenes de pago
   function provTabs() {
-    return '<div style="display:flex;gap:6px;margin:0 0 8px">' + [['fact', 'Facturas'], ['ord', 'Órdenes de pago']].map(function (k) {
-      return '<button class="chip' + (PROV.vista === k[0] ? ' act' : '') + '" style="padding:4px 12px;font-size:13px;text-transform:none" onclick="IMP.provVista(\'' + k[0] + '\')">' + k[1] + '</button>'; }).join('') + '</div>';
+    return solapasLinea([['fact', 'Facturas'], ['ord', 'Órdenes de pago']], PROV.vista, function (k) { return "IMP.provVista('" + k + "')"; });
   }
-  function provOrdAbrir(id) { PROV.ordAb[id] = !PROV.ordAb[id]; provOrdPintar(true); }
   function provVista(v) { PROV.vista = v; provPintar(); }
   function provOrdBuscar(v) { PROV.oq = v; provOrdPintar(true); }
   function provOrdLista() {
