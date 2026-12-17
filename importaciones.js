@@ -475,6 +475,13 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       dashRetiro(x.ret, din) + (extra || '') +
       '</div></div>';
   }
+  // Producción terminada: 0 = con ETA, 1 = cancelada (sin saldo con el proveedor), 2 = todo pendiente
+  function rangoPT(o) {
+    if (norm(o.estado ? o.estado.nombre : '') !== 'produccion terminada') return 0;
+    if (o.eta) return 0;
+    var x = (E.rsm || {})[o.id];
+    return x && x.fob > 0 && x.sp <= 0.01 ? 1 : 2;
+  }
   function dashOps() {
     E.sol = 'dash';
     var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0;min-width:0;overflow-wrap:anywhere';
@@ -520,7 +527,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
           '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--text-secondary,#5b6b80)">' + (abierta ? '▾ ' : '▸ ') + esc(rot(k)) + '</span>' +
           '<span class="ped-sub" style="margin:0">' + c.ops.length + (c.ops.length === 1 ? ' operación' : ' operaciones') + '</span></div>' +
           (din ? '<div class="ped-sub" style="margin:2px 0 0">Prov. ' + fmt(c.prov) + ' · Imp. ' + fmt(c.imp) + '</div>' : '') + '</div>';
-        var det = !abierta ? '' : c.ops.sort(function (a, b) { return (a.o.eta || '9999') < (b.o.eta || '9999') ? -1 : 1; }).map(function (x) {
+        var det = !abierta ? '' : c.ops.sort(function (a, b) { return (rangoPT(a.o) - rangoPT(b.o)) || ((a.o.eta || '9999') < (b.o.eta || '9999') ? -1 : 1); }).map(function (x) {
           return tarjetaOp(x, din);
         }).join('');
         return '<div id="dxc' + ix + '">' + cab + det + '</div>';
@@ -552,6 +559,8 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     lista.sort(function (x, y) {
       var d = (y.estado.orden || 0) - (x.estado.orden || 0);
       if (d) return d;
+      var px = rangoPT(x), py = rangoPT(y);
+      if (px !== py) return px - py;
       var rx = rangoUrg(x), ry = rangoUrg(y);
       if (rx[0] !== ry[0]) return rx[0] - ry[0];
       if (rx[1] !== ry[1]) return rx[1] - ry[1];
