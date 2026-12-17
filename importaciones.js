@@ -949,6 +949,8 @@ var IMP = (function () {
     var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ' · cálculos' + CRUZ + '</h2>' + pestanas(id, 'calc');
     if (vacio) h += '<div class="ped-msg">Todavía no hay costos cargados. Podés empezar con los valores del modelo de tus hojas (derechos 20 %, tasa 3 %, IVA 21 %, honorarios del despachante…) y después cambiar lo que haga falta.</div>' +
       '<div class="acciones"><button class="btn" onclick="IMP.defaults(\'' + id + '\')">Cargar valores por defecto</button></div>';
+    else if (!c.trib.length && E.perm.cargar) h += '<div class="ped-msg">Esta operación todavía no tiene tributos ni gastos de nacionalización. Los valores por defecto agregan los tributos y los gastos que falten, sin tocar lo que ya cargaste (flete, seguro, etc.).</div>' +
+      '<div class="acciones"><button class="btn" onclick="IMP.defaults(\'' + id + '\')">Cargar valores por defecto</button></div>';
     h += '<div class="sub">Resumen (' + mon + ')</div>' +
       cuadroTotales() +
       cuadroResumen() +
