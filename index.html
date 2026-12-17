@@ -110,21 +110,18 @@
   /* 24 px y no 14 (02/12/2026): con 14 la barra de "Actualizar ahora" quedaba pegada
      al borde de abajo del encabezado y la pantalla arrancaba apretada. */
   body.app main > section { max-width: 760px; margin: 0 auto; padding-top: 24px; }
-  /* En la computadora (14/12/2026). La app se diseñó para el teléfono y el contenido
-     quedaba clavado en 760 px: en un monitor era una columna angosta en el medio y
-     sobraba pantalla a los dos lados. Acá sube a 1200 px, que es lo que pidió Ana.
+  /* En la computadora. La app se diseñó para el teléfono y el contenido quedaba clavado
+     en 760 px: en un monitor era una columna angosta en el medio y sobraba pantalla a los
+     dos lados. El 14/12/2026 subió a 1200 px y el 17/12/2026 Ana pidió que ocupe toda la
+     pantalla, así que acá ya no hay tope: el contenido llega hasta donde llegue la ventana,
+     con los 16 px de margen interno que ya tiene main.
      Todo va adentro de esta regla a propósito: por debajo de 860 px no cambia NADA, así
      que el teléfono y la tablet quedan exactamente como estaban.
-     El encabezado y la barra de abajo siguen pintados de borde a borde —el fondo tiene
-     que llegar al filo— pero su contenido se alinea con el del medio, para que el logo
-     arranque donde arrancan las tarjetas y no en la esquina. */
+     El encabezado y la barra de abajo vuelven a sus medidas de siempre (header con sus
+     16 px, nav de filo a filo): ya no hay que alinearlos con una columna centrada porque
+     no hay columna centrada. */
   @media (min-width: 860px) {
-    main, body.app main > section { max-width: 1200px; }
-    /* El +16px es el margen interno de main: sin él, el logo arranca 16 px antes que las
-       tarjetas y se nota el escalón. */
-    header, nav { padding-left: max(16px, calc((100% - 1200px) / 2 + 16px));
-                  padding-right: max(16px, calc((100% - 1200px) / 2 + 16px)); }
-    nav { padding-bottom: env(safe-area-inset-bottom); }
+    main, body.app main > section { max-width: none; }
   }
   .aviso { background: var(--warn-bg); color: var(--warn); border-radius: 12px; padding: 10px 12px;
     font-size: 13.5px; margin-bottom: 12px; display: none; }
@@ -854,7 +851,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-17 · 8';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-17 · 9';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
