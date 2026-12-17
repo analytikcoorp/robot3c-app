@@ -689,8 +689,8 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     h += '<div style="display:flex;flex-direction:column;gap:8px;margin:10px 0">' + cDatos + cMail + cEstado + '</div>';
     h += '<div class="sub" style="display:flex;align-items:center;gap:6px;font-size:11.5px;letter-spacing:.02em"><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Productos (' + (o.items || []).length + ' líneas · total ' + fmt(tot) + ' ' + esc(p.moneda || 'USD') + ')</span>' +
       (E.perm.cargar && !EI ? '<button class="chip" style="padding:2px 10px;font-size:13px;text-transform:none;margin-left:auto;flex:none" title="Actualizar los productos con una factura" onclick="IMP.actFactura(\'' + o.id + '\')">📄 Factura</button><button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;flex:none" title="Editar tabla" onclick="IMP.itemsEditar(\'' + o.id + '\')">✎</button>' : '') + '</div>' +
-      (E.perm.cargar && !EI && o.proforma_path && /\.xlsx$/i.test(o.proforma_path) && (o.items || []).some(function (i) { return !i.foto_path; }) ?
-        '<div class="acciones" style="margin-bottom:6px"><button class="btn sec" id="impFotosBtn" onclick="IMP.traerFotos(\'' + o.id + '\')">📷 Traer fotos de la proforma</button></div>' : '') +
+      (E.perm.cargar && !EI && (!o.proforma_path || /\.xlsx$/i.test(o.proforma_path)) && (o.items || []).some(function (i) { return !i.foto_path; }) ?
+        '<div class="acciones" style="margin-bottom:6px"><button class="btn sec" id="impFotosBtn" onclick="IMP.traerFotos(\'' + o.id + '\')">📷 Traer fotos del Excel guardado</button></div>' : '') +
       tablaItems(o.items || [], p.moneda, { src: function (i) { return urls && urls[i.foto_path] || ''; }, editar: E.perm.cargar && !EI ? o.id : '', editando: !!EI, flete: o.flete_interno || 0, fleteId: E.perm.cargar ? o.id : '' }) +
       (EI ? '<div class="acciones" style="margin-top:8px"><button class="btn" onclick="IMP.itemsGuardar()">Guardar cambios</button><button class="btn sec" onclick="IMP.itemsFila()">＋ Fila</button><button class="btn sec" onclick="IMP.itemsCancelar()">Cancelar</button></div>' : '');
     $('hoja').innerHTML = h;
@@ -1272,28 +1272,43 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   var traerBusy = false;
   function traerFotos(opId) {
     if (traerBusy) return; traerBusy = true;
-    var b = $('impFotosBtn'), dir = FI.proforma_path.replace(/[^\/]+$/, ''), msg = function (t) { if (b) b.textContent = t; };
-    msg('Descargando la proforma…');
-    firmar([FI.proforma_path]).then(function (m) {
-      var u = m[FI.proforma_path]; if (!u) throw new Error('No pude abrir la proforma guardada');
-      return fetch(u).then(function (r) { if (!r.ok) throw new Error('No pude descargar la proforma'); return r.arrayBuffer(); });
+    var b = $('impFotosBtn'), msg = function (t) { if (b) b.textContent = t; }, fuente = '', deFactura = false;
+    msg('Buscando el Excel guardado…');
+    var buscar = (FI.proforma_path && /\.xlsx$/i.test(FI.proforma_path)) ? Promise.resolve(FI.proforma_path) :
+      rest('archivos_a_drive?operacion_id=eq.' + opId + '&tipo=eq.factura_proveedor&select=ruta').then(function (r) {
+        var l = (r || []).map(function (x) { return x.ruta; }).filter(function (x) { return /\.xlsx$/i.test(x || ''); }).sort();
+        if (!l.length) throw new Error('No hay un Excel guardado en esta operación'); deFactura = true; return l[l.length - 1];
+      });
+    buscar.then(function (ruta) {
+      fuente = ruta; msg('Descargando el Excel…');
+      return firmar([ruta]).then(function (m) {
+        var u = m[ruta]; if (!u) throw new Error('No pude abrir el Excel guardado');
+        return fetch(u).then(function (r) { if (!r.ok) throw new Error('No pude descargar el Excel'); return r.arrayBuffer(); });
+      });
     }).then(function (buf) {
       msg('Buscando las fotos…');
-      return Proforma.leerProforma(buf).then(function (d) { return Proforma.fotos(buf, d.items); });
-    }).then(function (fs) {
-      var porLinea = {}; (FI.items || []).forEach(function (i) { if (!i.foto_path) porLinea[i.linea] = i; });
+      return Proforma.leerProforma(buf).then(function (d) { return Proforma.fotos(buf, d.items).then(function (fs) { return [d, fs]; }); });
+    }).then(function (r) {
+      var d = r[0], fs = r[1], dir = fuente.replace(/[^\/]+$/, ''), stamp = Date.now();
+      var libres = (FI.items || []).filter(function (i) { return !i.foto_path; }), usados = {}, porLinea = {};
+      if (deFactura) {   // los renglones de la operación no tienen la misma numeración que el Excel: se emparejan por código
+        d.items.forEach(function (n) {
+          var m = libres.filter(function (v) { return !usados[v.id] && clave(v.codigo || '') && clave(v.codigo || '') === clave(n.codigo || ''); })[0];
+          if (m) { usados[m.id] = true; porLinea[n.linea] = m; }
+        });
+      } else libres.forEach(function (i) { porLinea[i.linea] = i; });
       var lista = fs.filter(function (x) { return porLinea[x.linea]; }), hechas = 0, falla = 0;
       if (!lista.length) throw new Error('No encontré fotos para estos productos');
       function una() {
         var x = lista.shift(); if (!x) return Promise.resolve();
-        var it = porLinea[x.linea], ruta = dir + 'fotos/' + x.linea + '.jpg';
+        var it = porLinea[x.linea], ruta = dir + 'fotos/t' + stamp + '-' + x.linea + '.jpg';
         return achicar(new Blob([x.bytes]), 560).then(function (bl) { return subir(ruta, bl, 'image/jpeg'); })
           .then(function () { return rest('operacion_items?id=eq.' + it.id, { metodo: 'PATCH', cuerpo: { foto_path: ruta } }); })
           .then(function () { msg('Subiendo fotos (' + (++hechas) + ')…'); }).catch(function () { falla++; }).then(una);
       }
       return Promise.all([una(), una(), una(), una()]).then(function () { return [hechas, falla]; });
     }).then(function (r) { traerBusy = false; toast(r[0] + ' fotos cargadas' + (r[1] ? ' · ' + r[1] + ' fallaron' : '')); ficha(opId); })
-      .catch(function (e) { traerBusy = false; msg('📷 Traer fotos de la proforma'); toast(e.message || e); });
+      .catch(function (e) { traerBusy = false; msg('📷 Traer fotos del Excel guardado'); toast(e.message || e); });
   }
 
   // ------------------------------------------------------------ pestañas y archivos de Drive
