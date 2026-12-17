@@ -197,7 +197,7 @@ var IMP = (function () {
     var kb = 'touch-action:manipulation;-webkit-user-select:none;user-select:none;height:48px;border-radius:12px;border:1px solid var(--line,#d5deea);background:var(--card,#fff);font-size:20px;font-weight:700;color:inherit;cursor:pointer;padding:0;text-transform:none';
     var op = kb + ';background:var(--card-2,#eaf2fc);color:var(--accent,#3f5a80)', ch = 'touch-action:manipulation;-webkit-user-select:none;user-select:none;flex:1;min-width:0;height:34px;border-radius:10px;border:1px solid var(--line,#d5deea);background:var(--card-2,#eaf2fc);font-size:12.5px;font-weight:700;color:var(--accent,#3f5a80);cursor:pointer;padding:0 4px;text-transform:none';
     var teclas = [['C', op], ['⌫', op], ['%', op], ['÷', op], ['7'], ['8'], ['9'], ['×', op], ['4'], ['5'], ['6'], ['-', op], ['1'], ['2'], ['3'], ['+', op], ['0'], [','], ['(', op], [')', op]];
-    var h = '<div style="touch-action:manipulation;max-width:100%;overflow-x:hidden"><h2 class="vt">Calculadora' + CRUZ + '</h2>' +
+    var h = '<div style="touch-action:manipulation;max-width:100%;overflow-x:hidden"><h2 class="vt" style="display:flex;align-items:center;gap:8px">Calculadora' + CRUZ + '</h2>' +
       '<div style="background:var(--card-2,#f3f8ff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:8px 12px;text-align:right;margin-bottom:8px;overflow:hidden">' +
       '<div id="calcExp" style="font-size:14px;color:#5b7fa8;min-height:20px;overflow-wrap:anywhere"> </div><div id="calcRes" style="font-size:30px;font-weight:800;line-height:1.2;overflow-wrap:anywhere">0</div></div>' +
       '<div style="display:flex;gap:6px;margin-bottom:8px;align-items:center"><button style="' + ch + ';flex:0 0 64px" onclick="IMP.calcCV()" id="calcCV">Venta</button>' +
@@ -2031,7 +2031,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var pant = [['dash', '▦', 'Informes', 'Dashboards de operaciones, BCRA y MULC'], ['imp', '📦', 'Importaciones', 'Operaciones y su seguimiento'], ['mulc', '🏦', 'Mulc', 'Despachos y pagos del MULC'],
       ['caja', '💲', 'Caja', 'Movimientos y saldos de las cajas'], ['aut', '✅', 'Autorizaciones', 'Envíos, facturas y despachos por confirmar'], ['prov', '🧾', 'Facturas', 'Facturas de proveedores de servicios: pagadas y pendientes'], ['pext', '🌏', 'Proveedores del exterior', 'Contacto, tax ID y domicilio']].filter(function (k) { return solOk(k[0]); });
     var act = E.sol || 'dash';
-    var h = '<h2 class="vt">Menú' + CRUZ + '</h2>' + pant.map(function (k) {
+    var h = '<h2 class="vt" style="display:flex;align-items:center;gap:8px">Menú' + CRUZ + '</h2>' + pant.map(function (k) {
       var on = k[0] === act;
       return '<button style="' + op + (on ? ';background:var(--card-2,#eaf2fc);border-radius:10px' : '') + '" onclick="cerrarHoja();IMP.solapa(\'' + k[0] + '\')"><span style="font-size:18px;width:22px;text-align:center">' + k[1] + '</span><span style="flex:1">' + k[2] +
         '<div class="ped-sub" style="font-weight:400;margin:0">' + k[3] + '</div></span>' + (on ? '<span style="color:var(--accent,#3f5a80)">●</span>' : '<span style="color:#8aa0bd">›</span>') + '</button>'; }).join('');
