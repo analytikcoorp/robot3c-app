@@ -272,30 +272,72 @@ var Proforma = (function () {
 
 
   /** Saca la foto de cada producto (las imágenes ancladas a la fila de cada ítem; ignora las ocultas). */
-  function fotos(buf, items) {
-    var b = buf instanceof Uint8Array ? buf : new Uint8Array(buf), lista = entradas(b);
-    var hp = (items && items[0] && items[0].hoja) || 'xl/worksheets/sheet1.xml', hn = hp.split('/').pop();
+  /** Anclas de imágenes de una hoja: { fila(1-based): [{col, media}] } */
+  function anclas(b, lista, hojaPath) {
+    var hn = hojaPath.split('/').pop();
     return texto(b, lista, 'xl/worksheets/_rels/' + hn + '.rels').then(function (rel) {
-      var m = /Target="([^"]*drawing[^"]*\.xml)"/.exec(rel); if (!m) return [];
+      var m = /Target="([^"]*drawing[^"]*\.xml)"/.exec(rel); if (!m) return {};
       var dib = m[1].split('/').pop();
       return Promise.all([texto(b, lista, 'xl/drawings/' + dib), texto(b, lista, 'xl/drawings/_rels/' + dib + '.rels')]).then(function (r) {
         var rels = {}, re = /<Relationship\b[^>]*>/g, x;
         while ((x = re.exec(r[1]))) { var id = /Id="([^"]+)"/.exec(x[0]), tg = /Target="([^"]+)"/.exec(x[0]); if (id && tg) rels[id[1]] = tg[1]; }
-        var porFila = {}, are = /<xdr:(?:twoCellAnchor|oneCellAnchor)\b[\s\S]*?<\/xdr:(?:twoCellAnchor|oneCellAnchor)>/g, a;
+        var porFila = {}, are = /<(?:xdr:)?(twoCellAnchor|oneCellAnchor)\b[\s\S]*?<\/(?:xdr:)?\1>/g, a;
         while ((a = are.exec(r[0]))) {
           var t = a[0]; if (/hidden="1"/.test(t)) continue;
-          var fr = /<xdr:from><xdr:col>(\d+)<\/xdr:col>[\s\S]*?<xdr:row>(\d+)<\/xdr:row>/.exec(t), em = /r:embed="([^"]+)"/.exec(t);
+          var fr = /<(?:xdr:)?from><(?:xdr:)?col>(\d+)<\/(?:xdr:)?col>[\s\S]*?<(?:xdr:)?row>(\d+)<\/(?:xdr:)?row>/.exec(t), em = /r:embed="([^"]+)"/.exec(t);
           if (!fr || !em || !rels[em[1]]) continue;
           (porFila[+fr[2] + 1] = porFila[+fr[2] + 1] || []).push({ col: +fr[1], media: 'xl/media/' + rels[em[1]].split('/').pop() });
         }
-        var tareas = items.map(function (it) {
-          var c = (porFila[it.fila] || []).sort(function (p, q) { return (p.col === 1 ? 0 : 1) - (q.col === 1 ? 0 : 1) || p.col - q.col; })[0];
-          var e = c && lista.filter(function (z) { return z.nombre === c.media; })[0];
-          return e ? contenido(b, e).then(function (d) { return { linea: it.linea, bytes: d }; }) : null;
-        });
-        return Promise.all(tareas);
+        return porFila;
       });
-    }).then(function (r) { return r.filter(Boolean); });
+    });
+  }
+  function elegir(cands) {
+    return (cands || []).slice().sort(function (p, q) { return (p.col === 1 ? 0 : 1) - (q.col === 1 ? 0 : 1) || p.col - q.col; })[0];
+  }
+  /** Fotos de los productos. Primero en la hoja de la factura; las que falten, en las otras hojas
+   *  (típico: la foto está en la columna PIC. del packing list), buscando el código del producto. */
+  function fotos(buf, items) {
+    var b = buf instanceof Uint8Array ? buf : new Uint8Array(buf), lista = entradas(b);
+    var hp = (items && items[0] && items[0].hoja) || 'xl/worksheets/sheet1.xml';
+    var resultado = {};   // linea -> media
+    function bytes() {
+      return Promise.all(items.map(function (it) {
+        var e = resultado[it.linea] && lista.filter(function (z) { return z.nombre === resultado[it.linea]; })[0];
+        return e ? contenido(b, e).then(function (d) { return { linea: it.linea, bytes: d }; }) : null;
+      })).then(function (r) { return r.filter(Boolean); });
+    }
+    return anclas(b, lista, hp).then(function (pf) {
+      items.forEach(function (it) { var c = elegir(pf[it.fila]); if (c) resultado[it.linea] = c.media; });
+      var faltan = items.filter(function (it) { return !resultado[it.linea]; });
+      if (!faltan.length) return bytes();
+      return Promise.all([texto(b, lista, 'xl/sharedStrings.xml'), hojas(b, lista)]).then(function (r) {
+        var comp = textos(r[0]), otras = r[1].filter(function (p) { return p !== hp; });
+        return otras.reduce(function (cadena, path) {
+          return cadena.then(function () {
+            var pend = items.filter(function (it) { return !resultado[it.linea]; });
+            if (!pend.length) return;
+            return Promise.all([anclas(b, lista, path), texto(b, lista, path)]).then(function (x) {
+              var pf2 = x[0]; if (!Object.keys(pf2).length) return;
+              var mapa = filas(celdas(x[1], comp)), codFila = {};
+              items.forEach(function (it) {
+                var cod = limpio(it.codigo).toUpperCase(); if (!cod) return;
+                Object.keys(mapa).map(Number).sort(function (p, q) { return p - q; }).some(function (f) {
+                  return Object.keys(mapa[f]).some(function (k) { return limpio(mapa[f][k]).toUpperCase() === cod; }) && (codFila[it.linea] = f);
+                });
+              });
+              var filasCod = Object.keys(codFila).map(function (k) { return codFila[k]; }).sort(function (p, q) { return p - q; });
+              pend.forEach(function (it) {
+                var f0 = codFila[it.linea]; if (!f0) return;
+                var f1 = Infinity; filasCod.forEach(function (f) { if (f > f0 && f < f1) f1 = f; });
+                var c = []; Object.keys(pf2).map(Number).sort(function (p, q) { return p - q; }).forEach(function (f) { if (f >= f0 && f < f1) c = c.concat(pf2[f]); });
+                var e = elegir(c); if (e) resultado[it.linea] = e.media;
+              });
+            });
+          });
+        }, Promise.resolve());
+      }).then(bytes);
+    });
   }
 
   return { leerProforma: leerProforma, fotos: fotos, aliviar: aliviar, _celdas: celdas, _entradas: entradas, _crc32: crc32 };
