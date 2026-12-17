@@ -2294,13 +2294,63 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     }).join('') + (l.length > 200 ? '<div class="ped-sub" style="padding:8px 0">Mostrando 200 de ' + l.length + '. Afiná la búsqueda.</div>' : '') + (l.length ? '' : '<div class="vacio">No hay facturas con ese filtro.</div>');
     if (soloLista && $('pvLista')) { $('pvLista').innerHTML = lista; provBarra(); return; }
     var sel = 'width:100%;margin:0 0 8px';
-    $('vImport').innerHTML = cabComex('') + '<div style="font-size:18px;font-weight:800;margin:4px 2px 2px">Facturas</div>' +
+    $('vImport').innerHTML = cabComex('') + '<div style="display:flex;align-items:center;gap:8px;margin:4px 2px 2px"><div style="font-size:18px;font-weight:800;flex:1">Facturas</div>' +
+      (ed ? '<button class="chip" style="padding:2px 11px;font-size:16px;text-transform:none" title="Agregar factura" aria-label="Agregar factura" onclick="IMP.provNueva()">＋</button>' : '') + '</div>' +
       '<div class="ped-sub" style="margin:0 2px 8px">' + nPend + ' pendiente' + (nPend === 1 ? '' : 's') + ' (' + (pend ? '$ ' + fmt(pend) : '') + (pend && pendU ? ' · ' : '') + (pendU ? 'U$S ' + fmt(pendU) : '') + (pend || pendU ? '' : '–') + ') · ' + pag + ' pagada' + (pag === 1 ? '' : 's') + '</div>' +
       '<input class="buscar" placeholder="Buscar proveedor, factura, OP o producto" value="' + esc(PROV.q) + '" oninput="IMP.provBuscar(this.value)" id="pvQ">' +
       '<div style="display:flex;gap:8px"><select style="' + sel + ';flex:1" onchange="IMP.provEst(this.value)"><option value="pend"' + (PROV.est === 'pend' ? ' selected' : '') + '>Pendientes</option><option value="pag"' + (PROV.est === 'pag' ? ' selected' : '') + '>Pagadas</option><option value="todas"' + (PROV.est === 'todas' ? ' selected' : '') + '>Todas</option></select>' +
       '<select style="' + sel + ';flex:1" onchange="IMP.provGrupo(this.value)"><option value="">Todos los conceptos</option>' + Object.keys(PVG).map(function (k) { return '<option value="' + k + '"' + (PROV.g === k ? ' selected' : '') + '>' + esc(PVG[k]) + '</option>'; }).join('') + '</select></div>' +
       '<div id="pvLista">' + lista + '</div><div id="pvBarra" style="position:sticky;bottom:8px;z-index:3;margin-top:8px"></div>';
     provBarra();
+  }
+  // alta manual de una factura desde la solapa Facturas (operación con buscador, concepto, emisor, N°, fecha, detalle e importe)
+  var PN = { op: null };
+  function provNueva() {
+    PN.op = null;
+    var hoy = new Date().toISOString().slice(0, 10);
+    $('vImport').innerHTML = cabComex('') + '<div style="font-size:18px;font-weight:800;margin:4px 2px 2px">Agregar factura</div>' +
+      '<div class="sub">Operación</div><div id="pnOpSel"></div><input id="pnOpQ" type="search" autocomplete="off" placeholder="Escribí número, producto, proveedor o código…" oninput="IMP.provNuevaOp()" style="width:100%"><div id="pnOpLista"></div>' +
+      '<div class="sub">Concepto</div><select id="pnGrupo" style="width:100%">' + Object.keys(PVG).map(function (k) { return '<option value="' + k + '"' + (k === 'deposito' ? ' selected' : '') + '>' + esc(PVG[k]) + '</option>'; }).join('') + '</select>' +
+      dato('pnEmi', 'Emisor (ej. Cám. Com. Ext.)', '') + dato('pnNro', 'N° de factura (ej. C 0013-00079766)', '') + dato('pnFec', 'Fecha de la factura', hoy, 'date') +
+      dato('pnDet', 'Detalle (ej. almacenaje, conoc. UY184620261518)', '') +
+      '<div class="sub">Moneda del importe</div><select id="pnMon" style="width:100%"><option value="ars">Pesos ($)</option><option value="usd">Dólares (U$S)</option></select>' +
+      dato('pnImp', 'Importe', '', 'number') + dato('pnCot', 'Cotización ($ por U$S, solo si es en dólares)', '', 'number') +
+      '<div class="ped-sub">El pago se registra después, desde esta misma solapa, con la orden de pago.</div>' +
+      '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="IMP.provNuevaGuardar()">Guardar</button><button class="btn sec" onclick="IMP.prov()">Cancelar</button></div>';
+    provNuevaOp();
+  }
+  function provNuevaOp() {
+    var inp = $('pnOpQ'), t = norm(inp ? inp.value : '').split(/\s+/).filter(Boolean), sel = $('pnOpSel'), lis = $('pnOpLista'); if (!sel || !lis) return;
+    var o = cajaOp(PN.op);
+    sel.innerHTML = o ? '<div class="ped-sub" style="margin:4px 0"><b>' + esc(cajaOpTxt(o) + ((o.pedido || {}).producto ? ' · ' + o.pedido.producto : '')) + '</b> <a href="#" onclick="IMP.provNuevaElegir(\'\');return false" style="margin-left:8px">quitar</a></div>' : '';
+    var vig = function (k) { return !(k.estado && k.estado.es_final); };
+    var r = (E.ops || []).filter(function (k) {
+      if (!t.length) return vig(k);
+      var h = norm(cajaOpTxt(k) + ' ' + (k.op_numero || '') + ' ' + ((k.pedido || {}).producto || '') + ' ' + ((k.pedido || {}).codigo_interno || '') + ' ' + (((k.pedido || {}).proveedor || {}).nombre || ''));
+      return t.every(function (w) { return h.indexOf(w) >= 0; });
+    }).sort(function (a, b) {
+      if (t.length && vig(a) !== vig(b)) return vig(a) ? -1 : 1;
+      return String(b.op_numero || '').localeCompare(String(a.op_numero || ''), 'es', { numeric: true });
+    });
+    var tot = r.length; r = r.slice(0, t.length ? 8 : 12);
+    lis.innerHTML = r.length ? r.map(function (k) {
+      return '<div class="ped" style="padding:8px 10px;cursor:pointer" onclick="IMP.provNuevaElegir(\'' + k.id + '\')">' + esc(cajaOpTxt(k) + ((k.pedido || {}).producto ? ' · ' + k.pedido.producto : '') + (((k.pedido || {}).proveedor || {}).nombre ? ' · ' + k.pedido.proveedor.nombre : '')) +
+        (k.estado && k.estado.nombre ? ' <span class="ped-sub" style="margin:0">· ' + esc(k.estado.nombre) + '</span>' : '') + '</div>';
+    }).join('') + (tot > r.length ? '<div class="ped-sub" style="margin:4px 0">Hay ' + (tot - r.length) + ' más: escribí para filtrar</div>' : '') : '<div class="ped-sub" style="margin:6px 0">Sin coincidencias</div>';
+  }
+  function provNuevaElegir(id) { PN.op = id || null; var i = $('pnOpQ'); if (i) i.value = ''; provNuevaOp(); }
+  function provNuevaGuardar() {
+    if (!PN.op) { toast('Elegí la operación'); return; }
+    var imp = Number(vv('pnImp')); if (!(imp > 0)) { toast('Poné el importe'); return; }
+    var usd = vv('pnMon') === 'usd', cot = vv('pnCot') === '' ? null : Number(vv('pnCot'));
+    if (usd && !(cot > 0)) { toast('Poné la cotización para pasar los dólares a pesos'); return; }
+    var fe = vv('pnFec'), fx = fe ? fe.slice(8, 10) + '/' + fe.slice(5, 7) + '/' + fe.slice(0, 4) : '', nro = (vv('pnNro') || '').trim(), emi = (vv('pnEmi') || '').trim(), det = (vv('pnDet') || '').trim();
+    var desc = [((emi ? emi + ' ' : '') + (nro ? 'FA ' + nro : '')).trim(), fx, det].filter(Boolean).join(' · ') || 'Factura';
+    var c = { operacion_id: PN.op, grupo: vv('pnGrupo'), descripcion: desc, pagado: false, creado_por: ses && ses.uid,
+      importe_usd: usd ? imp : 0, cotizacion: usd ? cot : null, importe_ars: usd ? Math.round(imp * cot * 100) / 100 : imp };
+    rest('facturas_nacionalizacion', { metodo: 'POST', cuerpo: c })
+      .then(function () { bitacora(PN.op, 'factura agregada', { grupo: c.grupo, descripcion: desc }); toast('Factura guardada'); prov(); })
+      .catch(function (e) { toast(e.message || e); });
   }
   // solapa Proveedores del exterior: datos de contacto de cada proveedor de la mercadería
   var PX = { d: null, q: '' };
@@ -3084,7 +3134,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   }
 
   return { esAdmin: esAdmin, accesosLista: accesosLista, accesoAsignar: accesoAsignar, accesoQuitar: accesoQuitar, token: function () { return Promise.resolve(pendiente).then(acceso); }, uid: function () { return ses && ses.uid; },
-           factOk: factOk, aut: aut, prov: prov, provBuscar: provBuscar, provEst: provEst, provGrupo: provGrupo, pfInput: pfInput, pfActualizar: pfActualizar, archSubir: archSubir, pext: pext, pextBuscar: pextBuscar, pextEditar: pextEditar, pextCompartir: pextCompartir, pextGuardar: pextGuardar, pextPintar: pextPintar, provSel: provSel, provPago: provPago, provFecha: provFecha, provAnular: provAnular, provPintar: provPintar, provLimpiar: provLimpiar, provConfirmar: provConfirmar, provOrdenPdf: provOrdenPdf, provPdfMandar: provPdfMandar, calc: calc, calcTecla: calcTecla, calcCot: calcCot, calcCV: calcCV, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
+           factOk: factOk, aut: aut, prov: prov, provBuscar: provBuscar, provEst: provEst, provGrupo: provGrupo, pfInput: pfInput, pfActualizar: pfActualizar, archSubir: archSubir, pext: pext, provNueva: provNueva, provNuevaOp: provNuevaOp, provNuevaElegir: provNuevaElegir, provNuevaGuardar: provNuevaGuardar, pextBuscar: pextBuscar, pextEditar: pextEditar, pextCompartir: pextCompartir, pextGuardar: pextGuardar, pextPintar: pextPintar, provSel: provSel, provPago: provPago, provFecha: provFecha, provAnular: provAnular, provPintar: provPintar, provLimpiar: provLimpiar, provConfirmar: provConfirmar, provOrdenPdf: provOrdenPdf, provPdfMandar: provPdfMandar, calc: calc, calcTecla: calcTecla, calcCot: calcCot, calcCV: calcCV, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacVer: nacVer, afMail: afMail, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
            caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendBcra: pendBcra, cbAbrir: cbAbrir, cbFiltrar: cbFiltrar, cbPick: cbPick, cbCerrar: cbCerrar, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaCompElegir: cajaCompElegir, cajaCompQuitar: cajaCompQuitar, cajaVerComp: cajaVerComp, cajaBorrar: cajaBorrar,
