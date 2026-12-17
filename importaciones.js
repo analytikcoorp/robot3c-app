@@ -2286,7 +2286,7 @@ var IMP = (function () {
       '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="IMP.pextGuardar(\'' + id + '\')">Guardar</button><button class="btn sec" onclick="IMP.pextPintar()">Cancelar</button></div>';
   }
   function pextGuardar(id) {
-    var nom = vv('pxNom'); if (!nom) { toast('Poné el nombre del proveedor'); return; }
+    var nom = (vv('pxNom') || '').toUpperCase(); if (!nom) { toast('Poné el nombre del proveedor'); return; }
     var c = { nombre: nom }; PXC.forEach(function (k) { c[k[0]] = nul(vv('px_' + k[0])); });
     var q = id ? rest('proveedores?id=eq.' + id, { metodo: 'PATCH', cuerpo: c }) : rest('proveedores', { metodo: 'POST', cuerpo: c });
     q.then(function () { toast('Guardado'); pext(); }).catch(function (e) { toast(e.message || e); });
