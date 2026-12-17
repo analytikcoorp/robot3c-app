@@ -2317,6 +2317,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   function provTabs() {
     return solapasLinea([['fact', 'Facturas'], ['ord', 'Órdenes de pago']], PROV.vista, function (k) { return "IMP.provVista('" + k + "')"; });
   }
+  function provOrdAbrir(id) { PROV.ordAb[id] = !PROV.ordAb[id]; provOrdPintar(true); }
   function provVista(v) { PROV.vista = v; provPintar(); }
   function provOrdBuscar(v) { PROV.oq = v; provOrdPintar(true); }
   function provOrdLista() {
