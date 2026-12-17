@@ -1744,7 +1744,7 @@ var IMP = (function () {
   // Opcional: después de actualizar con una factura, ofrecer mandarla al despachante (nunca se manda sola)
   var AFM = null;
   function afOfrecerMail(op, af) {
-    var d = (FI && FI.despachante) || null;
+    var d = (FI && FI.id === op && FI.despachante) || null;
     if (!af || !af.ruta || !(d && d.envio_activo) || !E.perm.cargar) { ficha(op); return; }
     AFM = { op: op, ruta: af.ruta, nombre: new Date().toISOString().slice(0, 10) + ' - Factura - ' + af.nombre };
     $('hoja').innerHTML = '<h2 class="vt">Factura cargada</h2>' +
