@@ -165,7 +165,7 @@ function fechasTransporte() {
   if (nuevos.length) PropertiesService.getScriptProperties().setProperty('FECHAS_AVISADOS', vistos.concat(nuevos).slice(-200).join(','));
 }
 
-function ciclo() { procesarFacturas(); guardarComprobantes(); guardarArchivosApp(); try { fechasTransporte(); } catch (e) { Logger.log('fechasTransporte: ' + e); } }
+function ciclo() { procesarFacturas(); guardarComprobantes(); guardarArchivosApp(); try { enviarFacturasDespachante(); } catch (e) { Logger.log('enviarFacturasDespachante: ' + e); } try { fechasTransporte(); } catch (e) { Logger.log('fechasTransporte: ' + e); } }
 
 // Plazos de aduana: avisos a 10, 5 y 2 días hábiles, el día del vencimiento y al vencer. El servidor decide qué avisar y no repite; solo corre en días hábiles.
 function avisarPlazos() {
@@ -225,4 +225,35 @@ function probarDespacho(idMensaje) {
   var res = llamar_({ accion: 'clasificar', simular: true, mensaje: { id: m.getId(), asunto: m.getSubject(), de: m.getFrom(), cuerpo: m.getPlainBody().slice(0, 1500),
     adjuntos: adj.map(function (a) { return { nombre: a.getName(), base64: Utilities.base64Encode(a.getBytes()) }; }) } });
   Logger.log(JSON.stringify(res.archivos, null, 1));
+}
+
+
+// FACTURA AL DESPACHANTE (opcional): la app la deja en cola cuando el usuario elige "Enviar al despachante" después de actualizar una operación con una factura.
+// Usa la función mail-despachante con el mismo token (propiedad FACTURAS_TOKEN). URL: propiedad MAIL_DESP_URL
+//   https://grxseblrkyrholsrqxbq.supabase.co/functions/v1/mail-despachante
+function llamarDesp_(cuerpo) {
+  cuerpo.token = prop_('FACTURAS_TOKEN');
+  var r = UrlFetchApp.fetch(prop_('MAIL_DESP_URL'), { method: 'post', contentType: 'application/json', payload: JSON.stringify(cuerpo), muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('mail-despachante ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 200));
+  return JSON.parse(r.getContentText());
+}
+function saludoDesp_() {
+  var h = Number(Utilities.formatDate(new Date(), 'America/Argentina/Buenos_Aires', 'H'));
+  return (h >= 12 && h < 18) ? 'Buenas tardes' : 'Buenos días';   // nunca "buenas noches"
+}
+function enviarFacturasDespachante() {
+  if (!prop_('MAIL_DESP_URL')) return;
+  var r = llamarDesp_({ accion: 'pendientes' });
+  (r.mails || []).forEach(function (m) {
+    try {
+      if (!m.para || !m.para.length || !m.url) { llamarDesp_({ accion: 'listo', id: m.id, error: !m.url ? 'No se encontró el archivo' : 'La operación no tiene despachante con envío activo' }); return; }
+      var blob = UrlFetchApp.fetch(m.url).getBlob().setName(m.nombre);
+      var ref = (m.op_numero ? 'OP ' + m.op_numero : (m.codigo_interno || 'operación')) + (m.proveedor ? ' - ' + m.proveedor : '');
+      var opciones = { attachments: [blob], name: 'Branding Comex' };
+      if (m.copia && m.copia.length) opciones.cc = m.copia.join(',');
+      GmailApp.sendEmail(m.para.join(','), 'Factura - ' + ref,
+        saludoDesp_() + ',\n\nLes envío la factura de la operación ' + ref + (m.producto ? ' (' + m.producto + ')' : '') + '.\nAdjunto el comprobante.\n\nGracias.\nSaludos', opciones);
+      llamarDesp_({ accion: 'listo', id: m.id });
+    } catch (e) { Logger.log(e); try { llamarDesp_({ accion: 'listo', id: m.id, error: String(e).slice(0, 250) }); } catch (e2) {} }
+  });
 }
