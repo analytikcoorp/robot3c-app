@@ -161,11 +161,11 @@ var Proforma = (function () {
           var fila = mapa[f] || {}, hit = {};
           Object.keys(fila).forEach(function (k) {
             var t = limpio(fila[k]).toUpperCase();
-            if (/^ITEM\s*NO/.test(t)) hit.codigo = +k;
-            else if (t === 'DESC' || t === 'DESCRIPTION') hit.detalle = +k;
-            else if (t === 'USD PRICE' || t === 'PRICE' || t === 'UNIT PRICE') hit.precio = +k;
-            else if (t === 'QTY' || t === 'QUANTITY') hit.cantidad = +k;
-            else if (t === 'T.AMOUNT' || t === 'AMOUNT') hit.importe = +k;
+            if (/^(ITEM\s*NO|STYLE\s*(NO|#)?\.?$|ARTICLE\s*NO|PRODUCT\s*(NO|CODE))/.test(t)) hit.codigo = +k;
+            else if (/^DESC(RIPTION|\.)?$/.test(t)) hit.detalle = +k;
+            else if (/^(USD\s*PRICE|PRICE|UNIT\s*PRICE)/.test(t)) hit.precio = +k;
+            else if (/^(QTY|Q'TY|QUANTITY)\.?$/.test(t)) hit.cantidad = +k;
+            else if (/^(T\.?\s*AMOUNT|AMOUNT)/.test(t)) hit.importe = +k;
           });
           if (hit.codigo && hit.precio && hit.cantidad) { fT = f; col = hit; }
         }
@@ -174,7 +174,14 @@ var Proforma = (function () {
         for (; f2 <= ultima; f2++) {
           var fi = mapa[f2] || {}, cod = limpio(fi[col.codigo]);
           var pr = fi[col.precio], q = fi[col.cantidad];
-          if (!cod || typeof pr !== 'number' || typeof q !== 'number') break;
+          var esItem = cod && typeof pr === 'number' && typeof q === 'number';
+          if (!esItem) {
+            // TOTAL corta la tabla; filas de unidades (PCS / USD / USD) y líneas de detalle (LINING, Size, Color...) se saltean
+            if (/^TOTAL/i.test(cod)) break;
+            if (!items.length && f2 - fT > 3) break;
+            if (items.length && !Object.keys(fi).length && !(mapa[f2 + 1] && Object.keys(mapa[f2 + 1]).length)) break;
+            continue;
+          }
           items.push({ hoja: hojaPath, linea: linea++, fila: f2, codigo: cod, detalle: limpio(fi[col.detalle]), cantidad: q, precio_unit: pr,
                        importe: typeof fi[col.importe] === 'number' ? fi[col.importe] : Math.round(q * pr * 100) / 100 });
         }
@@ -189,6 +196,15 @@ var Proforma = (function () {
               cs.forEach(function (x) { if (x > +k && typeof fg[x] === 'number') totalDoc = fg[x]; });
             }
           });
+        }
+        if (totalDoc === null) {   // fila "TOTAL :" con cantidad e importe a la derecha
+          for (var g2 = f2; g2 <= ultima && totalDoc === null; g2++) {
+            var fq = mapa[g2] || {};
+            if (/^TOTAL\s*:?$/i.test(limpio(fq[col.codigo]))) {
+              var nums = Object.keys(fq).map(Number).sort(function (a, b) { return a - b; }).filter(function (x) { return typeof fq[x] === 'number'; });
+              if (nums.length) totalDoc = fq[nums[nums.length - 1]];
+            }
+          }
         }
         var fechaTxt = derecha(mapa, /^date:?$/i, 1, fT);
         var fm = /(\d{4})[.\-\/](\d{1,2})[.\-\/](\d{1,2})/.exec(fechaTxt);
