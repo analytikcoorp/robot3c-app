@@ -1270,16 +1270,45 @@ var IMP = (function () {
     return /pdf/.test(m) ? '📕' : /image/.test(m) ? '🖼️' : /sheet|excel|csv/.test(m) ? '📗' : /word|document|text/.test(m) ? '📘' : /zip|compressed/.test(m) ? '🗜️' : /folder/.test(m) ? '📁' : '📄';
   }
   function tam(b) { b = Number(b || 0); return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b ? b + ' B' : ''; }
+  // documento extra: se guarda en Supabase (bucket privado) y se encola para que el script lo copie a la carpeta de la operación en Drive
+  function archSubir(id) {
+    var i = document.createElement('input'); i.type = 'file'; i.multiple = true;
+    i.onchange = function () { var fs = Array.prototype.slice.call(i.files || []); if (fs.length) archSubirLista(id, fs); };
+    i.click();
+  }
+  function archSubirLista(id, fs) {
+    var grande = fs.filter(function (f) { return f.size > 50 * 1024 * 1024; })[0];
+    if (grande) { toast('"' + grande.name + '" pesa más de 50 MB'); return; }
+    var n = 0, yr = new Date().getFullYear();
+    toast('Subiendo ' + fs.length + ' archivo' + (fs.length === 1 ? '' : 's') + '…');
+    fs.reduce(function (p, f) {
+      return p.then(function () {
+        var ext = (String(f.name).match(/\.[A-Za-z0-9]{1,8}$/) || [''])[0].toLowerCase(), ruta = 'documentos/' + yr + '/' + id + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + ext;
+        return subir(ruta, f, f.type || 'application/octet-stream').then(function () {
+          return rest('archivos_a_drive', { metodo: 'POST', cuerpo: { operacion_id: id, ruta: ruta, tipo: 'documento_extra', mime: f.type || null, nombre: f.name } });
+        }).then(function () { n++; bitacora(id, 'documento subido', { nombre: f.name }); });
+      });
+    }, Promise.resolve()).then(function () { toast(n + ' documento' + (n === 1 ? '' : 's') + ' subido' + (n === 1 ? '' : 's')); archivos(id); })
+      .catch(function (e) { toast(e.message || e); archivos(id); });
+  }
   function archivos(id) {
     var o = FI;
     $('hoja').innerHTML = '<div class="vacio">Cargando archivos…</div>';
-    rest('documentos?operacion_id=eq.' + id + '&select=id,tipo,nombre,drive_url,carpeta,mime,modificado_en,tamano&order=carpeta.asc.nullsfirst,nombre.asc').then(function (l) {
+    Promise.all([rest('documentos?operacion_id=eq.' + id + '&select=id,tipo,nombre,drive_url,carpeta,mime,modificado_en,tamano&order=carpeta.asc.nullsfirst,nombre.asc'),
+                 rest('archivos_a_drive?operacion_id=eq.' + id + '&subido_en=is.null&select=id,nombre,mime,ruta,creado_en&order=creado_en').catch(function () { return []; })])
+    .then(function (rr) { return firmar((rr[1] || []).map(function (x) { return x.ruta; })).then(function (u) { rr.urls = u; return rr; }); })
+    .then(function (rr) {
+      var l = rr[0], cola = rr[1] || [], urls = rr.urls || {};
       var grupos = {}, orden = [];
       l.forEach(function (x) { var k = x.carpeta || ''; if (!grupos[k]) { grupos[k] = []; orden.push(k); } grupos[k].push(x); });
       var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ((o.pedido || {}).proveedor ? ' · ' + esc(o.pedido.proveedor.nombre) : '') + ' · archivos' + CRUZ + '</h2>' + pestanas(id, 'arch');
       if (o.drive_folder_url) h += '<div class="acciones"><a class="btn sec" style="text-decoration:none;text-align:center" href="' + esc(o.drive_folder_url) + '" target="_blank" rel="noopener">📁 Abrir la carpeta en Drive</a></div>' +
         '<div class="ped-sub">' + (o.drive_sync_en ? 'Actualizado el ' + esc(new Date(o.drive_sync_en).toLocaleString('es-AR')) + ' · se actualiza solo cada 15 minutos.' : '') + '</div>';
-      if (!l.length) h += '<div class="ped-msg">' + (o.drive_folder_url ? 'La carpeta todavía no tiene archivos, o todavía no se actualizó el listado.' :
+      if (E.perm.alta) h += '<div class="acciones"><button class="btn" onclick="IMP.archSubir(\'' + id + '\')">＋ Subir documento</button></div>' +
+        '<div class="ped-sub">Se guarda en Supabase y se copia a la carpeta de la operación en Drive en los próximos minutos.</div>';
+      if (cola.length) h += '<div class="sub">Subiendo a Drive (' + cola.length + ')</div>' + cola.map(function (x) {
+        return '<a href="' + esc(urls[x.ruta] || '#') + '" target="_blank" rel="noopener" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);color:inherit;text-decoration:none"><span style="font-size:22px">' + icono(x.mime) + '</span><span style="flex:1;min-width:0"><span style="display:block;word-break:break-word">' + esc(x.nombre) + '</span><span class="ped-sub" style="display:block">' + (o.op_numero ? 'En cola: pasa a la carpeta de Drive en unos minutos' : 'Espera: se sube a Drive cuando la operación tenga N° de OP') + '</span></span></a>'; }).join('');
+      if (!l.length && !cola.length) h += '<div class="ped-msg">' + (o.drive_folder_url ? 'La carpeta todavía no tiene archivos, o todavía no se actualizó el listado.' :
         (o.op_numero ? 'Todavía no se encontró la carpeta de esta operación en Drive. Aparece sola cuando exista una carpeta con el N° ' + esc(o.op_numero) + ' en el nombre.' :
         'Esta operación todavía no tiene N° de OP: cuando lo tenga, se busca su carpeta en Drive.')) + '</div>';
       orden.forEach(function (k) {
@@ -2984,7 +3013,7 @@ var IMP = (function () {
   }
 
   return { esAdmin: esAdmin, accesosLista: accesosLista, accesoAsignar: accesoAsignar, accesoQuitar: accesoQuitar, token: function () { return Promise.resolve(pendiente).then(acceso); }, uid: function () { return ses && ses.uid; },
-           factOk: factOk, aut: aut, prov: prov, provBuscar: provBuscar, provEst: provEst, provGrupo: provGrupo, pfInput: pfInput, pfActualizar: pfActualizar, pext: pext, pextBuscar: pextBuscar, pextEditar: pextEditar, pextGuardar: pextGuardar, pextPintar: pextPintar, provSel: provSel, provPago: provPago, provFecha: provFecha, provAnular: provAnular, provPintar: provPintar, provLimpiar: provLimpiar, provConfirmar: provConfirmar, provOrdenPdf: provOrdenPdf, provPdfMandar: provPdfMandar, calc: calc, calcTecla: calcTecla, calcCot: calcCot, calcCV: calcCV, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
+           factOk: factOk, aut: aut, prov: prov, provBuscar: provBuscar, provEst: provEst, provGrupo: provGrupo, pfInput: pfInput, pfActualizar: pfActualizar, archSubir: archSubir, pext: pext, pextBuscar: pextBuscar, pextEditar: pextEditar, pextGuardar: pextGuardar, pextPintar: pextPintar, provSel: provSel, provPago: provPago, provFecha: provFecha, provAnular: provAnular, provPintar: provPintar, provLimpiar: provLimpiar, provConfirmar: provConfirmar, provOrdenPdf: provOrdenPdf, provPdfMandar: provPdfMandar, calc: calc, calcTecla: calcTecla, calcCot: calcCot, calcCV: calcCV, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacVer: nacVer, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
            caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendBcra: pendBcra, cbAbrir: cbAbrir, cbFiltrar: cbFiltrar, cbPick: cbPick, cbCerrar: cbCerrar, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaCompElegir: cajaCompElegir, cajaCompQuitar: cajaCompQuitar, cajaVerComp: cajaVerComp, cajaBorrar: cajaBorrar,
