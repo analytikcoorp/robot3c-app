@@ -116,12 +116,44 @@ var Proforma = (function () {
     return '';
   }
 
+  /** Rutas de las hojas del libro, en el orden en que aparecen (si falta el índice, sheet1, sheet2...). */
+  function hojas(b, lista) {
+    return Promise.all([texto(b, lista, 'xl/workbook.xml'), texto(b, lista, 'xl/_rels/workbook.xml.rels')]).then(function (r) {
+      var rels = {}, re = /<Relationship\b[^>]*>/g, x;
+      while ((x = re.exec(r[1]))) { var id = /\bId="([^"]+)"/.exec(x[0]), tg = /\bTarget="([^"]+)"/.exec(x[0]); if (id && tg) rels[id[1]] = tg[1]; }
+      var out = [], rs = /<sheet\b[^>]*>/g, m;
+      while ((m = rs.exec(r[0]))) {
+        var rid = /r:id="([^"]+)"/.exec(m[0]), tg = rid && rels[rid[1]];
+        if (tg) { tg = tg.replace(/^\/?(xl\/)?/, ''); out.push('xl/' + tg); }
+      }
+      if (!out.length) lista.forEach(function (e) { if (/^xl\/worksheets\/sheet\d+\.xml$/.test(e.nombre)) out.push(e.nombre); });
+      return out;
+    });
+  }
+
   function leerProforma(buf) {
     var b = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
     var lista = entradas(b);
-    return Promise.all([texto(b, lista, 'xl/sharedStrings.xml'), texto(b, lista, 'xl/worksheets/sheet1.xml')])
-      .then(function (r) {
-        var c = celdas(r[1], textos(r[0])), mapa = filas(c);
+    return Promise.all([texto(b, lista, 'xl/sharedStrings.xml'), hojas(b, lista)]).then(function (r) {
+      var comp = textos(r[0]), paths = r[1].length ? r[1] : ['xl/worksheets/sheet1.xml'], intento = function (i) {
+        return texto(b, lista, paths[i]).then(function (xml) {
+          return leerHoja(xml, comp, paths[i]).catch(function (e) {
+            if (i + 1 < paths.length) return intento(i + 1);   // esa hoja no es la factura (packing list, etc.): probar la siguiente
+            throw e;
+          });
+        });
+      };
+      return intento(0).catch(function (e) {
+        if (paths.length > 1) throw new Error('No encontré la tabla de productos (ITEM NO. / USD PRICE / QTY) en ninguna de las ' + paths.length + ' hojas. Cargala a mano.');
+        throw e;
+      });
+    });
+  }
+  function leerHoja(sheetXml, comp, hojaPath) {
+    return Promise.resolve(sheetXml)
+      .then(function (xml) {
+        var c = celdas(xml, comp), mapa = filas(c);
+        if (!Object.keys(mapa).length) throw new Error('Hoja vacía');
         var ultima = Math.max.apply(null, Object.keys(mapa).map(Number));
         // fila de títulos
         var fT = 0, col = {};
@@ -143,7 +175,7 @@ var Proforma = (function () {
           var fi = mapa[f2] || {}, cod = limpio(fi[col.codigo]);
           var pr = fi[col.precio], q = fi[col.cantidad];
           if (!cod || typeof pr !== 'number' || typeof q !== 'number') break;
-          items.push({ linea: linea++, fila: f2, codigo: cod, detalle: limpio(fi[col.detalle]), cantidad: q, precio_unit: pr,
+          items.push({ hoja: hojaPath, linea: linea++, fila: f2, codigo: cod, detalle: limpio(fi[col.detalle]), cantidad: q, precio_unit: pr,
                        importe: typeof fi[col.importe] === 'number' ? fi[col.importe] : Math.round(q * pr * 100) / 100 });
         }
         if (!items.length) throw new Error('La tabla de productos está vacía.');
@@ -226,7 +258,8 @@ var Proforma = (function () {
   /** Saca la foto de cada producto (las imágenes ancladas a la fila de cada ítem; ignora las ocultas). */
   function fotos(buf, items) {
     var b = buf instanceof Uint8Array ? buf : new Uint8Array(buf), lista = entradas(b);
-    return texto(b, lista, 'xl/worksheets/_rels/sheet1.xml.rels').then(function (rel) {
+    var hp = (items && items[0] && items[0].hoja) || 'xl/worksheets/sheet1.xml', hn = hp.split('/').pop();
+    return texto(b, lista, 'xl/worksheets/_rels/' + hn + '.rels').then(function (rel) {
       var m = /Target="([^"]*drawing[^"]*\.xml)"/.exec(rel); if (!m) return [];
       var dib = m[1].split('/').pop();
       return Promise.all([texto(b, lista, 'xl/drawings/' + dib), texto(b, lista, 'xl/drawings/_rels/' + dib + '.rels')]).then(function (r) {
