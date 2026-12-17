@@ -1801,7 +1801,10 @@ var IMP = (function () {
         return '<div class="ped-sub" style="margin:0 0 4px"><b>' + esc(fecha(x.fecha)) + '</b> · ' + fmt(x.importe_usd) + ' USD' + (e.referencia_swift ? ' · swift ' + esc(e.referencia_swift) : '') + (e.beneficiario ? ' · ' + esc(e.beneficiario) : '') + (x.nota && !e.referencia_swift ? ' · ' + esc(x.nota) : '') + '</div>'; }).join('')
       : '<div class="ped-sub" style="margin:0">Sin cancelaciones informadas.</div>') + '</div>';
     var ed = E.perm.cargar, td = 0, tu = 0, tpe = 0, tsal = 0, filas = '';
-    var chk = function (marcado, js) { return '<input type="checkbox" style="width:18px;height:18px"' + (marcado ? ' checked' : '') + (ed ? ' onchange="' + js + '"' : ' disabled') + '>'; };
+    var GR = 'display:grid;grid-template-columns:minmax(0,1fr) 92px 78px;gap:6px;align-items:center;padding:7px 0;border-top:1px solid var(--line,#d5deea)';
+    var SUB = 'font-size:12px;color:#5b7fa8', NUM = 'text-align:right;font-variant-numeric:tabular-nums;font-size:13px';
+    var cel = function (u, a, sal, malo) { return '<div style="' + NUM + '">' + u + '<br><span style="' + SUB + '">' + a + '</span></div><div style="' + NUM + ';' + (malo ? 'color:#8E3B46;font-weight:700' : 'color:#5b7fa8') + '">' + sal + '</div>'; };
+    var tg = function (cl, txt, js) { return '<button style="border:0;background:none;padding:0;font:inherit;font-size:12px;color:#5b7fa8;cursor:pointer;text-align:left" onclick="' + js + '">' + txt + '</button>'; };
     NACST.debe = {}; NACST.op = o.id;
     NAC.forEach(function (g) {
       var debe = 0, fs = fact.filter(function (f) { return f.grupo === g[0]; }), ars = 0, pag = 0;
@@ -1813,37 +1816,43 @@ var IMP = (function () {
       var impG = debe > 0 ? debe : fs.reduce(function (a, f) { return a + Number(f.importe_usd || 0); }, 0);   // importe en USD del renglón (sin obligación cargada, el de las facturas)
       var sal = Math.max(0, impG - pag); NACST.debe[g[0]] = debe;   // saldo = importe en USD - lo ya pagado en USD
       td += debe; tu += ars; tsal += sal;
-      filas += '<tr style="background:var(--card-2)"><td class="d">' + '<b>' + esc(g[1]) + '</b>' + (ed ? ' <button class="chip" style="padding:0 6px;font-size:12px;text-transform:none" title="Agregar factura" onclick="IMP.nacFactura(\'' + o.id + '\',\'' + g[0] + '\',\'\')">＋</button>' : '') + '</td>' +
-        '<td class="n"><b>' + (debe ? fmt(debe) : '–') + '</b></td><td class="n">' + (ars ? fmtP(ars) : '–') + '</td><td class="n"><b>' + ((debe || fs.length) ? fmt(sal) : '–') + '</b></td>' +
-        '<td style="text-align:center;white-space:nowrap">' + ((debe || fs.length) && sal <= 0.01 ? OKMARCA : '') + ((fs.length + ds.length) ? '<button class="chip" style="margin:0 0 0 4px;padding:0 6px;font-size:11px;text-transform:none" title="' + (NACX[g[0]] ? 'Plegar' : 'Desplegar') + ' detalle (' + (fs.length + ds.length) + ')" onclick="IMP.nacVer(\'' + g[0] + '\')">' + (NACX[g[0]] ? '▲' : '▼ ' + (fs.length + ds.length)) + '</button>' : '') + '</td></tr>';
-      if (NACX[g[0]] && ds.length) {
-        ds.forEach(function (d) {
-          var ab = NACX['d' + d.id];
-          filas += '<tr style="background:#f3f8ff"><td class="d" style="padding-left:12px"><span class="ped-sub" style="margin:0"><b>Despacho real</b> ' + esc(String(d.numero).slice(-9)) + (d.fecha ? ' · ' + esc(fecha(d.fecha)) : '') + '</span></td>' +
-            '<td class="n">' + fmt(d.total_usd) + '</td><td class="n">' + (d.cotizacion ? fmtP(Number(d.total_usd) * Number(d.cotizacion)) : '–') + '</td><td class="n">–</td><td style="text-align:right;white-space:nowrap">' + OKMARCA + ' <button class="chip" style="margin:0;padding:0 6px;font-size:11px;text-transform:none" onclick="IMP.nacVer(\'d' + d.id + '\')">' + (ab ? '▲' : '▼') + '</button>' + '</td></tr>';
-          if (ab) {
-            (d.tributos || []).forEach(function (t) {
-              filas += '<tr><td class="d" style="padding-left:24px"><span class="ped-sub" style="margin:0">' + esc(t.concepto) + '</span></td><td class="n">' + fmt(t.importe) + '</td><td class="n">' + (d.cotizacion ? fmtP(Number(t.importe) * Number(d.cotizacion)) : '–') + '</td><td></td><td></td></tr>';
-            });
-            filas += '<tr><td class="d" style="padding-left:24px"><span class="ped-sub" style="margin:0">FOB ' + fmt(d.fob_usd) + ' · aduana ' + fmt(d.valor_aduana_usd) + ' · cotiz. ' + esc(String(d.cotizacion || '–')) + (d.canal ? ' · canal ' + esc(d.canal) : '') + '</span></td><td></td><td></td><td></td><td></td></tr>';
-          }
-        });
+      var n = fs.length + ds.length, abierto = !!NACX[g[0]], pagado = (debe || fs.length) && sal <= 0.01;
+      var det = tg('', (n ? n + (n === 1 ? ' comprobante' : ' comprobantes') : 'Sin comprobantes') + (abierto ? ' ▲' : ' ▼'), 'IMP.nacVer(\'' + g[0] + '\')');
+      filas += '<div style="' + GR + '"><div><b style="font-size:14px">' + esc(g[1]) + '</b>' + (pagado ? ' ' + OKMARCA : '') + '<br>' + det + '</div>' +
+        cel(debe ? fmt(debe) : '–', ars ? fmtP(ars) : '–', (debe || fs.length) ? fmt(sal) : '–', (debe || fs.length) && sal > 0.01) + '</div>';
+      if (!abierto) return;
+      var fondo = 'background:var(--card-2,#f3f8ff);margin:0 -6px;padding-left:6px;padding-right:6px';
+      ds.forEach(function (d) {
+        var ab = NACX['d' + d.id];
+        filas += '<div style="' + GR + ';' + fondo + '"><div style="font-size:12px"><b>Despacho real</b> ' + esc(String(d.numero).slice(-9)) + (d.fecha ? ' · ' + esc(fecha(d.fecha)) : '') + ' ' + OKMARCA + '<br>' + tg('', ab ? 'Ocultar tributos ▲' : 'Ver tributos ▼', 'IMP.nacVer(\'d' + d.id + '\')') + '</div>' +
+          cel(fmt(d.total_usd), d.cotizacion ? fmtP(Number(d.total_usd) * Number(d.cotizacion)) : '–', '–', false) + '</div>';
+        if (ab) {
+          (d.tributos || []).forEach(function (t) {
+            filas += '<div style="' + GR + ';' + fondo + ';padding-top:4px;padding-bottom:4px"><div style="font-size:12px;padding-left:10px">' + esc(t.concepto) + '</div>' +
+              cel(fmt(t.importe), d.cotizacion ? fmtP(Number(t.importe) * Number(d.cotizacion)) : '–', '', false) + '</div>';
+          });
+          filas += '<div style="' + fondo + ';padding:4px 6px;font-size:12px;color:#5b7fa8;border-top:1px solid var(--line,#d5deea)">FOB ' + fmt(d.fob_usd) + ' · aduana ' + fmt(d.valor_aduana_usd) + ' · cotiz. ' + esc(String(d.cotizacion || '–')) + (d.canal ? ' · canal ' + esc(d.canal) : '') + '</div>';
+        }
+      });
+      if (ds.length) {
         var fobNac = 0; ds.forEach(function (d) { fobNac += Number(d.fob_usd || 0); });
         var cob = tot > 0 ? Math.min(1, fobNac / tot) : 1, dif = real - debe * cob;
-        if (cob < 0.995) filas += '<tr><td class="d" style="padding-left:12px"><span class="ped-sub" style="margin:0">Nacionalizado: FOB ' + fmt(fobNac) + ' de ' + fmt(tot) + ' (' + Math.round(cob * 100) + '%) · parcial</span></td><td></td><td colspan="3"></td></tr>';
-        filas += '<tr><td class="d" style="padding-left:12px"><span class="ped-sub" style="margin:0">Real vs. estimado' + (cob < 0.995 ? ' (proporcional)' : '') + '</span></td><td class="n" style="color:' + (dif > 0.005 ? '#e5484d' : '#2e9d5b') + '">' + (dif > 0 ? '+' : '') + fmt(dif) + '</td><td colspan="3"></td></tr>';
+        if (cob < 0.995) filas += '<div style="' + fondo + ';padding:4px 6px;font-size:12px;color:#5b7fa8;border-top:1px solid var(--line,#d5deea)">Nacionalizado: FOB ' + fmt(fobNac) + ' de ' + fmt(tot) + ' (' + Math.round(cob * 100) + '%) · parcial</div>';
+        filas += '<div style="' + fondo + ';display:flex;justify-content:space-between;padding:4px 6px;font-size:12px;color:#5b7fa8;border-top:1px solid var(--line,#d5deea)"><span>Real vs. estimado' + (cob < 0.995 ? ' (proporcional)' : '') + '</span><b style="color:' + (dif > 0.005 ? '#e5484d' : '#2e9d5b') + '">' + (dif > 0 ? '+' : '') + fmt(dif) + '</b></div>';
       }
-      if (NACX[g[0]]) fs.forEach(function (f) {
-        filas += '<tr><td class="d" style="padding-left:12px"><span class="ped-sub" style="margin:0">' + esc(f.descripcion || 'Factura') + (f.fecha_pago ? ' · ' + esc(fecha(f.fecha_pago)) : '') + '</span>' +
-          (ed ? ' <button class="chip" style="padding:0 6px;font-size:12px" title="Editar factura" onclick="IMP.nacFactura(\'' + o.id + '\',\'' + g[0] + '\',\'' + f.id + '\')">✎</button>' : '') + '</td>' +
-          '<td class="n">' + fmt(f.importe_usd) + '</td><td class="n">' + (f.importe_ars != null ? fmtP(f.importe_ars) : '–') + '</td><td class="n">' + fmt(f.pagado ? 0 : f.importe_usd) + '</td>' +
-          '<td style="text-align:center">' + (f.pagado ? OKMARCA : '') + '</td></tr>';
+      fs.forEach(function (f) {
+        filas += '<div style="' + GR + ';' + fondo + '"><div style="font-size:12px">' + (f.pagado ? OKMARCA + ' ' : '') + esc(f.descripcion || 'Factura') + (f.fecha_pago ? ' · ' + esc(fecha(f.fecha_pago)) : '') +
+          (ed ? ' <button class="chip" style="padding:0 6px;font-size:12px" title="Editar factura" onclick="IMP.nacFactura(\'' + o.id + '\',\'' + g[0] + '\',\'' + f.id + '\')">✎</button>' : '') + '</div>' +
+          cel(fmt(f.importe_usd), f.importe_ars != null ? fmtP(f.importe_ars) : '–', fmt(f.pagado ? 0 : f.importe_usd), !f.pagado && Number(f.importe_usd) > 0.01) + '</div>';
       });
+      if (ed) filas += '<div style="' + fondo + ';padding:6px;border-top:1px solid var(--line,#d5deea)"><button class="chip" style="text-transform:none" onclick="IMP.nacFactura(\'' + o.id + '\',\'' + g[0] + '\',\'\')">＋ Agregar comprobante</button></div>';
     });
+    var kp = 'flex:1;min-width:0;background:var(--card-2,#f3f8ff);border:1px solid var(--line,#d5deea);border-radius:10px;padding:8px 10px';
     h += '<div style="' + rec + '"><div style="' + tit + '">Obligaciones para nacionalizar</div>' +
-      '<div class="tabla-items ajusta nac"><table><colgroup><col style="width:31%"><col style="width:16%"><col style="width:18%"><col style="width:15%"><col style="width:20%"></colgroup>' +
-      '<thead><tr><th>Concepto</th><th style="text-align:right">Imp. U$S</th><th style="text-align:right">Imp. $</th><th style="text-align:right">Saldo</th><th style="text-align:center">✓</th></tr></thead><tbody>' + filas +
-      '</tbody><tfoot><tr><td>Total</td><td class="n">' + fmt(td) + '</td><td class="n">' + (tu ? fmtP(tu) : '–') + '</td><td class="n">' + fmt(tsal) + '</td><td></td></tr></tfoot></table></div></div>';
+      '<div style="display:flex;gap:8px;margin-bottom:8px"><div style="' + kp + '"><div style="' + SUB + '">Total U$S</div><div style="font-size:18px;font-weight:800">' + fmt(td) + '</div><div style="' + SUB + '">' + (tu ? '$ ' + fmtP(tu) : '') + '</div></div>' +
+      '<div style="' + kp + '"><div style="' + SUB + '">Saldo U$S</div><div style="font-size:18px;font-weight:800;color:' + (tsal > 0.01 ? '#8E3B46' : '#2e9d5b') + '">' + fmt(tsal) + '</div></div></div>' +
+      '<div style="display:grid;grid-template-columns:minmax(0,1fr) 92px 78px;gap:6px;font-size:12px;color:#5b7fa8;padding-bottom:4px"><span>Concepto</span><span style="text-align:right">U$S / $</span><span style="text-align:right">Saldo</span></div>' +
+      filas + '</div>';
     $('hoja').innerHTML = h;
   }
 
