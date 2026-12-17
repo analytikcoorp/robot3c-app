@@ -424,7 +424,7 @@ var IMP = (function () {
   }
   var DX_ABIERTAS = {};
   function dashAbrir(k) { DX_ABIERTAS[k] = DX_ABIERTAS[k] === false; dash(); }
-  function dashIr(i) { var e = document.getElementById('dxc' + i); if (e && e.scrollIntoView) e.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  function dashIr(i) { var e = document.getElementById('dxc' + i), st = document.querySelector('#vImport [style*="sticky"]'); if (e && st) e.style.scrollMarginTop = (st.offsetHeight + 6) + 'px'; if (e && e.scrollIntoView) e.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   function dashOps() {
     E.sol = 'dash';
     var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0;min-width:0;overflow-wrap:anywhere';
