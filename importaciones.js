@@ -2162,10 +2162,10 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
         provResultado(ord);
       }).catch(function (e) { toast(e.message || e); });
   }
-  function provOrdenPdf(oid) { var o = (PROV.ord || {})[oid]; if (o) provResultado(o); }
+  function provOrdenPdf(oid) { PROV.vista = 'ord'; var o = (PROV.ord || {})[oid]; if (o) provResultado(o); }
   function provResultado(ord) {
     var tit = 'Orden de pago N° ' + pdfNum(ord.numero);
-    $('vImport').innerHTML = cabComex('') + '<div style="font-size:18px;font-weight:800;margin:4px 2px 2px">' + tit + '</div>' +
+    $('vImport').innerHTML = cabComex('', provTabs()) + '<div style="font-size:18px;font-weight:800;margin:4px 2px 2px">' + tit + '</div>' +
       '<div class="ped-sub" style="margin:0 2px 8px">' + esc(fecha(ord.fecha)) + ' · ' + (ord.detalle || []).length + ' comprobante' + ((ord.detalle || []).length === 1 ? '' : 's') + ' · ' + (Number(ord.total_ars) ? '$ ' + fmt(ord.total_ars) : '') + (Number(ord.total_ars) && Number(ord.total_usd) ? ' · ' : '') + (Number(ord.total_usd) ? 'U$S ' + fmt(ord.total_usd) : '') + '</div>' +
       '<div id="pvPdf" class="ped-sub">Armando el PDF…</div>' +
       '<div class="acciones" style="margin-top:12px"><button class="btn sec" onclick="IMP.prov()">Volver a Facturas</button></div>';
@@ -2295,9 +2295,9 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     }).join('') + (l.length > 200 ? '<div class="ped-sub" style="padding:8px 0">Mostrando 200 de ' + l.length + '. Afiná la búsqueda.</div>' : '') + (l.length ? '' : '<div class="vacio">No hay facturas con ese filtro.</div>');
     if (soloLista && $('pvLista')) { $('pvLista').innerHTML = lista; provBarra(); return; }
     var sel = 'width:100%;margin:0 0 8px';
-    $('vImport').innerHTML = cabComex('') + '<div style="display:flex;align-items:center;gap:8px;margin:4px 2px 2px"><div style="font-size:18px;font-weight:800;flex:1">Facturas</div>' +
+    $('vImport').innerHTML = cabComex('', provTabs()) + '<div style="display:flex;align-items:center;gap:8px;margin:4px 2px 2px"><div style="font-size:18px;font-weight:800;flex:1">Facturas</div>' +
       (ed ? '<button class="chip" style="padding:2px 11px;font-size:16px;text-transform:none" title="Agregar factura" aria-label="Agregar factura" onclick="IMP.provNueva()">＋</button>' : '') + '</div>' +
-      provTabs() +       '<div class="ped-sub" style="margin:0 2px 8px">' + nPend + ' pendiente' + (nPend === 1 ? '' : 's') + ' (' + (pend ? '$ ' + fmt(pend) : '') + (pend && pendU ? ' · ' : '') + (pendU ? 'U$S ' + fmt(pendU) : '') + (pend || pendU ? '' : '–') + ') · ' + pag + ' pagada' + (pag === 1 ? '' : 's') + '</div>' +
+      '<div class="ped-sub" style="margin:0 2px 8px">' + nPend + ' pendiente' + (nPend === 1 ? '' : 's') + ' (' + (pend ? '$ ' + fmt(pend) : '') + (pend && pendU ? ' · ' : '') + (pendU ? 'U$S ' + fmt(pendU) : '') + (pend || pendU ? '' : '–') + ') · ' + pag + ' pagada' + (pag === 1 ? '' : 's') + '</div>' +
       '<input class="buscar" placeholder="Buscar proveedor, factura, OP o producto" value="' + esc(PROV.q) + '" oninput="IMP.provBuscar(this.value)" id="pvQ">' +
       '<div style="display:flex;gap:8px"><select style="' + sel + ';flex:1" onchange="IMP.provEst(this.value)"><option value="pend"' + (PROV.est === 'pend' ? ' selected' : '') + '>Pendientes</option><option value="pag"' + (PROV.est === 'pag' ? ' selected' : '') + '>Pagadas</option><option value="todas"' + (PROV.est === 'todas' ? ' selected' : '') + '>Todas</option></select>' +
       '<select style="' + sel + ';flex:1" onchange="IMP.provGrupo(this.value)"><option value="">Todos los conceptos</option>' + Object.keys(PVG).map(function (k) { return '<option value="' + k + '"' + (PROV.g === k ? ' selected' : '') + '>' + esc(PVG[k]) + '</option>'; }).join('') + '</select></div>' +
@@ -2331,7 +2331,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   function provOrdPintar(soloLista) {
     if (soloLista && $('poLista')) { $('poLista').innerHTML = provOrdLista(); return; }
     var n = Object.keys(PROV.ord || {}).length;
-    $('vImport').innerHTML = cabComex('') + '<div style="font-size:18px;font-weight:800;margin:4px 2px 2px">Facturas</div>' + provTabs() +
+    $('vImport').innerHTML = cabComex('', provTabs()) + '<div style="font-size:18px;font-weight:800;margin:4px 2px 2px">Órdenes de pago</div>' +
       '<div class="ped-sub" style="margin:0 2px 8px">' + n + ' orden' + (n === 1 ? '' : 'es') + ' de pago</div>' +
       '<input class="buscar" placeholder="Buscar N° de orden, proveedor, factura u OP" value="' + esc(PROV.oq) + '" oninput="IMP.provOrdBuscar(this.value)" id="poQ">' +
       '<div id="poLista">' + provOrdLista() + '</div>';
