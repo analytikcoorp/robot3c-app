@@ -2019,8 +2019,8 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   // ------------------------------------------------------------ despachante (admin)
   function menu() {
     var op = 'display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 4px;border:0;border-top:1px solid var(--line,#d5deea);background:transparent;font-size:15px;font-weight:700;color:var(--accent,#3f5a80);cursor:pointer';
-    var pant = [['dash', '▦', 'Informes', 'Dashboards de operaciones, BCRA y MULC'], ['imp', '📦', 'Importaciones', 'Operaciones y su seguimiento'],
-      ['caja', '💲', 'Caja', 'Movimientos y saldos de las cajas'], ['aut', '✅', 'Autorizaciones', 'Envíos, facturas y despachos por confirmar'], ['prov', '🧾', 'Facturas', 'Facturas de proveedores de servicios: pagadas y pendientes'], ['pext', '🌏', 'Proveedores del exterior', 'Contacto, tax ID y domicilio'], ['mulc', '🏦', 'Mulc', 'Despachos y pagos del MULC']].filter(function (k) { return solOk(k[0]); });
+    var pant = [['dash', '▦', 'Informes', 'Dashboards de operaciones, BCRA y MULC'], ['imp', '📦', 'Importaciones', 'Operaciones y su seguimiento'], ['mulc', '🏦', 'Mulc', 'Despachos y pagos del MULC'],
+      ['caja', '💲', 'Caja', 'Movimientos y saldos de las cajas'], ['aut', '✅', 'Autorizaciones', 'Envíos, facturas y despachos por confirmar'], ['prov', '🧾', 'Facturas', 'Facturas de proveedores de servicios: pagadas y pendientes'], ['pext', '🌏', 'Proveedores del exterior', 'Contacto, tax ID y domicilio']].filter(function (k) { return solOk(k[0]); });
     var act = E.sol || 'dash';
     var h = '<h2 class="vt">Menú' + CRUZ + '</h2>' + pant.map(function (k) {
       var on = k[0] === act;
