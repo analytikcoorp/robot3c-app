@@ -1758,7 +1758,17 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var op = AF.op, ps = [], quit = AF.quitados.filter(function (v, k) { var c = $('afq' + k); return c && c.checked; });
     var mod = AF.cambios.filter(function (c) { return !c.igual; });
     var hayFotos = AF.tipo === 'xlsx' && AF.cambios.some(function (c) { return !c.v.foto_path && (AF.fotos || {})[c.n.linea]; });
-    if (!mod.length && !AF.nuevos.length && !quit.length && !hayFotos) { toast('No hay cambios para aplicar'); ficha(op); return; }
+    if (!mod.length && !AF.nuevos.length && !quit.length && !hayFotos) {
+      // nada que cambiar en los productos: igual se guarda la factura y se ofrece mandarla al despachante
+      btn.disabled = true; afMsg('Guardando la factura…');
+      var af0 = AF;
+      (af0.subido ? Promise.resolve() : subir(af0.ruta, af0.buf, af0.tipo === 'pdf' ? 'application/pdf' : undefined).catch(function () { af0.ruta = null; })).then(function () {
+        if (af0.ruta) rest('archivos_a_drive', { metodo: 'POST', cuerpo: { operacion_id: op, ruta: af0.ruta, tipo: 'factura_proveedor', mime: af0.tipo === 'pdf' ? 'application/pdf' : TIPO_XLSX,
+          nombre: new Date().toISOString().slice(0, 10) + ' - Factura - ' + af0.nombre } }).catch(function () {});
+        toast('Los productos ya coincidían con la factura'); AF = null; afOfrecerMail(op, af0);
+      });
+      return;
+    }
     if (quit.length && !confirm('Vas a BORRAR ' + quit.length + ' producto' + (quit.length > 1 ? 's' : '') + ' que no figuran en la factura. ¿Confirmás?')) return;
     btn.disabled = true; afMsg('Aplicando…');
     var antes = (FI.items || []).map(function (x) { return { id: x.id, linea: x.linea, codigo: x.codigo, detalle: x.detalle, cantidad: x.cantidad, precio_unit: x.precio_unit }; });
