@@ -327,7 +327,7 @@ var IMP = (function () {
     }).join('') + (extra || '') + '</div>';
   }
   function subdash(act) {
-    var t = [['ops', 'Operaciones'], ['bcra', 'BCRA'], ['mulc', 'MULC']].filter(function (k) { return subOk(k[0]); });
+    var t = [['ops', 'OPERACIONES'], ['bcra', 'BCRA'], ['mulc', 'MULC']].filter(function (k) { return subOk(k[0]); });
     return solapasLinea(t, act, function (k) { return "IMP.dashSub('" + k + "')"; });
   }
   function dashSub(k) { DSUB = k; dash(); }
