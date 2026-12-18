@@ -252,7 +252,9 @@ function enviarFacturasDespachante() {
       var opciones = { attachments: [blob], name: 'Branding Comex' };
       if (m.copia && m.copia.length) opciones.cc = m.copia.join(',');
       GmailApp.sendEmail(m.para.join(','), 'Factura - ' + ref,
-        saludoDesp_() + ',\n\nLes envío la factura de la operación ' + ref + (m.producto ? ' (' + m.producto + ')' : '') + '.\nAdjunto el comprobante.\n\nGracias.\nSaludos', opciones);
+        saludoDesp_() + ',\n\nLes envío la factura de la operación ' + ref + (m.producto ? ' (' + m.producto + ')' : '') + '.\nAdjunto el comprobante.' +
+        (m.op_numero ? '' : '\n\nLa operación aún no tiene número asignado: les pedimos que nos asignen el número de operación y nos lo confirmen por este medio.') +
+        '\n\nGracias.\nSaludos', opciones);
       llamarDesp_({ accion: 'listo', id: m.id });
     } catch (e) { Logger.log(e); try { llamarDesp_({ accion: 'listo', id: m.id, error: String(e).slice(0, 250) }); } catch (e2) {} }
   });
