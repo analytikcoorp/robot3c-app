@@ -1798,17 +1798,30 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   var AFM = null;
   function afOfrecerMail(op, af) {
     var d = (FI && FI.id === op && FI.despachante) || null;
-    if (!af || !af.ruta || !(d && d.envio_activo) || !E.perm.cargar) { ficha(op); return; }
-    AFM = { op: op, ruta: af.ruta, nombre: new Date().toISOString().slice(0, 10) + ' - Factura - ' + af.nombre };
-    $('hoja').innerHTML = '<h2 class="vt">Factura cargada</h2>' +
-      '<div class="ped-sub">La operación quedó actualizada. Si querés, le mando esta factura a <b>' + esc(d.nombre) + '</b> por mail. Es opcional.</div>' +
-      '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="IMP.afMail(true)">Enviar al despachante</button><button class="btn sec" onclick="IMP.afMail(false)">No enviar</button></div>';
+    if (!af || !af.ruta || !E.perm.cargar) { ficha(op); return; }
+    var pintar = function (lista, fijo) {
+      AFM = { op: op, ruta: af.ruta, nombre: new Date().toISOString().slice(0, 10) + ' - Factura - ' + af.nombre, elegir: !fijo };
+      $('hoja').innerHTML = '<h2 class="vt">Factura cargada</h2>' +
+        (fijo ? '<div class="ped-sub">La operación quedó actualizada. Si querés, le mando esta factura a <b>' + esc(fijo.nombre) + '</b> por mail. Es opcional.</div>' :
+          '<div class="ped-sub">La operación quedó actualizada y no tiene despachante asignado. Si querés mandarle la factura por mail, elegí a quién; se lo asigno a la operación al enviar. Es opcional.</div>' +
+          cb('afmDesp', lista.map(function (x) { return { v: x.id, t: x.nombre }; }), lista[0].id)) +
+        '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="IMP.afMail(true)">Enviar al despachante</button><button class="btn sec" onclick="IMP.afMail(false)">No enviar</button></div>';
+    };
+    if (d) { if (d.envio_activo) pintar(null, d); else ficha(op); return; }
+    rest('despachantes?envio_activo=eq.true&select=id,nombre&order=nombre').then(function (l) {
+      if (!l || !l.length) { ficha(op); return; }
+      pintar(l, null);
+    }).catch(function () { ficha(op); });
   }
   function afMail(si) {
     var m = AFM; AFM = null; if (!m) return;
     if (!si) { ficha(m.op); return; }
-    rest('mails_despachante', { metodo: 'POST', cuerpo: { operacion_id: m.op, ruta: m.ruta, nombre: m.nombre, solicitado_por: ses && ses.uid } })
-      .then(function () { bitacora(m.op, 'factura enviada al despachante (en cola)', { archivo: m.nombre }); toast('Listo: el mail sale en los próximos minutos'); ficha(m.op); })
+    var dsp = m.elegir ? ($('afmDesp') || {}).value : '';
+    if (m.elegir && !dsp) { AFM = m; toast('Elegí el despachante'); return; }
+    var previo = m.elegir ? rest('operaciones?id=eq.' + m.op, { metodo: 'PATCH', cuerpo: { despachante_id: dsp } }) : Promise.resolve();
+    previo.then(function () {
+      return rest('mails_despachante', { metodo: 'POST', cuerpo: { operacion_id: m.op, ruta: m.ruta, nombre: m.nombre, solicitado_por: ses && ses.uid } });
+    }).then(function () { bitacora(m.op, 'factura enviada al despachante (en cola)', { archivo: m.nombre, despachante_asignado: !!m.elegir }); toast('Listo: el mail sale en los próximos minutos'); ficha(m.op); })
       .catch(function (e) { toast(e.message || e); ficha(m.op); });
   }
 
