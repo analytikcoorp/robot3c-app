@@ -4,28 +4,23 @@
  * y se lo asigna a la operación en Supabase.
  * Todo mail leído y procesado queda con la etiqueta Comex-OP-leida (no se manda ningún mail de aviso).
  *
- * CONFIGURACIÓN (una sola vez) — Configuración del proyecto > Propiedades del script:
- *   SUPABASE_URL          = https://grxseblrkyrholsrqxbq.supabase.co
- *   SUPABASE_SERVICE_KEY  = (la clave secreta de Supabase)
+ * CONFIGURACIÓN: usa las mismas propiedades que facturas-mail.gs (FACTURAS_URL y FACTURAS_TOKEN); no necesita nada más.
+ * Ya no hace falta SUPABASE_SERVICE_KEY: se puede borrar de las propiedades del script.
  * Después ejecutar una vez  probarLectura  y  activarLectura.
  */
 var DOMINIO = 'canalverde.com.ar';
 var ETIQUETA = 'Comex-OP-leida';
 var DIAS_ATRAS = 14;
 
-function api_(ruta, metodo, cuerpo) {
+/** Habla con la función leer-op de Supabase con el mismo token de integración que usa facturas-mail.gs (propiedades FACTURAS_URL y FACTURAS_TOKEN). */
+function llamarOp_(cuerpo) {
   var p = PropertiesService.getScriptProperties();
-  var url = p.getProperty('SUPABASE_URL'), key = p.getProperty('SUPABASE_SERVICE_KEY');
-  if (!url || !key) throw new Error('Faltan SUPABASE_URL / SUPABASE_SERVICE_KEY en las propiedades del script');
-  var r = UrlFetchApp.fetch(url + '/rest/v1/' + ruta, {
-    method: metodo || 'get', muteHttpExceptions: true, contentType: 'application/json',
-    headers: { apikey: key, Authorization: 'Bearer ' + key, Prefer: 'return=representation' },
-    payload: cuerpo ? JSON.stringify(cuerpo) : undefined
-  });
-  var txt = r.getContentText(), cod = r.getResponseCode();
-  var d = txt ? JSON.parse(txt) : null;
-  if (cod >= 300) throw new Error((d && d.message) || ('Supabase ' + cod));
-  return d;
+  var url = (p.getProperty('FACTURAS_URL') || '').replace('facturas-mail', 'leer-op'), token = p.getProperty('FACTURAS_TOKEN');
+  if (!url || !token) throw new Error('Faltan FACTURAS_URL / FACTURAS_TOKEN en las propiedades del script');
+  cuerpo.token = token;
+  var r = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: JSON.stringify(cuerpo), muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('leer-op ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 200));
+  return JSON.parse(r.getContentText());
 }
 
 var _etiqOp = null;
@@ -72,7 +67,7 @@ function tieneEtiqueta_(hilo) {
 
 /** ¿Ya hay una operación cargada con este número? (el mail ya fue procesado antes) */
 function opYaCargada_(numero) {
-  return api_('operaciones?op_numero=eq.' + encodeURIComponent(numero) + '&select=id&limit=1').length > 0;
+  return llamarOp_({ accion: 'cargada', numero: numero }).existe === true;
 }
 
 /** Corre de a una: si la corrida anterior (o el ciclo de facturas) sigue trabajando, esta se saltea y la siguiente la recupera. */
@@ -83,7 +78,7 @@ function leerRespuestas() {
 }
 
 function leerRespuestas_() {
-  var pend = api_('operaciones?op_numero=is.null&select=id,mail_alta_thread_id,mail_alta_asunto,pedido:pedidos(codigo_interno)');
+  var pend = llamarOp_({ accion: 'pendientes' }).pendientes;
   // Con operaciones pendientes se miran todos los hilos (otros procesos también marcan hilos y no tienen que tapar la asignación de la OP).
   // Sin pendientes no hay nada que asignar: los hilos ya marcados se descartan en la búsqueda misma, sin abrirlos.
   var hilos = GmailApp.search('from:' + DOMINIO + ' newer_than:' + DIAS_ATRAS + 'd' + (pend.length ? '' : ' -label:' + ETIQUETA), 0, 50);
@@ -102,7 +97,7 @@ function leerRespuestas_() {
 
     var asunto = msg.getSubject(), base = asuntoBase_(asunto);
     var coinciden = pend.filter(function (o) {
-      var cod = o.pedido && o.pedido.codigo_interno;
+      var cod = o.codigo_interno;
       return (o.mail_alta_thread_id && o.mail_alta_thread_id === h.getId()) ||
              (cod && (asunto.indexOf(cod) >= 0 || cuerpo.indexOf(cod) >= 0)) ||
              (o.mail_alta_asunto && base && asuntoBase_(o.mail_alta_asunto) === base);
@@ -119,11 +114,9 @@ function leerRespuestas_() {
     }
     var op = coinciden[0];
     try {
-      api_('operaciones?id=eq.' + op.id + '&op_numero=is.null', 'patch',
-           { op_numero: numero, mail_alta_thread_id: h.getId(), op_leida_de_mail_en: new Date().toISOString() });
-      api_('eventos', 'post', { operacion_id: op.id, evento: 'OP asignada desde mail',
-           detalle: { op: numero, asunto: asunto, remitente: msg.getFrom() } });
-      pend = pend.filter(function (o) { return o.id !== op.id; });
+      var res = llamarOp_({ accion: 'asignar', operacion_id: op.id, numero: numero, thread_id: h.getId(), asunto: asunto, remitente: msg.getFrom() });
+      if (res.ok) pend = pend.filter(function (o) { return o.id !== op.id; });
+      else Logger.log('No pude asignar la OP ' + numero + ' (' + (res.error === 'duplicado' ? 'ya existe en otra operación' : res.error) + ').');
     } catch (e) {
       Logger.log('No pude asignar la OP ' + numero + ' (' + (/duplicate|unique/i.test(String(e)) ? 'ya existe en otra operación' : e) + ').');
     }
