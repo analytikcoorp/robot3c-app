@@ -1,6 +1,6 @@
 /**
  * Comex - Drive (cuenta corporate@brandingcomex.com, la que ve las carpetas de las operaciones)
- * Cada 15 minutos busca la carpeta de cada operación (la que lleva el N° de OP en el nombre),
+ * Cada 30 minutos busca la carpeta de cada operación (la que lleva el N° de OP en el nombre),
  * lista los archivos que tiene (con sus subcarpetas) y se los manda a la función drive-archivos de Supabase
  * para la solapa "Archivos" de la app.
  *
@@ -95,5 +95,5 @@ function probarArchivos() { sincronizarArchivos(); Logger.log('Listo'); }
 
 function activarArchivos() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'sincronizarArchivos') ScriptApp.deleteTrigger(t); });
-  ScriptApp.newTrigger('sincronizarArchivos').timeBased().everyMinutes(15).create();
+  ScriptApp.newTrigger('sincronizarArchivos').timeBased().everyMinutes(30).create();
 }
