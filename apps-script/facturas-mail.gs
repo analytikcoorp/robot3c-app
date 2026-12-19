@@ -12,6 +12,7 @@
  * Después correr una vez instalarTriggerFacturas() y autorizar. Corre cada 15 minutos.
  */
 var ETIQ_OK = 'facturas-guardadas';
+var ETIQ_DOCS = 'Documentos guardados';   // el hilo tiene documentos descargados y guardados en Drive
 var ETIQ_LEIDO = 'Comex-OP-leida';   // todo mail leído y procesado la lleva (la misma que usa la lectura de OP)
 function marcarLeido_(h) { h.addLabel(GmailApp.getUserLabelByName(ETIQ_LEIDO) || GmailApp.createLabel(ETIQ_LEIDO)); }
 
@@ -78,25 +79,35 @@ function subir_(carpeta, blob, nombre) {
 
 function procesarFacturas() {
   var etiq = GmailApp.getUserLabelByName(ETIQ_OK) || GmailApp.createLabel(ETIQ_OK);
-  var q = prop_('QUERY_FACTURAS') || '(from:canalverde.com.ar OR from:camcomext.com.ar OR subject:"TEXMOOD" subject:Fac) has:attachment newer_than:7d -label:' + ETIQ_OK;
-  var hilos = GmailApp.search(q, 0, 30), avisosLocales = [];
+  var etiqDocs = GmailApp.getUserLabelByName(ETIQ_DOCS) || GmailApp.createLabel(ETIQ_DOCS);
+  // Sin excluir por etiqueta: en una cadena de mails llega una respuesta nueva con PDF y el hilo ya estaba marcado.
+  // Qué mensajes ya se procesaron se anota por id de mensaje (no por hilo).
+  var q = (prop_('QUERY_FACTURAS') || '(from:canalverde.com.ar OR from:camcomext.com.ar OR subject:"TEXMOOD" subject:Fac) has:attachment newer_than:7d').replace(/\s*-label:\S+/g, '');
+  var hilos = GmailApp.search(q, 0, 40), avisosLocales = [];
+  var hechos = []; try { hechos = JSON.parse(prop_('MSG_PROCESADOS') || '[]'); } catch (e) { hechos = []; }
   hilos.forEach(function (h) {
-    var ok = true;
+    var ok = true, guardo = false;
     h.getMessages().forEach(function (m) {
+      if (hechos.indexOf(m.getId()) >= 0) return;               // este mensaje ya se procesó antes
       var adj = m.getAttachments({ includeInlineImages: false, includeAttachments: true }).filter(function (a) { return /pdf$/i.test(a.getContentType()) || /\.pdf$/i.test(a.getName()); });
       if (!adj.length) return;
+      var okMsg = true;
       try {
         var res = llamar_({ accion: 'clasificar', mensaje: { id: m.getId(), asunto: m.getSubject(), de: m.getFrom(), cuerpo: m.getPlainBody().slice(0, 1500), adjuntos: adj.map(function (a) { return { nombre: a.getName(), base64: Utilities.base64Encode(a.getBytes()) }; }) } });
         res.archivos.forEach(function (it, i) {
-          if (!it.operacion_id) { avisosLocales.push('Sin op identificada: ' + it.nombre); ok = false; return; }
+          if (!it.operacion_id) { avisosLocales.push('Sin op identificada: ' + it.nombre); okMsg = false; return; }
           var c = carpetaOp_(it), f = subir_(c.f, adj[i].copyBlob(), it.nombre);
           if (c.creada) avisosLocales.push('Carpeta creada en "Sin clasificar": ' + c.f.getName());
           llamar_({ accion: 'registrar', registro: { nombre: it.nombre, tipo: it.tipo, operacion_id: it.operacion_id, drive_file_id: f.getId(), drive_url: f.getUrl(), carpeta: c.f.getName(), mime: 'application/pdf', gmail_msg_id: m.getId(), factura_pendiente_id: it.factura_pendiente_id || null, despacho_pendiente_id: it.despacho_pendiente_id || null } });
+          guardo = true;
         });
-      } catch (e) { ok = false; Logger.log(e); }
+      } catch (e) { okMsg = false; Logger.log(e); }
+      if (okMsg) hechos.push(m.getId()); else ok = false;
     });
+    if (guardo) h.addLabel(etiqDocs);                          // al menos un documento de este hilo quedó guardado
     if (ok) { h.addLabel(etiq); marcarLeido_(h); }
   });
+  PropertiesService.getScriptProperties().setProperty('MSG_PROCESADOS', JSON.stringify(hechos.slice(-600)));
   var av = llamar_({ accion: 'avisar' });
   if (av.avisos.length) enviarPush_(av.avisos, av.destinatarios);
   if (avisosLocales.length) enviarPush_([{ clave: 'fm' + Date.now(), titulo: 'Documentos para revisar', texto: avisosLocales.slice(0, 4).join(' · ') }], av.destinatarios.length ? av.destinatarios : []);
@@ -116,6 +127,7 @@ function guardarComprobantes() {
         var nombre = e.clave + ' - ' + a.getName(), f = subir_(c.f, a.copyBlob(), nombre);
         llamar_({ accion: 'registrar', registro: { nombre: nombre, tipo: 'comprobante_pago', operacion_id: e.operacion_id, drive_file_id: f.getId(), drive_url: f.getUrl(), carpeta: c.f.getName(), mime: 'application/pdf', gmail_msg_id: id } });
       });
+      m.getThread().addLabel(GmailApp.getUserLabelByName(ETIQ_DOCS) || GmailApp.createLabel(ETIQ_DOCS)); marcarLeido_(m.getThread());
     });
     if (todo) llamar_({ accion: 'comprobantes_listo', id: e.id });
   });
@@ -218,6 +230,7 @@ function reprocesarMensaje(idMensaje) {
   if (av.avisos.length) enviarPush_(av.avisos, av.destinatarios);
   m.getThread().addLabel(GmailApp.getUserLabelByName(ETIQ_OK) || GmailApp.createLabel(ETIQ_OK));
   marcarLeido_(m.getThread());
+  m.getThread().addLabel(GmailApp.getUserLabelByName(ETIQ_DOCS) || GmailApp.createLabel(ETIQ_DOCS));
   Logger.log('Listo. Avisos enviados: ' + av.avisos.length);
 }
 
