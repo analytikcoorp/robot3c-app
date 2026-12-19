@@ -9,8 +9,9 @@ const esNumeroOp = (n: unknown): n is string => typeof n === "string" && /^\d{4,
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST" }, 405);
   let body: any; try { body = await req.json(); } catch { return json({ error: "JSON inválido" }, 400); }
-  const { data: sec } = await db.from("secretos_integracion").select("valor").eq("nombre", "facturas_mail").maybeSingle();
-  if (!sec || !body?.token || body.token !== sec.valor) return json({ error: "No autorizado" }, 401);
+  // Token propio (leer_op). Transición: mientras el script no lo tenga cargado, también vale el token viejo (facturas_mail).
+  const { data: secs } = await db.from("secretos_integracion").select("valor").in("nombre", ["leer_op", "facturas_mail"]);
+  if (!body?.token || !(secs ?? []).some((s: any) => s.valor === body.token)) return json({ error: "No autorizado" }, 401);
 
   // Operaciones que todavía no tienen N° de OP
   if (body.accion === "pendientes") {

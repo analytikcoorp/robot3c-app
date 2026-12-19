@@ -4,7 +4,7 @@
  * y se lo asigna a la operación en Supabase.
  * Todo mail leído y procesado queda con la etiqueta Comex-OP-leida (no se manda ningún mail de aviso).
  *
- * CONFIGURACIÓN: usa las mismas propiedades que facturas-mail.gs (FACTURAS_URL y FACTURAS_TOKEN); no necesita nada más.
+ * CONFIGURACIÓN (propiedades del script): FACTURAS_URL (la misma de facturas-mail.gs) y OP_TOKEN (token de la función leer-op, tabla secretos_integracion nombre 'leer_op').
  * Ya no hace falta SUPABASE_SERVICE_KEY: se puede borrar de las propiedades del script.
  * Después ejecutar una vez  probarLectura  y  activarLectura.
  */
@@ -12,11 +12,11 @@ var DOMINIO = 'canalverde.com.ar';
 var ETIQUETA = 'Comex-OP-leida';
 var DIAS_ATRAS = 14;
 
-/** Habla con la función leer-op de Supabase con el mismo token de integración que usa facturas-mail.gs (propiedades FACTURAS_URL y FACTURAS_TOKEN). */
+/** Habla con la función leer-op de Supabase con su propio token (propiedades FACTURAS_URL y OP_TOKEN). */
 function llamarOp_(cuerpo) {
   var p = PropertiesService.getScriptProperties();
-  var url = (p.getProperty('FACTURAS_URL') || '').replace('facturas-mail', 'leer-op'), token = p.getProperty('FACTURAS_TOKEN');
-  if (!url || !token) throw new Error('Faltan FACTURAS_URL / FACTURAS_TOKEN en las propiedades del script');
+  var url = (p.getProperty('FACTURAS_URL') || '').replace('facturas-mail', 'leer-op'), token = p.getProperty('OP_TOKEN') || p.getProperty('FACTURAS_TOKEN');   // OP_TOKEN = token propio; FACTURAS_TOKEN solo durante la transición
+  if (!url || !token) throw new Error('Faltan FACTURAS_URL / OP_TOKEN en las propiedades del script');
   cuerpo.token = token;
   var r = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: JSON.stringify(cuerpo), muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) throw new Error('leer-op ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 200));

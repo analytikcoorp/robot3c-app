@@ -1,7 +1,7 @@
 /**
  * Comex - Mails: ENVÍO del mail de alta al despachante.
  * Va como archivo nuevo en el MISMO proyecto de brandingcomex@gmail.com donde ya están la lectura de OP y las facturas.
- * Usa las mismas propiedades que facturas-mail.gs (FACTURAS_URL y FACTURAS_TOKEN) y la función mail-alta de Supabase.
+ * Usa la función mail-alta de Supabase. Propiedades del script: FACTURAS_URL (la misma de facturas-mail.gs) y ALTA_TOKEN (tabla secretos_integracion, nombre 'mail_alta').
  * Ya no necesita SUPABASE_URL ni SUPABASE_SERVICE_KEY, ni funciones de otros archivos.
  *
  * Sale solo cuando se cumplen las TRES condiciones:
@@ -19,8 +19,8 @@ var NOMBRE_REMITENTE = 'Branding Comex';
 /** Habla con la función mail-alta de Supabase con el token de integración. */
 function llamarAlta_(cuerpo) {
   var p = PropertiesService.getScriptProperties();
-  var url = (p.getProperty('FACTURAS_URL') || '').replace('facturas-mail', 'mail-alta'), token = p.getProperty('FACTURAS_TOKEN');
-  if (!url || !token) throw new Error('Faltan FACTURAS_URL / FACTURAS_TOKEN en las propiedades del script');
+  var url = (p.getProperty('FACTURAS_URL') || '').replace('facturas-mail', 'mail-alta'), token = p.getProperty('ALTA_TOKEN') || p.getProperty('FACTURAS_TOKEN');   // ALTA_TOKEN = token propio; FACTURAS_TOKEN solo durante la transición
+  if (!url || !token) throw new Error('Faltan FACTURAS_URL / ALTA_TOKEN en las propiedades del script');
   cuerpo.token = token;
   var r = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: JSON.stringify(cuerpo), muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) throw new Error('mail-alta ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 200));
