@@ -12,6 +12,8 @@
  * Después correr una vez instalarTriggerFacturas() y autorizar. Corre cada 15 minutos.
  */
 var ETIQ_OK = 'facturas-guardadas';
+var ETIQ_LEIDO = 'Comex-OP-leida';   // todo mail leído y procesado la lleva (la misma que usa la lectura de OP)
+function marcarLeido_(h) { h.addLabel(GmailApp.getUserLabelByName(ETIQ_LEIDO) || GmailApp.createLabel(ETIQ_LEIDO)); }
 
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
 
@@ -93,7 +95,7 @@ function procesarFacturas() {
         });
       } catch (e) { ok = false; Logger.log(e); }
     });
-    if (ok) h.addLabel(etiq);
+    if (ok) { h.addLabel(etiq); marcarLeido_(h); }
   });
   var av = llamar_({ accion: 'avisar' });
   if (av.avisos.length) enviarPush_(av.avisos, av.destinatarios);
@@ -152,6 +154,7 @@ function fechasTransporte() {
   var d; try { d = JSON.parse(r.getContentText()); } catch (e) { Logger.log(r.getContentText()); return; }
   if (!d.ok) { Logger.log(r.getContentText()); return; }
   if (d.avisos && d.avisos.length) enviarPush_(d.avisos, d.destinatarios);
+  hilos.forEach(marcarLeido_);   // los mails de Plus Cargo ya leídos y aplicados
   // cambio de buque o de salida sin fecha en el texto: avisar una sola vez por mail
   var vistos = (prop_('FECHAS_AVISADOS') || '').split(',').filter(String), nuevos = [];
   (d.resultados || []).forEach(function (x, i) {
@@ -214,6 +217,7 @@ function reprocesarMensaje(idMensaje) {
   var av = llamar_({ accion: 'avisar' });
   if (av.avisos.length) enviarPush_(av.avisos, av.destinatarios);
   m.getThread().addLabel(GmailApp.getUserLabelByName(ETIQ_OK) || GmailApp.createLabel(ETIQ_OK));
+  marcarLeido_(m.getThread());
   Logger.log('Listo. Avisos enviados: ' + av.avisos.length);
 }
 
