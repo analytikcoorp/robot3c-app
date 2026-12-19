@@ -28,10 +28,11 @@ function api_(ruta, metodo, cuerpo) {
   return d;
 }
 
-/** Marca un hilo como leído y procesado. Se puede llamar las veces que haga falta. */
-function marcarLeido_(hilo) {
-  var etiq = GmailApp.getUserLabelByName(ETIQUETA) || GmailApp.createLabel(ETIQUETA);
-  hilo.addLabel(etiq);
+var _etiqOp = null;
+/** Marca un hilo como leído y procesado. Se puede llamar las veces que haga falta. (Nombre propio: facturas-mail.gs tiene su marcarLeido_ en el mismo proyecto.) */
+function marcarOpLeida_(hilo) {
+  if (!_etiqOp) _etiqOp = GmailApp.getUserLabelByName(ETIQUETA) || GmailApp.createLabel(ETIQUETA);
+  hilo.addLabel(_etiqOp);
 }
 
 function norm_(t) {
@@ -71,24 +72,35 @@ function tieneEtiqueta_(hilo) {
 
 /** ¿Ya hay una operación cargada con este número? (el mail ya fue procesado antes) */
 function opYaCargada_(numero) {
-  return api_('operaciones?op_numero=ilike.*' + encodeURIComponent(numero) + '*&select=id&limit=1').length > 0;
+  return api_('operaciones?op_numero=eq.' + encodeURIComponent(numero) + '&select=id&limit=1').length > 0;
 }
 
+/** Corre de a una: si la corrida anterior (o el ciclo de facturas) sigue trabajando, esta se saltea y la siguiente la recupera. */
 function leerRespuestas() {
-  var pend = api_('operaciones?op_numero=is.null&select=id,mail_alta_thread_id,mail_alta_asunto,pedido:pedidos(codigo_interno)');
-  // Sin excluir por etiqueta: otros procesos (facturas, despachos) también marcan hilos y no tienen que tapar la asignación de la OP.
-  var hilos = GmailApp.search('from:' + DOMINIO + ' newer_than:' + DIAS_ATRAS + 'd', 0, 50);
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) { Logger.log('Hay otra corrida en curso: se saltea.'); return; }
+  try { leerRespuestas_(); } finally { lock.releaseLock(); }
+}
 
-  hilos.forEach(function (h) {
-    var msgs = h.getMessages(), msg = null, numero = null;
+function leerRespuestas_() {
+  var pend = api_('operaciones?op_numero=is.null&select=id,mail_alta_thread_id,mail_alta_asunto,pedido:pedidos(codigo_interno)');
+  // Con operaciones pendientes se miran todos los hilos (otros procesos también marcan hilos y no tienen que tapar la asignación de la OP).
+  // Sin pendientes no hay nada que asignar: los hilos ya marcados se descartan en la búsqueda misma, sin abrirlos.
+  var hilos = GmailApp.search('from:' + DOMINIO + ' newer_than:' + DIAS_ATRAS + 'd' + (pend.length ? '' : ' -label:' + ETIQUETA), 0, 50);
+  if (!hilos.length) return;
+  var porHilo = GmailApp.getMessagesForThreads(hilos);                // una sola llamada para todos los hilos
+
+  hilos.forEach(function (h, idx) {
+    var msgs = porHilo[idx], msg = null, numero = null, cuerpo = '';
     for (var i = msgs.length - 1; i >= 0 && !numero; i--) {          // el más nuevo primero
       if (msgs[i].getFrom().toLowerCase().indexOf(DOMINIO) < 0) continue;
-      numero = numeroOp_(msgs[i].getSubject()) || numeroEnCuerpo_(msgs[i].getPlainBody());
-      if (numero) msg = msgs[i];
+      var cuerpoI = msgs[i].getPlainBody();
+      numero = numeroOp_(msgs[i].getSubject()) || numeroEnCuerpo_(cuerpoI);
+      if (numero) { msg = msgs[i]; cuerpo = cuerpoI; }
     }
     if (!numero) return;
 
-    var asunto = msg.getSubject(), base = asuntoBase_(asunto), cuerpo = msg.getPlainBody();
+    var asunto = msg.getSubject(), base = asuntoBase_(asunto);
     var coinciden = pend.filter(function (o) {
       var cod = o.pedido && o.pedido.codigo_interno;
       return (o.mail_alta_thread_id && o.mail_alta_thread_id === h.getId()) ||
@@ -98,12 +110,12 @@ function leerRespuestas() {
     if (coinciden.length === 0) {
       // No hay operación pendiente para este mail: si ese número ya está cargado, el mail ya se leyó y procesó.
       if (tieneEtiqueta_(h)) return;                                  // ya marcado: no hace falta consultar de nuevo
-      try { if (opYaCargada_(numero)) marcarLeido_(h); } catch (e) { Logger.log(e); }
+      try { if (opYaCargada_(numero)) marcarOpLeida_(h); } catch (e) { Logger.log(e); }
       return;
     }
     if (coinciden.length > 1) {                                       // ambiguo: se asigna a mano en la app
       Logger.log('OP ' + numero + ' ("' + asunto + '") puede ser de más de una operación pendiente: asignala a mano en la app.');
-      marcarLeido_(h); return;
+      marcarOpLeida_(h); return;
     }
     var op = coinciden[0];
     try {
@@ -115,7 +127,7 @@ function leerRespuestas() {
     } catch (e) {
       Logger.log('No pude asignar la OP ' + numero + ' (' + (/duplicate|unique/i.test(String(e)) ? 'ya existe en otra operación' : e) + ').');
     }
-    marcarLeido_(h);
+    marcarOpLeida_(h);
   });
 }
 
