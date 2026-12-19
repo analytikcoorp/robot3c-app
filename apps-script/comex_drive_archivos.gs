@@ -70,6 +70,7 @@ function listar_(carpeta, ruta, nivel, salida) {
 function sincronizarArchivos() {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) { Logger.log('Hay otra corrida en curso: se saltea.'); return; }   // una corrida lenta no se pisa con la siguiente
+  var errores = [];
   try {
     var t0 = Date.now();
     var ops = llamarDrive_({ accion: 'operaciones' }).ops;            // las que hace más tiempo que no se miran, primero
@@ -77,14 +78,17 @@ function sincronizarArchivos() {
       if (Date.now() - t0 > TIEMPO_MAX_MS) break;                     // sigue en la próxima corrida
       var op = ops[i], num = numero_(op.op_numero), carpeta = null;
       if (!num) continue;
-      try { if (op.drive_folder_id) carpeta = DriveApp.getFolderById(op.drive_folder_id); } catch (e) { carpeta = null; }
-      if (!carpeta) numeros_(op.op_numero).forEach(function (n) { if (!carpeta) carpeta = buscarCarpeta_(n); });
-      if (!carpeta) { llamarDrive_({ accion: 'sin_carpeta', operacion_id: op.id }); continue; }
+      try {                                                           // si una operación falla, las demás siguen
+        try { if (op.drive_folder_id) carpeta = DriveApp.getFolderById(op.drive_folder_id); } catch (e) { carpeta = null; }
+        if (!carpeta) numeros_(op.op_numero).forEach(function (n) { if (!carpeta) carpeta = buscarCarpeta_(n); });
+        if (!carpeta) { llamarDrive_({ accion: 'sin_carpeta', operacion_id: op.id }); continue; }
 
-      var archivos = []; listar_(carpeta, '', 0, archivos);
-      llamarDrive_({ accion: 'sincronizar', operacion_id: op.id, carpeta: { id: carpeta.getId(), url: carpeta.getUrl() }, archivos: archivos });
+        var archivos = []; listar_(carpeta, '', 0, archivos);
+        llamarDrive_({ accion: 'sincronizar', operacion_id: op.id, carpeta: { id: carpeta.getId(), url: carpeta.getUrl() }, archivos: archivos });
+      } catch (e) { Logger.log('OP ' + op.op_numero + ': ' + e); errores.push('OP ' + op.op_numero + ': ' + e); }
     }
   } finally { lock.releaseLock(); }
+  if (errores.length) throw new Error(errores.slice(0, 5).join(' | ') + (errores.length > 5 ? ' (y ' + (errores.length - 5) + ' más)' : ''));
 }
 
 function probarArchivos() { sincronizarArchivos(); Logger.log('Listo'); }
