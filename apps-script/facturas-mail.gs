@@ -85,6 +85,9 @@ function procesarFacturas() {
   var q = (prop_('QUERY_FACTURAS') || '(from:canalverde.com.ar OR from:camcomext.com.ar OR subject:"TEXMOOD" subject:Fac) has:attachment newer_than:7d').replace(/\s*-label:\S+/g, '');
   var hilos = GmailApp.search(q, 0, 40), avisosLocales = [];
   var hechos = []; try { hechos = JSON.parse(prop_('MSG_PROCESADOS') || '[]'); } catch (e) { hechos = []; }
+  if (prop_('MSG_PROCESADOS') === null) {   // primera corrida: lo que ya estaba guardado (hilos con facturas-guardadas) no se vuelve a procesar
+    GmailApp.search('label:' + ETIQ_OK + ' newer_than:14d', 0, 100).forEach(function (h) { h.getMessages().forEach(function (m) { hechos.push(m.getId()); }); });
+  }
   hilos.forEach(function (h) {
     var ok = true, guardo = false;
     h.getMessages().forEach(function (m) {
