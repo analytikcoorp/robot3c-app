@@ -77,15 +77,20 @@ var IMP = (function () {
   function iniciar() {
     if (!activo()) return;
     Promise.resolve(pendiente).then(function () {
-      return rest('perfiles?select=rol,pantallas,alta,roles(es_admin,ve_dinero,puede_cargar)&user_id=eq.' + (ses && ses.uid));
-    }).then(function (p) {
+      return Promise.all([rest('perfiles?select=rol,pantallas,alta,roles(es_admin,ve_dinero,puede_cargar)&user_id=eq.' + (ses && ses.uid)),
+        rest('rpc/mis_permisos', { metodo: 'POST', cuerpo: {} })]);
+    }).then(function (z) {
+      var p = z[0], mp = z[1] || [];
       if (!p || !p.length) throw new Error('sin_perfil');
-      var r = p[0].roles || {};
-      E.perm = { admin: !!r.es_admin, dinero: !!r.ve_dinero, cargar: !!r.puede_cargar, alta: !!(r.es_admin || r.puede_cargar || p[0].alta), pant: p[0].pantallas || null };
+      var r = p[0].roles || {}, set = {};
+      mp.forEach(function (k) { set[k] = true; });
+      E.perm = { admin: !!r.es_admin, dinero: !!set.importes, set: set, cargar: mp.length > 0, alta: !!set['imp.alta'], pant: p[0].pantallas || null };
       E.ok = true;
       $('tImport').hidden = false;
     }).catch(function () { E.ok = false; $('tImport').hidden = true; });
   }
+  /** ¿Puede hacer esta acción? (la base la exige igual; acá solo se ocultan los botones) */
+  function can(k) { return !!(E.perm.admin || (E.perm.set && E.perm.set[k])); }
   // Pantallas que puede ver la persona (null = las que le da su rol). Caja y Mulc exigen además ver importes.
   function ve(k) {
     if (k === 'aut' || k === 'prov') return ve('caja');
@@ -101,7 +106,7 @@ var IMP = (function () {
   // Accesos a Comex (pantalla Usuarios): la tabla invitaciones decide quién puede entrar y con qué rol
   function esAdmin() { return !!(E.ok && E.perm.admin); }
   function accesosLista() { return rest('rpc/comex_accesos', { metodo: 'POST', cuerpo: {} }); }
-  function accesoAsignar(mail, rol, pant, alta) { return rest('rpc/comex_asignar', { metodo: 'POST', cuerpo: { p_email: mail, p_rol: rol, p_pantallas: pant, p_alta: !!alta } }); }
+  function accesoAsignar(mail, rol, pant, alta, permisos) { return rest('rpc/comex_asignar', { metodo: 'POST', cuerpo: { p_email: mail, p_rol: rol, p_pantallas: pant, p_alta: !!alta, p_permisos: permisos || null } }); }
   function accesoQuitar(mail) { return rest('rpc/comex_quitar', { metodo: 'POST', cuerpo: { p_email: mail } }); }
   function salir() {
     ses = null; pendiente = null; E.ok = false;
@@ -152,7 +157,7 @@ var IMP = (function () {
       '<div style="flex:1;min-width:0"><div style="font-size:26px;font-weight:800;line-height:1.1;color:#fff">Comex</div><div style="width:36px;height:3px;border-radius:2px;background:#fff;margin-top:5px;opacity:.9"></div></div>' +
       (extra || '').split('%BT%').join(bt) +
       '<button type="button" title="Calculadora" aria-label="Calculadora" style="' + bt + ';font-size:22px" onclick="IMP.calc()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><rect x="8" y="6" width="8" height="3.5" rx="0.6"/><path d="M8.5 13h.01M12 13h.01M15.5 13h.01M8.5 16.5h.01M12 16.5h.01M15.5 16.5h.01"/></svg></button>' +
-      (E.perm.alta ? '<button type="button" title="Nueva operación" aria-label="Nueva operación" style="' + bt + ';font-size:22px" onclick="IMP.nueva()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M12 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v5"/><path d="M16 19h6M19 16v6"/></svg></button>' : '') +
+      (can('imp.alta') ? '<button type="button" title="Nueva operación" aria-label="Nueva operación" style="' + bt + ';font-size:22px" onclick="IMP.nueva()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M12 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v5"/><path d="M16 19h6M19 16v6"/></svg></button>' : '') +
       '<button type="button" title="Menú" aria-label="Menú" style="' + bt + ';font-size:22px" onclick="IMP.menu()">☰</button></div>' +
       '<div id="cotStrip" style="margin:-4px 0 8px">' + cotHtml() + '</div>' + (pie || '') + '</div>';
   }
@@ -595,7 +600,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       if (o.estado.nombre !== estPrev) { estPrev = o.estado.nombre; enc = '<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 2px 2px"><span style="font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--text-secondary,#5b6b80)">' + esc(estPrev) + '</span><span class="ped-sub" style="margin:0">' + nPorEst[estPrev] + (nPorEst[estPrev] === 1 ? ' operación' : ' operaciones') + '</span></div>'; }
       var xr = (E.rsm || {})[o.id];
       if (xr) return enc + tarjetaOp({ o: o, prov: xr.prov, prod: xr.prod, fob: xr.fob, sp: xr.sp, si: xr.si, ret: xr.ret }, !!E.perm.dinero,
-        E.perm.admin ? '<div style="display:flex;justify-content:flex-end">' + tachoBtn('event.stopPropagation();IMP.eliminar(\'' + o.id + '\')', 'Eliminar operación', 'flex:0 0 auto;margin:-4px -6px -4px 0') + '</div>' : '');
+        can('imp.eliminar') ? '<div style="display:flex;justify-content:flex-end">' + tachoBtn('event.stopPropagation();IMP.eliminar(\'' + o.id + '\')', 'Eliminar operación', 'flex:0 0 auto;margin:-4px -6px -4px 0') + '</div>' : '');
       return enc + '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:pointer;display:flex;padding:0;overflow:hidden">' +
         '<div style="width:5px;flex:0 0 5px;background:' + ur.col + '"></div>' +
         '<div style="padding:10px 12px;flex:1;min-width:0">' +
@@ -603,7 +608,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
         (ur.t ? '<span style="font-size:12px;font-weight:700;color:' + ur.col + ';text-align:right">' + esc(ur.t) + '</span>' : '') + '</div>' +
         '<div class="ped-sub" style="margin:2px 0 0">' + esc(p.producto || '') + ((p.proveedor || {}).nombre ? ' · ' + esc(p.proveedor.nombre) : '') + '</div>' +
         '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px"><span class="ped-sub" style="margin:0;min-width:0">' + esc(o.estado.nombre) + (ur.t2 ? ' · <b style="color:' + ur.col2 + '">' + esc(ur.t2) + '</b>' : '') + ' · ETA ' + fecha(o.eta) + (o.transporte ? ' · ' + esc(o.transporte) : '') + '</span>' +
-        (E.perm.admin ? tachoBtn('event.stopPropagation();IMP.eliminar(\'' + o.id + '\')', 'Eliminar operación', 'flex:0 0 auto;margin:-4px -6px -4px 0') : '') + '</div>' +
+        (can('imp.eliminar') ? tachoBtn('event.stopPropagation();IMP.eliminar(\'' + o.id + '\')', 'Eliminar operación', 'flex:0 0 auto;margin:-4px -6px -4px 0') : '') + '</div>' +
         '</div></div>';
     }).join('') : '<div class="vacio">No hay operaciones para este filtro.</div>';
     if (!soloLista) cargarResumen().then(function () { if (E.sol === 'imp') pintar(true); }).catch(function () {});
@@ -652,7 +657,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var p = o.pedido || {}, tot = 0;
     (o.items || []).sort(function (a, b) { return a.linea - b.linea; })
       .forEach(function (i) { tot += i.cantidad * i.precio_unit; });
-    var puedeOp = E.perm.admin || (E.perm.cargar && !o.op_numero);
+    var puedeOp = E.perm.admin || (can('imp.datos') && !o.op_numero);
     var h = '<h2 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno)) + ((p.proveedor || {}).nombre ? ' · ' + esc(p.proveedor.nombre) : '') +
       (puedeOp ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none" title="' + (o.op_numero ? 'Cambiar OP' : 'Asignar OP') + '" onclick="IMP.editarOp()">✎</button>' : '') + CRUZ + '</h2>' +
       (puedeOp ? '<div class="acciones" id="impOpFila" style="display:none;margin:6px 0"><input id="impOp" placeholder="N° de OP" value="' + esc(o.op_numero || '') + '" style="flex:1">' +
@@ -662,9 +667,9 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;min-width:0;overflow-wrap:anywhere';
     var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px;display:flex;align-items:center;gap:6px';
     // recuadro Datos (columna izquierda, ocupa el alto de los otros tres)
-    var cDatos = '<div style="' + rec + '"><div style="' + tit + ';cursor:pointer" onclick="IMP.datosVer()">Datos' + (E.perm.cargar ?
+    var cDatos = '<div style="' + rec + '"><div style="' + tit + ';cursor:pointer" onclick="IMP.datosVer()">Datos' + (can('imp.datos') ?
       '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Editar datos" onclick="event.stopPropagation();IMP.editarDatos(\'' + o.id + '\')">✎</button>' : '') +
-      '<button class="chip" style="padding:1px 9px;font-size:13px;text-transform:none;' + (E.perm.cargar ? '' : 'margin-left:auto') + '" title="' + (DX ? 'Ver menos' : 'Ver más') + '">' + (DX ? '▲' : '▼') + '</button></div>' +
+      '<button class="chip" style="padding:1px 9px;font-size:13px;text-transform:none;' + (can('imp.datos') ? '' : 'margin-left:auto') + '" title="' + (DX ? 'Ver menos' : 'Ver más') + '">' + (DX ? '▲' : '▼') + '</button></div>' +
       '<div>' +
       fila('Importador', (p.importador || {}).nombre) + fila('Proveedor', (p.proveedor || {}).nombre) + fila('Contacto', (p.proveedor || {}).contacto) + fila('Despachante', (o.despachante || {}).nombre) +
       (DX ?
@@ -680,7 +685,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
           fila('Declarado en BCRA', o.declarado_bcra ? 'Sí' : 'No') : '') +
         fila('Comentario de la operación', o.comentario) +
         ((o.unif || []).length ? fila('OP unificadas', o.unif.map(function (u) { return u.op_numero; }).join(', ')) : '') : '') + '</div></div>';
-    var cEstado = '<div style="' + rec + '"><div style="' + tit + '">Estado</div>' + (E.perm.cargar ?
+    var cEstado = '<div style="' + rec + '"><div style="' + tit + '">Estado</div>' + (can('imp.estado') ?
       '<select id="impEst" style="width:100%;background-color:transparent;border:0;box-shadow:none;padding:0;color:#5b7fa8;font-weight:600" onchange="IMP.estado(\'' + o.id + '\',this.value)">' +
         E.estados.filter(function (x) { return x.activo; }).map(function (x) {
           return '<option value="' + x.id + '"' + (x.id === o.estado_id ? ' selected' : '') + '>' + esc(x.nombre) + '</option>';
@@ -688,10 +693,10 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var cMail = '<div style="' + rec + '"><div style="' + tit + '">Mail de alta al despachante</div>' + estadoMail(o) + '</div>';
     h += '<div style="display:flex;flex-direction:column;gap:8px;margin:10px 0">' + cDatos + cMail + cEstado + '</div>';
     h += '<div class="sub" style="display:flex;align-items:center;gap:6px;font-size:11.5px;letter-spacing:.02em"><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Productos (' + (o.items || []).length + ' líneas · total ' + fmt(tot) + ' ' + esc(p.moneda || 'USD') + ')</span>' +
-      (E.perm.cargar && !EI ? '<button class="chip" style="padding:2px 10px;font-size:13px;text-transform:none;margin-left:auto;flex:none" title="Actualizar los productos con una factura" onclick="IMP.actFactura(\'' + o.id + '\')">📄 Factura</button><button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;flex:none" title="Editar tabla" onclick="IMP.itemsEditar(\'' + o.id + '\')">✎</button>' : '') + '</div>' +
-      (E.perm.cargar && !EI && (!o.proforma_path || /\.xlsx$/i.test(o.proforma_path)) && (o.items || []).some(function (i) { return !i.foto_path; }) ?
+      (can('imp.productos') && !EI ? '<button class="chip" style="padding:2px 10px;font-size:13px;text-transform:none;margin-left:auto;flex:none" title="Actualizar los productos con una factura" onclick="IMP.actFactura(\'' + o.id + '\')">📄 Factura</button><button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;flex:none" title="Editar tabla" onclick="IMP.itemsEditar(\'' + o.id + '\')">✎</button>' : '') + '</div>' +
+      (can('imp.productos') && !EI && (!o.proforma_path || /\.xlsx$/i.test(o.proforma_path)) && (o.items || []).some(function (i) { return !i.foto_path; }) ?
         '<div class="acciones" style="margin-bottom:6px"><button class="btn sec" id="impFotosBtn" onclick="IMP.traerFotos(\'' + o.id + '\')">📷 Traer fotos del Excel guardado</button></div>' : '') +
-      tablaItems(o.items || [], p.moneda, { src: function (i) { return urls && urls[i.foto_path] || ''; }, editar: E.perm.cargar && !EI ? o.id : '', editando: !!EI, flete: o.flete_interno || 0, fleteId: E.perm.cargar ? o.id : '' }) +
+      tablaItems(o.items || [], p.moneda, { src: function (i) { return urls && urls[i.foto_path] || ''; }, editar: can('imp.productos') && !EI ? o.id : '', editando: !!EI, flete: o.flete_interno || 0, fleteId: can('imp.productos') ? o.id : '' }) +
       (EI ? '<div class="acciones" style="margin-top:8px"><button class="btn" onclick="IMP.itemsGuardar()">Guardar cambios</button><button class="btn sec" onclick="IMP.itemsFila()">＋ Fila</button><button class="btn sec" onclick="IMP.itemsCancelar()">Cancelar</button></div>' : '');
     $('hoja').innerHTML = h;
   }
@@ -718,13 +723,13 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     $('hoja').innerHTML = '<h2 class="vt">Editar datos</h2>' +
       '<div class="sub">Pedido</div>' +
       '<div class="sub">Importador</div><select id="edImp" style="width:100%" onchange="IMP.impNuevoVer()">' + imps.map(function (i) { return '<option value="' + i.id + '"' + (i.id === ci ? ' selected' : '') + '>' + esc(i.nombre) + '</option>'; }).join('') +
-        (E.perm.cargar ? '<option value="__nuevo">＋ Otro importador…</option>' : '') + '</select>' +
+        (can('imp.datos') ? '<option value="__nuevo">＋ Otro importador…</option>' : '') + '</select>' +
       '<input id="edImpNuevo" placeholder="Nombre del nuevo importador" style="width:100%;display:none;margin-top:6px">' +
       dato('edProd', 'Producto', p.producto) + dato('edInc', 'Incoterm', p.incoterm) + dato('edPago', 'Forma de pago', p.forma_pago) +
       dato('edMon', 'Moneda', p.moneda) + dato('edPc', 'Puerto de carga', p.puerto_carga) + dato('edPd', 'Puerto de destino', p.puerto_destino) +
       dato('edCom', 'Comentario del pedido', p.comentario) +
       '<div class="sub" style="margin-top:14px">Proveedor</div><select id="edProv" style="width:100%" onchange="IMP.provNuevoVer()">' + (provs || []).map(function (x) { return '<option value="' + x.id + '"' + (p.proveedor && x.id === p.proveedor.id ? ' selected' : '') + '>' + esc(x.nombre) + '</option>'; }).join('') +
-        (E.perm.cargar ? '<option value="__nuevo">＋ Otro proveedor…</option>' : '') + '</select>' +
+        (can('imp.datos') ? '<option value="__nuevo">＋ Otro proveedor…</option>' : '') + '</select>' +
       '<input id="edProvNuevo" placeholder="Nombre del nuevo proveedor" style="width:100%;display:none;margin-top:6px">' +
       (p.proveedor ? dato('edCont', 'Contacto (nombre, mail, teléfono)', p.proveedor.contacto) : '') +
       '<div class="sub" style="margin-top:14px">Operación</div>' +
@@ -931,7 +936,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ' · precio' + CRUZ + '</h2>' + pestanas(id, 'precio');
     var box = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0';
     var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px;display:flex;align-items:center;gap:6px';
-    var lap = (E.perm.cargar && !PV) ? '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Editar variables" onclick="IMP.precioEditar(true)">✎</button>' : '';
+    var lap = (can('imp.costos') && !PV) ? '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Editar variables" onclick="IMP.precioEditar(true)">✎</button>' : '';
     h += '<div style="' + box + '"><div style="' + tit + '">Variables' + lap + '</div>';
     if (PV) {
       var inp = function (k, lab, val, ph) { return '<div style="margin-bottom:8px"><div class="ped-sub" style="margin:0 0 2px"><b>' + lab + '</b></div><input id="' + k + '" type="number" step="any" min="0" placeholder="' + ph + '" value="' + (val == null ? '' : esc(val)) + '" class="cel" style="width:100%;box-sizing:border-box"></div>'; };
@@ -943,7 +948,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       h += fila('Costos de nacionalización', pct(v.pct / 100) + (v.pctPropio ? '' : ' (recargo sobre el FOB)')) + fila('Cotización', fmt(v.cot) + (v.cotPropia ? '' : (cotBlue() ? ' (dólar blue)' : ''))) + fila('Incremento', String(v.inc));
     }
     h += '</div>';
-    h += '<div class="sub" style="display:flex;align-items:center;gap:6px"><span style="flex:1">Precios por producto</span>' + (E.perm.cargar && !PFE ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;margin-left:auto" title="Editar precio final" onclick="IMP.precioFinalEditar(true)">✎</button>' : '') + '</div>';
+    h += '<div class="sub" style="display:flex;align-items:center;gap:6px"><span style="flex:1">Precios por producto</span>' + (can('imp.costos') && !PFE ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;margin-left:auto" title="Editar precio final" onclick="IMP.precioFinalEditar(true)">✎</button>' : '') + '</div>';
     h += '<div class="tabla-items ajusta precio"><table><colgroup><col style="width:3%"><col style="width:8%"><col style="width:15%"><col style="width:7%"><col style="width:7%"><col style="width:9%"><col style="width:8%"><col style="width:12%"><col style="width:15%"><col style="width:16%"></colgroup>' +
       '<thead><tr><th>#</th><th>Foto</th><th>Código</th><th>Q</th><th>U$S</th><th>Cto. nac.</th><th>Cto. U$S</th><th>Cto. $</th><th>Precio estimado</th><th>Precio final</th></tr></thead><tbody>' +
       (o.items || []).map(function (i) {
@@ -985,7 +990,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ' · cálculos' + CRUZ + '</h2>' + pestanas(id, 'calc');
     if (vacio) h += '<div class="ped-msg">Todavía no hay costos cargados. Podés empezar con los valores del modelo de tus hojas (derechos 20 %, tasa 3 %, IVA 21 %, honorarios del despachante…) y después cambiar lo que haga falta.</div>' +
       '<div class="acciones"><button class="btn" onclick="IMP.defaults(\'' + id + '\')">Cargar valores por defecto</button></div>';
-    else if (!c.trib.length && E.perm.cargar) h += '<div class="ped-msg">Esta operación todavía no tiene tributos ni gastos de nacionalización. Los valores por defecto agregan los tributos y los gastos que falten, sin tocar lo que ya cargaste (flete, seguro, etc.).</div>' +
+    else if (!c.trib.length && can('imp.costos')) h += '<div class="ped-msg">Esta operación todavía no tiene tributos ni gastos de nacionalización. Los valores por defecto agregan los tributos y los gastos que falten, sin tocar lo que ya cargaste (flete, seguro, etc.).</div>' +
       '<div class="acciones"><button class="btn" onclick="IMP.defaults(\'' + id + '\')">Cargar valores por defecto</button></div>';
     h += '<div class="sub">Resumen (' + mon + ')</div>' +
       cuadroTotales() +
@@ -993,7 +998,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       cuadroCE();
     // tributos
     h += '<div class="sub" style="display:flex;align-items:center;gap:8px"><span style="flex:1">Tributos de importación</span>' +
-      (!TE && E.perm.cargar ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;margin-left:auto" title="Editar tributos" onclick="IMP.tribEditar()">✎</button>' : '') + '</div>' +
+      (!TE && can('imp.costos') ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;margin-left:auto" title="Editar tributos" onclick="IMP.tribEditar()">✎</button>' : '') + '</div>' +
       (TE ? tablaTribEd() : '<div class="tabla-items ajusta"><table><colgroup><col style="width:27%"><col style="width:23%"><col style="width:12%"><col style="width:19%"><col style="width:19%"></colgroup><thead><tr><th>Tributo</th><th>Base</th><th>%</th><th>Costo</th><th>Crédito</th></tr></thead><tbody>' +
       c.trib.map(function (t) {
         return '<tr><td class="d">' + esc(t.tributo) + '<div class="ped-sub">' + esc(BASES[t.base_tipo]) + '</div></td><td class="n">' + fmt(t._base) + '</td><td class="n">' + pct(t.alicuota) +
@@ -1007,7 +1012,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     // valor criterio
     var ref = Number(o.valor_criterio_unit || 0) * r.q, gar = ref ? ref - r.fobImp : 0;
     h += '<div class="sub" style="display:flex;align-items:center;gap:8px"><span style="flex:1">Valor criterio y caución</span>' +
-      (!VC && E.perm.cargar ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;margin-left:auto" title="Editar valor criterio y caución" onclick="IMP.vcEditar(true)">✎</button>' : '') + '</div>' +
+      (!VC && can('imp.costos') ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;margin-left:auto" title="Editar valor criterio y caución" onclick="IMP.vcEditar(true)">✎</button>' : '') + '</div>' +
       (VC ? dato('cvCrit', 'Valor criterio por unidad (' + mon + ')', o.valor_criterio_unit, 'number') + dato('cvCau', 'Caución (' + mon + ')', o.caucion, 'number') +
         '<div class="acciones" style="margin-top:8px"><button class="btn" onclick="IMP.guardarCriterio(\'' + id + '\')">Guardar</button><button class="btn sec" onclick="IMP.vcEditar(false)">Cancelar</button></div>'
        : fila('Valor criterio por unidad (' + mon + ')', o.valor_criterio_unit != null ? fmt(o.valor_criterio_unit) : '–') + fila('Caución (' + mon + ')', o.caucion != null ? fmt(o.caucion) : '–') +
@@ -1053,7 +1058,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       tc += f[1]; tcr += f[2];
       return '<tr><td class="d">' + (f[3] ? f[0] : esc(f[0])) + '</td><td class="n">' + fmt(f[1]) + '</td><td class="n">' + (f[2] ? fmt(f[2]) : '–') + '</td><td class="n">' + (r.fob ? pct(f[1] / r.fob) : '') + '</td></tr>';
     }).join('');
-    var lap = (E.perm.cargar && !TR) ? '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Editar % de costo de transferencia" onclick="IMP.trEditar(true)">✎</button>' : '';
+    var lap = (can('imp.costos') && !TR) ? '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Editar % de costo de transferencia" onclick="IMP.trEditar(true)">✎</button>' : '';
     var edTr = TR ? '<div style="margin-top:8px"><div class="ped-sub" style="margin:0 0 2px"><b>Costo de transferencia: % sobre los pagos al proveedor</b></div><input id="trPct" type="number" step="any" min="0" placeholder="vacío = carga manual" value="' + (o.transferencia_pct == null ? '' : esc(o.transferencia_pct)) + '" class="cel" style="width:100%;box-sizing:border-box;margin-bottom:8px"><div style="display:flex;gap:8px"><button class="btn" onclick="IMP.trGuardar()">Guardar</button><button class="btn sec" onclick="IMP.trEditar(false)">Cancelar</button></div></div>' : '';
     return '<div style="' + box + '"><div style="' + tit + ';display:flex;align-items:center;gap:6px">Detalle de costos' + lap + '</div>' +
       '<div class="tabla-items ajusta"><table><colgroup><col style="width:34%"><col style="width:22%"><col style="width:22%"><col style="width:22%"></colgroup><thead><tr><th>Concepto</th><th style="text-align:center">Costo</th><th style="text-align:center">Créd. fiscal</th><th>% s/FOB</th></tr></thead><tbody>' + cuerpo +
@@ -1065,7 +1070,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var r = CA.r, o = CA.o, inf = CA.segInfo, mon = esc((o.pedido || {}).moneda || 'USD');
     var box = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0';
     var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px;display:flex;align-items:center;gap:6px';
-    var lapiz = (E.perm.cargar && !CE) ? '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Editar FOB imponible, flete y seguro" onclick="IMP.ceEditar(true)">✎</button>' : '';
+    var lapiz = (can('imp.costos') && !CE) ? '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Editar FOB imponible, flete y seguro" onclick="IMP.ceEditar(true)">✎</button>' : '';
     var h = '<div style="' + box + '"><div style="' + tit + '">Base del CIF' + lapiz + '</div>';
     if (CE) {
       var inp = function (id, lab, val, ph) { return '<div style="margin-bottom:8px"><div class="ped-sub" style="margin:0 0 2px"><b>' + lab + '</b></div><input id="' + id + '" type="number" step="any" min="0" placeholder="' + ph + '" value="' + (val == null ? '' : esc(val)) + '" class="cel" style="width:100%;box-sizing:border-box"></div>'; };
@@ -1149,7 +1154,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   function tablaGastos(sec) {
     var c = CA, gastos = gastosSec(sec);
     var h = '<div class="sub" style="display:flex;align-items:center;gap:8px"><span style="flex:1">' + SEC[sec] + '</span>' +
-      (!GE && E.perm.cargar ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;margin-left:auto" title="Editar ' + SEC[sec].toLowerCase() + '" onclick="IMP.gastEditar(\'' + sec + '\')">✎</button>' : '') + '</div>';
+      (!GE && can('imp.costos') ? '<button class="chip" style="padding:2px 10px;font-size:15px;text-transform:none;margin-left:auto" title="Editar ' + SEC[sec].toLowerCase() + '" onclick="IMP.gastEditar(\'' + sec + '\')">✎</button>' : '') + '</div>';
     if (GE && GE.sec === sec) return h + tablaGastoEd();
     return h + (gastos.length ? '<div class="tabla-items ajusta"><table><colgroup><col style="width:31%"><col style="width:11%"><col style="width:19%"><col style="width:19%"><col style="width:20%"></colgroup><thead><tr><th>Concepto</th><th>' + (sec === 'log' ? 'Cant./días' : 'Cant.') + '</th><th>Unitario</th><th>Total</th><th>IVA créd.</th></tr></thead><tbody>' +
       gastos.map(function (x) {
@@ -1359,7 +1364,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ((o.pedido || {}).proveedor ? ' · ' + esc(o.pedido.proveedor.nombre) : '') + ' · archivos' + CRUZ + '</h2>' + pestanas(id, 'arch');
       if (o.drive_folder_url) h += '<div class="acciones"><a class="btn sec" style="text-decoration:none;text-align:center" href="' + esc(o.drive_folder_url) + '" target="_blank" rel="noopener">📁 Abrir la carpeta en Drive</a></div>' +
         '<div class="ped-sub">' + (o.drive_sync_en ? 'Actualizado el ' + esc(new Date(o.drive_sync_en).toLocaleString('es-AR')) + ' · se actualiza solo cada 15 minutos.' : '') + '</div>';
-      if (E.perm.alta) h += '<div class="acciones"><button class="btn" onclick="IMP.archSubir(\'' + id + '\')">＋ Subir documento</button></div>' +
+      if (can('imp.archivos')) h += '<div class="acciones"><button class="btn" onclick="IMP.archSubir(\'' + id + '\')">＋ Subir documento</button></div>' +
         '<div class="ped-sub">Se guarda en Supabase y se copia a la carpeta de la operación en Drive en los próximos minutos.</div>';
       if (cola.length) h += '<div class="sub">Subiendo a Drive (' + cola.length + ')</div>' + cola.map(function (x) {
         return '<a href="' + esc(urls[x.ruta] || '#') + '" target="_blank" rel="noopener" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);color:inherit;text-decoration:none"><span style="font-size:22px">' + icono(x.mime) + '</span><span style="flex:1;min-width:0"><span style="display:block;word-break:break-word">' + esc(x.nombre) + '</span><span class="ped-sub" style="display:block">' + (o.op_numero ? 'En cola: pasa a la carpeta de Drive en unos minutos' : 'Espera: se sube a Drive cuando la operación tenga N° de OP') + '</span></span></a>'; }).join('');
@@ -1538,7 +1543,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     if (o.mail_alta_solicitado_en) return '<div class="ped-sub">En cola: sale en los próximos minutos.</div>';
     if (!o.proforma_liviana_path) return '<div class="ped-sub">Esta operación no tiene proforma cargada desde la app.</div>';
     if (!(o.despachante && o.despachante.envio_activo)) return '<div class="ped-sub">No enviado. El envío está desactivado (⚙ Configuración › Mailing).</div>';
-    return '<div class="ped-sub">No enviado.</div>' + (E.perm.cargar ?
+    return '<div class="ped-sub">No enviado.</div>' + (can('imp.mail') ?
       '<div class="acciones"><button class="btn sec" onclick="IMP.pedirMail(\'' + o.id + '\')">Enviar mail de alta</button></div>' : '');
   }
   function pedirMail(id) {
@@ -1808,7 +1813,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   var AFM = null;
   function afOfrecerMail(op, af) {
     var d = (FI && FI.id === op && FI.despachante) || null;
-    if (!af || !af.ruta || !E.perm.cargar) { ficha(op); return; }
+    if (!af || !af.ruta || !can('imp.productos')) { ficha(op); return; }
     var pintar = function (lista, fijo) {
       AFM = { op: op, ruta: af.ruta, nombre: new Date().toISOString().slice(0, 10) + ' - Factura - ' + af.nombre, elegir: !fijo };
       $('hoja').innerHTML = '<h2 class="vt">Factura cargada</h2>' +
@@ -1879,11 +1884,11 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno)) + ' · pagos' + CRUZ + '</h2>' + pestanas(id, 'pagos');
     h += '<div style="' + rec + '"><div style="' + tit + '">Saldo con el proveedor</div><div style="font-size:18px;font-weight:800">' + fmt(totF - pg) + ' ' + esc(p.moneda || 'USD') + '</div>' +
       '<div class="ped-sub" style="margin:2px 0 0">Total ' + fmt(totF) + ' · pagado ' + fmt(pg) + '</div>' +
-      '<div style="' + tit + ';margin-top:10px">Pagos al proveedor' + (E.perm.cargar ?
+      '<div style="' + tit + ';margin-top:10px">Pagos al proveedor' + (can('imp.pagos') ?
         '<button class="chip" style="padding:1px 8px;font-size:14px;text-transform:none;margin-left:auto" title="Registrar pago" onclick="IMP.editarPago(\'' + id + '\',\'\')">＋</button>' : '') + '</div>' +
       (o._pagos.length ? o._pagos.map(function (x) {
         return '<div class="ped-sub" style="display:flex;align-items:center;gap:6px;margin:0 0 4px"><span style="flex:1"><b>' + esc(x.concepto) + '</b> · ' + esc(fecha(x.fecha)) + ' · ' + fmt(x.monto) + ' ' + esc(x.moneda) +
-          (x.comentario ? ' · ' + esc(x.comentario) : '') + '</span>' + (E.perm.cargar ? '<button class="chip" style="padding:2px 9px" onclick="IMP.editarPago(\'' + id + '\',\'' + x.id + '\')">✎</button>' : '') + '</div>';
+          (x.comentario ? ' · ' + esc(x.comentario) : '') + '</span>' + (can('imp.pagos') ? '<button class="chip" style="padding:2px 9px" onclick="IMP.editarPago(\'' + id + '\',\'' + x.id + '\')">✎</button>' : '') + '</div>';
       }).join('') : '<div class="ped-sub" style="margin:0">Todavía no hay pagos.</div>') + '</div>';
     // cancelaciones para el BCRA: transferencias al exterior que cancelan (total o parcialmente) la deuda de esta operación
     var bcs = o._bcra || [], canc = 0; bcs.forEach(function (x) { canc += Number(x.importe_usd || 0); });
@@ -1894,7 +1899,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       bcs.map(function (x) { var e = x.envio || {};
         return '<div class="ped-sub" style="margin:0 0 4px"><b>' + esc(fecha(x.fecha)) + '</b> · ' + fmt(x.importe_usd) + ' USD' + (e.referencia_swift ? ' · swift ' + esc(e.referencia_swift) : '') + (e.beneficiario ? ' · ' + esc(e.beneficiario) : '') + (x.nota && !e.referencia_swift ? ' · ' + esc(x.nota) : '') + '</div>'; }).join('')
       : '<div class="ped-sub" style="margin:0">Sin cancelaciones informadas.</div>') + '</div>';
-    var ed = E.perm.cargar, td = 0, tu = 0, tpe = 0, tsal = 0, filas = '';
+    var ed = can('fact.cargar'), td = 0, tu = 0, tpe = 0, tsal = 0, filas = '';
     var GR = 'display:grid;grid-template-columns:minmax(0,1fr) 92px 78px;gap:6px;align-items:center;padding:7px 0;border-top:1px solid var(--line,#d5deea)';
     var SUB = 'font-size:12px;color:#5b7fa8', NUM = 'text-align:right;font-variant-numeric:tabular-nums;font-size:13px';
     var cel = function (u, a, sal, malo) { return '<div style="' + NUM + '">' + u + '<br><span style="' + SUB + '">' + a + '</span></div><div style="' + NUM + ';' + (malo ? 'color:#8E3B46;font-weight:700' : 'color:#5b7fa8') + '">' + sal + '</div>'; };
@@ -2316,7 +2321,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   function provPintar(soloLista) {
     if (PROV.vista === 'ord') { provOrdPintar(soloLista); return; }
     var ops = {}; (E.ops || []).forEach(function (o) { ops[o.id] = o; });
-    var q = norm(PROV.q), d = PROV.d || [], ed = !!E.perm.dinero;
+    var q = norm(PROV.q), d = PROV.d || [], ed = can('fact.cargar');
     var l = d.filter(function (f) {
       if (PROV.est === 'pend' && f.pagado) return false;
       if (PROV.est === 'pag' && !f.pagado) return false;
@@ -2445,7 +2450,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   }
   function pextBuscar(v) { PX.q = v; pextPintar(true); }
   function pextLista() {
-    var q = norm(PX.q), ed = !!E.perm.cargar;
+    var q = norm(PX.q), ed = !!can('prov.editar');
     var l = (PX.d || []).filter(function (x) { return !q || norm(PXC.map(function (c) { return x[c[0]]; }).concat([x.nombre]).join(' ')).indexOf(q) >= 0; });
     return (l.length ? l.map(function (x) {
       var lin = PXC.filter(function (c) { return x[c[0]]; }).map(function (c) {
@@ -2460,7 +2465,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     if (soloLista && $('pxLista')) { $('pxLista').innerHTML = pextLista(); return; }
     var sin = (PX.d || []).filter(function (x) { return !x.tax_id || !x.domicilio; }).length;
     $('vImport').innerHTML = cabComex('') + '<div style="display:flex;align-items:center;gap:8px;margin:4px 2px 2px"><div style="font-size:18px;font-weight:800;flex:1">Proveedores del exterior</div>' +
-      (E.perm.cargar ? '<button class="chip" style="padding:2px 11px;font-size:16px;text-transform:none" title="Agregar proveedor" aria-label="Agregar proveedor" onclick="IMP.pextEditar(\'\')">＋</button>' : '') + '</div>' +
+      (can('prov.editar') ? '<button class="chip" style="padding:2px 11px;font-size:16px;text-transform:none" title="Agregar proveedor" aria-label="Agregar proveedor" onclick="IMP.pextEditar(\'\')">＋</button>' : '') + '</div>' +
       '<div class="ped-sub" style="margin:0 2px 8px">' + (PX.d || []).length + ' proveedores · ' + sin + ' sin tax ID o domicilio</div>' +
       '<input class="buscar" placeholder="Buscar proveedor, país, tax ID o contacto" value="' + esc(PX.q) + '" oninput="IMP.pextBuscar(this.value)" id="pxQ">' +
       '<div id="pxLista">' + pextLista() + '</div>';
@@ -2523,8 +2528,8 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var t = { ingreso: 0, egreso: 0, comision: 0, ajuste: 0 };
     lista.forEach(function (m) { t[m.tipo] = (t[m.tipo] || 0) + Number(m.importe); });
     E.sol = 'caja';
-    var h = cabComex(E.perm.dinero ? '<button type="button" title="Generar un PDF de la caja en un período" aria-label="PDF" style="%BT%;font-size:13px;font-weight:700" onclick="IMP.cajaPdf()">PDF</button>' +
-        '<button type="button" title="Nuevo movimiento" aria-label="Nuevo movimiento" style="%BT%;font-size:26px" onclick="IMP.cajaEditar(\'\')">＋</button>' : '') + solapas('caja');
+    var h = cabComex((E.perm.dinero ? '<button type="button" title="Generar un PDF de la caja en un período" aria-label="PDF" style="%BT%;font-size:13px;font-weight:700" onclick="IMP.cajaPdf()">PDF</button>' : '') +
+        (can('caja.mover') ? '<button type="button" title="Nuevo movimiento" aria-label="Nuevo movimiento" style="%BT%;font-size:26px" onclick="IMP.cajaEditar(\'\')">＋</button>' : '')) + solapas('caja');
     h += '<div style="' + rec + '"><div style="' + tit + '">Cuenta</div>' +
       cb('cjCuS', CJ.cuentas.map(function (c) { return { v: c.id, t: c.nombre + ' · ' + fmt(CJ.saldos[c.id] || 0) + ' ' + c.moneda }; }), CJ.cuenta, "IMP.cajaCuenta(document.getElementById('cjCuS').value)") +
       '<div style="font-size:22px;font-weight:800;margin-top:8px;color:' + (saldo < 0 ? 'var(--bad,#e5484d)' : 'inherit') + '">' + fmt(saldo) + ' ' + esc(cu.moneda || 'USD') + '</div>' +
@@ -2670,7 +2675,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     return rest('despachos_pendientes?estado=eq.pendiente&order=creado_en&select=*').then(function (r) { DPEND = r || []; }).catch(function () { DPEND = []; });
   }
   function despHtml(rec, tit) {
-    if (!E.perm.dinero || !DPEND.length) return '';
+    if (!E.perm.dinero || !can('imp.despachos') || !DPEND.length) return '';
     var h = '<div style="' + rec + ';border-color:#e0a030"><div style="' + tit + ';color:#b7791f">Despachos por confirmar (' + DPEND.length + ')</div>';
     DPEND.forEach(function (d) {
       var id = d.id;
@@ -2703,7 +2708,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       .then(function () { toast('Descartado'); return despCargar(); }).then(despRefrescar).catch(function (e) { toast(e.message || e); });
   }
   function factHtml(rec, tit) {
-    if (!E.perm.dinero || !(CJ.fpend || []).length) return '';
+    if (!E.perm.dinero || !can('fact.cargar') || !(CJ.fpend || []).length) return '';
     var inp = 'style="width:100%;margin:2px 0"', G = [['honorarios', 'Honorarios'], ['transp_int', 'Transporte internacional'], ['deposito', 'Depósito fiscal'], ['transp_nac', 'Transporte nacional'], ['impuestos', 'Impuestos']];
     var h = '<div style="' + rec + ';border-color:#e0a030"><div style="' + tit + ';color:#b7791f">Facturas por confirmar (' + CJ.fpend.length + ')</div>';
     CJ.fpend.forEach(function (f) {
@@ -2731,7 +2736,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       .then(function () { toast('Descartada'); return cajaPend(); }).then(cajaPintar).catch(function (e) { toast(e.message || e); });
   }
   function pendHtmlEnv(rec, tit) {
-    if (!E.perm.dinero || !(CJ.pend || []).length) return '';
+    if (!E.perm.dinero || !can('mulc.editar') || !(CJ.pend || []).length) return '';
     var inp = 'style="width:100%;margin:2px 0"', h = '<div style="' + rec + ';border-color:#e0a030"><div style="' + tit + ';color:#b7791f">Envíos por confirmar (' + CJ.pend.length + ')</div>';
     CJ.pend.forEach(function (p) {
       var id = p.id, f = CJ.pf[id] || (CJ.pf[id] = pfDeSug(p));
@@ -2850,6 +2855,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       .then(function () { delete CJ.pf[id]; return cajaPend(); }).then(cajaPintar).catch(function (e) { toast(e.message || e); });
   }
   function cajaEditar(id) {
+    if (!can('caja.mover')) { toast('Tu acceso a Caja es solo de lectura.'); return; }
     var x = CJ.movs.filter(function (m) { return m.id === id; })[0], nuevo = !x;
     if (nuevo) x = { cuenta_id: CJ.cuenta, tipo: 'egreso', fecha: hoyIso(), detalle: '', importe: '', operacion_id: null, pago_id: null, tipo_cambio: null, importe_ars: null };
     var v = x.importe === '' ? '' : (x.tipo === 'ajuste' ? Number(x.importe) : Math.abs(Number(x.importe)));
