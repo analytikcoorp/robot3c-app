@@ -99,6 +99,12 @@ var Proforma = (function () {
     });
     return mapa;
   }
+  function num(v) {   // número o texto con formato de plata ("$13,680.00", "1,256")
+    if (typeof v === 'number') return v;
+    var t = String(v == null ? '' : v).replace(/[\s$]|USD/gi, '');
+    if (!/^-?\d{1,3}(,\d{3})*(\.\d+)?$|^-?\d+(\.\d+)?$/.test(t)) return null;
+    var n = parseFloat(t.replace(/,/g, '')); return isNaN(n) ? null : n;
+  }
   function limpio(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); }
 
   /** Primer valor a la derecha de una etiqueta ("Seller:", "Payments Term:"...). */
@@ -164,7 +170,7 @@ var Proforma = (function () {
             if (/^(ITEM\s*NO|STYLE\s*(NO|#)?\.?$|ARTICLE\s*NO|PRODUCT\s*(NO|CODE))/.test(t)) hit.codigo = +k;
             else if (/^DESC(RIPTION|\.)?$/.test(t)) hit.detalle = +k;
             else if (/^(USD\s*PRICE|PRICE|UNIT\s*PRICE)/.test(t)) hit.precio = +k;
-            else if (/^(QTY|Q'TY|QUANTITY)\.?$/.test(t)) hit.cantidad = +k;
+            else if (/^(QTY|Q'TY|QUANTITY)(\s*\(.*\))?\.?$/.test(t)) hit.cantidad = +k;
             else if (/^(T\.?\s*AMOUNT|AMOUNT)/.test(t)) hit.importe = +k;
           });
           if (hit.codigo && hit.precio && hit.cantidad) { fT = f; col = hit; }
@@ -173,8 +179,17 @@ var Proforma = (function () {
         var items = [], f2 = fT + 1, linea = 1;
         for (; f2 <= ultima; f2++) {
           var fi = mapa[f2] || {}, cod = limpio(fi[col.codigo]);
-          var pr = fi[col.precio], q = fi[col.cantidad];
-          var esItem = cod && typeof pr === 'number' && typeof q === 'number';
+          var pr = num(fi[col.precio]), q = num(fi[col.cantidad]);
+          var esItem = cod && pr !== null && q !== null;
+          // Proforma con una fila por color: las filas sin código, con cantidad y precio, suman al producto de arriba
+          if (!cod && pr !== null && q !== null && items.length && !/^(PCS|USD)$/i.test(limpio(fi[col.cantidad]))) {
+            var ult = items[items.length - 1];
+            if (f2 - ult.filaFin <= 3) {
+              var imp0 = num(fi[col.importe]);
+              ult.cantidad += q; ult.importeAcum += (imp0 !== null ? imp0 : Math.round(q * pr * 100) / 100); ult.filaFin = f2;
+              continue;
+            }
+          }
           if (!esItem) {
             // TOTAL corta la tabla; filas de unidades (PCS / USD / USD) y líneas de detalle (LINING, Size, Color...) se saltean
             if (/^TOTAL/i.test(cod)) break;
@@ -182,9 +197,15 @@ var Proforma = (function () {
             if (items.length && !Object.keys(fi).length && !(mapa[f2 + 1] && Object.keys(mapa[f2 + 1]).length)) break;
             continue;
           }
-          items.push({ hoja: hojaPath, linea: linea++, fila: f2, codigo: cod, detalle: limpio(fi[col.detalle]), cantidad: q, precio_unit: pr,
-                       importe: typeof fi[col.importe] === 'number' ? fi[col.importe] : Math.round(q * pr * 100) / 100 });
+          var imp1 = num(fi[col.importe]);
+          items.push({ hoja: hojaPath, linea: linea++, fila: f2, filaFin: f2, codigo: cod, detalle: limpio(fi[col.detalle]), cantidad: q, precio_unit: pr,
+                       importeAcum: imp1 !== null ? imp1 : Math.round(q * pr * 100) / 100 });
         }
+        items.forEach(function (i) {   // varias filas de color: el precio es el promedio ponderado; se redondea a 4 decimales
+          i.importe = Math.round(i.importeAcum * 100) / 100;
+          if (i.cantidad > 0 && Math.abs(i.importe - i.cantidad * i.precio_unit) > 0.05) i.precio_unit = Math.round(i.importe / i.cantidad * 10000) / 10000;
+          delete i.importeAcum;
+        });
         if (!items.length) throw new Error('La tabla de productos está vacía.');
         var calculado = Math.round(items.reduce(function (s, i) { return s + i.cantidad * i.precio_unit; }, 0) * 100) / 100;
         var totalDoc = null;
@@ -200,9 +221,9 @@ var Proforma = (function () {
         if (totalDoc === null) {   // fila "TOTAL :" con cantidad e importe a la derecha
           for (var g2 = f2; g2 <= ultima && totalDoc === null; g2++) {
             var fq = mapa[g2] || {};
-            if (/^TOTAL\s*:?$/i.test(limpio(fq[col.codigo]))) {
-              var nums = Object.keys(fq).map(Number).sort(function (a, b) { return a - b; }).filter(function (x) { return typeof fq[x] === 'number'; });
-              if (nums.length) totalDoc = fq[nums[nums.length - 1]];
+            if (/^TOTAL(\s*:?|\s+PIECES.*)$/i.test(limpio(fq[col.codigo]))) {
+              var nums = Object.keys(fq).map(Number).sort(function (a, b) { return a - b; }).filter(function (x) { return num(fq[x]) !== null; });
+              if (nums.length) totalDoc = num(fq[nums[nums.length - 1]]);
             }
           }
         }
