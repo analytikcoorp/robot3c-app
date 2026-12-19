@@ -65,6 +65,10 @@ function numeroEnCuerpo_(cuerpo) {
   return m ? m[1] : null;
 }
 
+function tieneEtiqueta_(hilo) {
+  return hilo.getLabels().some(function (l) { return l.getName() === ETIQUETA; });
+}
+
 /** ¿Ya hay una operación cargada con este número? (el mail ya fue procesado antes) */
 function opYaCargada_(numero) {
   return api_('operaciones?op_numero=ilike.*' + encodeURIComponent(numero) + '*&select=id&limit=1').length > 0;
@@ -93,6 +97,7 @@ function leerRespuestas() {
     });
     if (coinciden.length === 0) {
       // No hay operación pendiente para este mail: si ese número ya está cargado, el mail ya se leyó y procesó.
+      if (tieneEtiqueta_(h)) return;                                  // ya marcado: no hace falta consultar de nuevo
       try { if (opYaCargada_(numero)) marcarLeido_(h); } catch (e) { Logger.log(e); }
       return;
     }
