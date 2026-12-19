@@ -15,7 +15,7 @@ var DIAS_ATRAS = 14;
 /** Habla con la función leer-op de Supabase con su propio token (propiedades FACTURAS_URL y OP_TOKEN). */
 function llamarOp_(cuerpo) {
   var p = PropertiesService.getScriptProperties();
-  var url = (p.getProperty('FACTURAS_URL') || '').replace('facturas-mail', 'leer-op'), token = p.getProperty('OP_TOKEN') || p.getProperty('FACTURAS_TOKEN');   // OP_TOKEN = token propio; FACTURAS_TOKEN solo durante la transición
+  var url = (p.getProperty('FACTURAS_URL') || '').replace('facturas-mail', 'leer-op'), token = p.getProperty('OP_TOKEN');
   if (!url || !token) throw new Error('Faltan FACTURAS_URL / OP_TOKEN en las propiedades del script');
   cuerpo.token = token;
   var r = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: JSON.stringify(cuerpo), muteHttpExceptions: true });

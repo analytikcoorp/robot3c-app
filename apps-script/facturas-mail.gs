@@ -31,8 +31,8 @@ function leerLista_(clave) {
 function guardarLista_(clave, lista, tope) { PropertiesService.getScriptProperties().setProperty(clave, lista.slice(-tope).join(',')); }
 
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
-// Cada función de Supabase tiene su propio token. FACTURAS_TOKEN queda solo como respaldo durante la transición.
-function tok_(propia) { return prop_(propia) || prop_('FACTURAS_TOKEN'); }
+// Cada función de Supabase tiene su propio token (FACTURAS_TOKEN es solo el de facturas-mail). Si falta la propiedad, falla con un mensaje claro.
+function tok_(propia) { var t = prop_(propia); if (!t) throw new Error('Falta la propiedad ' + propia + ' en las propiedades del script'); return t; }
 
 function llamar_(cuerpo) {
   cuerpo.token = prop_('FACTURAS_TOKEN');

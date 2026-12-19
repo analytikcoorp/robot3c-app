@@ -19,7 +19,7 @@ var NOMBRE_REMITENTE = 'Branding Comex';
 /** Habla con la función mail-alta de Supabase con el token de integración. */
 function llamarAlta_(cuerpo) {
   var p = PropertiesService.getScriptProperties();
-  var url = (p.getProperty('FACTURAS_URL') || '').replace('facturas-mail', 'mail-alta'), token = p.getProperty('ALTA_TOKEN') || p.getProperty('FACTURAS_TOKEN');   // ALTA_TOKEN = token propio; FACTURAS_TOKEN solo durante la transición
+  var url = (p.getProperty('FACTURAS_URL') || '').replace('facturas-mail', 'mail-alta'), token = p.getProperty('ALTA_TOKEN');
   if (!url || !token) throw new Error('Faltan FACTURAS_URL / ALTA_TOKEN en las propiedades del script');
   cuerpo.token = token;
   var r = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: JSON.stringify(cuerpo), muteHttpExceptions: true });
