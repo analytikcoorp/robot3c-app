@@ -10,9 +10,8 @@ const esId = (x: unknown): x is string => typeof x === "string" && /^[0-9a-f-]{3
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST" }, 405);
   let body: any; try { body = await req.json(); } catch { return json({ error: "JSON inválido" }, 400); }
-  // Token propio (mail_alta). Transición: mientras el script no lo tenga cargado, también vale el token viejo (facturas_mail).
-  const { data: secs } = await db.from("secretos_integracion").select("valor").in("nombre", ["mail_alta", "facturas_mail"]);
-  if (!body?.token || !(secs ?? []).some((s: any) => s.valor === body.token)) return json({ error: "No autorizado" }, 401);
+  const { data: sec } = await db.from("secretos_integracion").select("valor").eq("nombre", "mail_alta").maybeSingle();
+  if (!sec || !body?.token || body.token !== sec.valor) return json({ error: "No autorizado" }, 401);
 
   // Altas pedidas y no enviadas, solo de despachantes con el envío activado
   if (body.accion === "pendientes") {
