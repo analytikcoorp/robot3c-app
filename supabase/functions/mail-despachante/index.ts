@@ -8,7 +8,7 @@ const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { sta
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST" }, 405);
   let body: any; try { body = await req.json(); } catch { return json({ error: "JSON inválido" }, 400); }
-  const { data: sec } = await db.from("secretos_integracion").select("valor").eq("nombre", "facturas_mail").maybeSingle();
+  const { data: sec } = await db.from("secretos_integracion").select("valor").eq("nombre", "mail_despachante").maybeSingle();
   if (!sec || !body?.token || body.token !== sec.valor) return json({ error: "No autorizado" }, 401);
 
   if (body.accion === "pendientes") {

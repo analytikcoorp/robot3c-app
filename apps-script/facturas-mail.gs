@@ -4,6 +4,10 @@
  *
  * Propiedades del script (Configuración del proyecto > Propiedades del script). NO van en el código:
  *   FACTURAS_TOKEN   token de la función facturas-mail (tabla secretos_integracion, nombre 'facturas_mail')
+ *   ARCHIVOS_TOKEN   token de archivos-drive (secretos_integracion, nombre 'archivos_app')
+ *   FECHAS_TOKEN     token de fechas-transporte (secretos_integracion, nombre 'fechas_transporte')
+ *   DESP_TOKEN       token de mail-despachante (secretos_integracion, nombre 'mail_despachante')
+ *   Regla: cada función tiene su propio token; un token nuevo para cada integración nueva.
  *   FACTURAS_URL     https://grxseblrkyrholsrqxbq.supabase.co/functions/v1/facturas-mail
  *   UNIDAD_ID        0AJ0uNIIhM-mUUk9PVA   (unidad compartida Importaciones)
  *   QUERY_FACTURAS   (opcional) búsqueda de Gmail, ver abajo
@@ -27,6 +31,8 @@ function leerLista_(clave) {
 function guardarLista_(clave, lista, tope) { PropertiesService.getScriptProperties().setProperty(clave, lista.slice(-tope).join(',')); }
 
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
+// Cada función de Supabase tiene su propio token. FACTURAS_TOKEN queda solo como respaldo durante la transición.
+function tok_(propia) { return prop_(propia) || prop_('FACTURAS_TOKEN'); }
 
 function llamar_(cuerpo) {
   cuerpo.token = prop_('FACTURAS_TOKEN');
@@ -169,7 +175,7 @@ function guardarComprobantes() {
 function guardarArchivosApp() {
   var url = prop_('FACTURAS_URL').replace('facturas-mail', 'archivos-drive');
   function llamarA(cuerpo) {
-    cuerpo.token = prop_('FACTURAS_TOKEN');
+    cuerpo.token = tok_('ARCHIVOS_TOKEN');
     var r = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: JSON.stringify(cuerpo), muteHttpExceptions: true });
     if (r.getResponseCode() !== 200) throw new Error('archivos-drive ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 200));
     return JSON.parse(r.getContentText());
@@ -194,7 +200,7 @@ function fechasTransporte() {
   }); });
   if (!mensajes.length) return;
   var r = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-    payload: JSON.stringify({ token: prop_('FACTURAS_TOKEN'), accion: 'aplicar', mensajes: mensajes }) });
+    payload: JSON.stringify({ token: tok_('FECHAS_TOKEN'), accion: 'aplicar', mensajes: mensajes }) });
   var d; try { d = JSON.parse(r.getContentText()); } catch (e) { Logger.log(r.getContentText()); return; }
   if (!d.ok) { Logger.log(r.getContentText()); return; }
   if (d.avisos && d.avisos.length) enviarPush_(d.avisos, d.destinatarios);
@@ -289,10 +295,10 @@ function probarDespacho(idMensaje) {
 
 
 // FACTURA AL DESPACHANTE (opcional): la app la deja en cola cuando el usuario elige "Enviar al despachante" después de actualizar una operación con una factura.
-// Usa la función mail-despachante con el mismo token (propiedad FACTURAS_TOKEN). URL: propiedad MAIL_DESP_URL
+// Usa la función mail-despachante con su propio token (propiedad DESP_TOKEN). URL: propiedad MAIL_DESP_URL
 //   https://grxseblrkyrholsrqxbq.supabase.co/functions/v1/mail-despachante
 function llamarDesp_(cuerpo) {
-  cuerpo.token = prop_('FACTURAS_TOKEN');
+  cuerpo.token = tok_('DESP_TOKEN');
   var r = UrlFetchApp.fetch(prop_('MAIL_DESP_URL'), { method: 'post', contentType: 'application/json', payload: JSON.stringify(cuerpo), muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) throw new Error('mail-despachante ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 200));
   return JSON.parse(r.getContentText());
