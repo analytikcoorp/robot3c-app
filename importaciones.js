@@ -120,13 +120,23 @@ var IMP = (function () {
   function fecha(s) { return s ? deIso(s) : '—'; }
 
   // ------------------------------------------------------------ listado
+  // Botón de la franja Comex: vuelve a traer los datos de la solapa en la que se está, sin cambiar de pantalla.
+  var ACT = false;
+  function actualizar() {
+    if (ACT) return;
+    if (OR.f && $('ordImp')) { toast('Guardá o cancelá la orden antes de actualizar'); return; }
+    ACT = true;
+    var ic = $('btnActIc'); if (ic) ic.style.animation = 'giro .8s linear infinite';
+    Promise.resolve(abrir()).then(function () { toast('Datos actualizados'); }).catch(function (e) { toast(e.message || e); }).then(function () { ACT = false; });
+  }
   function abrir(sol) {
     if (sol) E.sol = sol; else if (!E.sol) E.sol = 'dash';
+    E.opsViejas = false;
     if (!solOk(E.sol)) E.sol = primeraSol();
     var s = $('vImport');
     s.innerHTML = '<div class="vacio">Cargando…</div>';
     cotCargar();
-    Promise.all([
+    return Promise.all([
       rest('estados?select=id,nombre,orden,es_final,activo&order=orden'),
       rest('operaciones?select=id,op_numero,eta,etd,fecha_arribo,transporte,flete_interno,declarado_bcra,estado_id,estado:estados(nombre,orden,es_final),' +
            'pedido:pedidos(codigo_interno,producto,trader_id,proveedor:proveedores(nombre),importador:importadores(nombre))' +
@@ -159,6 +169,7 @@ var IMP = (function () {
       (extra || '').split('%BT%').join(bt) +
       '<button type="button" title="Calculadora" aria-label="Calculadora" style="' + bt + ';font-size:22px" onclick="IMP.calc()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><rect x="8" y="6" width="8" height="3.5" rx="0.6"/><path d="M8.5 13h.01M12 13h.01M15.5 13h.01M8.5 16.5h.01M12 16.5h.01M15.5 16.5h.01"/></svg></button>' +
       (can('imp.alta') ? '<button type="button" title="Nueva operación" aria-label="Nueva operación" style="' + bt + ';font-size:22px" onclick="IMP.nueva()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M12 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v5"/><path d="M16 19h6M19 16v6"/></svg></button>' : '') +
+      '<button type="button" id="btnAct" title="Actualizar datos" aria-label="Actualizar datos" style="' + bt + '" onclick="IMP.actualizar()"><svg id="btnActIc" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.5-4.4L4 8.5"/><path d="M4 4v4.5h4.5"/><path d="M4 13a8 8 0 0 0 14.5 4.4L20 15.5"/><path d="M20 20v-4.5h-4.5"/></svg></button>' +
       '<button type="button" title="Menú" aria-label="Menú" style="' + bt + ';font-size:22px" onclick="IMP.menu()">☰</button></div>' +
       '<div id="cotStrip" style="margin:-4px 0 8px">' + cotHtml() + '</div>' + (pie || '') + '</div>';
   }
@@ -319,6 +330,7 @@ var IMP = (function () {
   function solapas() { return ''; }
   function solapa(k) {
     if (!solOk(k)) k = primeraSol();
+    if (E.opsViejas && k !== 'ord') { abrir(k); return; }   // se aprobó una orden: las operaciones se vuelven a leer antes de mostrarlas
     E.sol = k;
     if (k === 'imp') pintar(); else if (k === 'caja') caja(); else if (k === 'aut') aut(); else if (k === 'ord') ord(); else if (k === 'prov') prov(); else if (k === 'pext') pext(); else if (k === 'mulc') mulc(); else dash();
   }
@@ -3302,7 +3314,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var o = OR.lista.filter(function (x) { return x.id === id; })[0] || {};
     if (!confirm('¿Aprobar ' + (o.numero || 'la orden') + '? Se crea la operación en "Pedido sin señar" con sus productos.')) return;
     rest('rpc/aprobar_orden', { metodo: 'POST', cuerpo: { p_id: id } })
-      .then(function (r) { toast('Operación creada: ' + r.codigo_interno); return ord(); })
+      .then(function (r) { E.opsViejas = true; toast('Operación creada: ' + r.codigo_interno + ' (Pedido sin señar)'); return ord(); })
       .catch(function (e) { toast(e.message || e); });
   }
   function ordRechazarPedir(id) {
@@ -3398,7 +3410,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       .catch(function (e) { btn.disabled = false; msg.textContent = 'No se pudo guardar: ' + (e.message || e); });
   }
 
-  return { ord: ord, ordEstado: ordEstado, ordBuscar: ordBuscar, ordAbrir: ordAbrir, ordProforma: ordProforma, ordAprobar: ordAprobar, ordRechazarPedir: ordRechazarPedir, ordRechazar: ordRechazar, ordEliminar: ordEliminar, ordNueva: ordNueva, ordTot: ordTot, ordArchivo: ordArchivo, ordItemMas: ordItemMas, ordItemQuitar: ordItemQuitar, ordGuardar: ordGuardar,
+  return { actualizar: actualizar, ord: ord, ordEstado: ordEstado, ordBuscar: ordBuscar, ordAbrir: ordAbrir, ordProforma: ordProforma, ordAprobar: ordAprobar, ordRechazarPedir: ordRechazarPedir, ordRechazar: ordRechazar, ordEliminar: ordEliminar, ordNueva: ordNueva, ordTot: ordTot, ordArchivo: ordArchivo, ordItemMas: ordItemMas, ordItemQuitar: ordItemQuitar, ordGuardar: ordGuardar,
            esAdmin: esAdmin, accesosLista: accesosLista, accesoAsignar: accesoAsignar, accesoQuitar: accesoQuitar, token: function () { return Promise.resolve(pendiente).then(acceso); }, uid: function () { return ses && ses.uid; },
            factOk: factOk, aut: aut, prov: prov, provBuscar: provBuscar, provEst: provEst, provGrupo: provGrupo, pfInput: pfInput, pfActualizar: pfActualizar, archSubir: archSubir, pext: pext, provOrdAbrir: provOrdAbrir, provVista: provVista, provOrdBuscar: provOrdBuscar, provNueva: provNueva, provNuevaOp: provNuevaOp, provNuevaElegir: provNuevaElegir, provNuevaGuardar: provNuevaGuardar, pextBuscar: pextBuscar, pextEditar: pextEditar, pextCompartir: pextCompartir, pextGuardar: pextGuardar, pextPintar: pextPintar, provSel: provSel, provPago: provPago, provFecha: provFecha, provAnular: provAnular, provPintar: provPintar, provLimpiar: provLimpiar, provConfirmar: provConfirmar, provOrdenPdf: provOrdenPdf, provPdfMandar: provPdfMandar, calc: calc, calcTecla: calcTecla, calcCot: calcCot, calcCV: calcCV, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacVer: nacVer, afMail: afMail, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
