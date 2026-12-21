@@ -3116,6 +3116,16 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     if (s <= 0.005) return ['Pagado', 'var(--ok,#2e9e5b)'];
     return a > 0 ? ['Parcial', '#d98a00'] : ['Pendiente', '#8E3B46'];
   }
+  // dentro de cada trade/proveedor, los despachos se separan por empresa (importadora de la operación) con su subtotal
+  function mulcPorEmpresa(g, empDe) {
+    var l = [], ix = {};
+    g.xs.forEach(function (x) {
+      var n = empDe(x) || 'Sin empresa';
+      if (ix[n] == null) { ix[n] = l.length; l.push({ n: n, xs: [], sg: 0, fob: 0, apl: 0 }); }
+      var e = l[ix[n]]; e.xs.push(x); e.sg += Math.max(0, Number(x.saldo)); e.fob += Number(x.importe_fob) || 0; e.apl += Number(x.aplicado) || 0;
+    });
+    return l.sort(function (a, b) { return (b.sg - a.sg) || (a.n < b.n ? -1 : 1); });
+  }
   function mulcPintar(soloLista) {
     var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0;min-width:0;overflow-wrap:anywhere';
     var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px';
@@ -3169,14 +3179,22 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
         '<span style="font-size:16px;color:var(--text-secondary,#5b6b80)">' + (abierto ? '▾' : '▸') + '</span></span></div>' +
         '<div class="ped-sub" style="margin:6px 0 0">FOB ' + fmt(fobT) + ' · aplicado ' + fmt(aplT) + '</div></div>' +
         (abierto ? '<div style="padding:0 8px 8px">' : '') + (abierto ?
-        g.xs.map(function (x) {
-          var st = mulcEstado(x), a = Number(x.aplicado), emp = empDe(x);
-          return '<div class="pedido" onclick="IMP.mulcVer(\'' + x.id + '\')" style="cursor:pointer;margin:4px 0">' +
+        mulcPorEmpresa(g, empDe).map(function (e) {
+          var ek = g.k + '|' + e.n, ea = !!q || !!qNum || !!MC.ab[ek];
+          return '<div style="border-top:1px solid var(--line,#d5deea);margin-top:6px">' +
+            '<div role="button" aria-expanded="' + ea + '" onclick="IMP.mulcGrupo(\'' + encodeURIComponent(ek) + '\')" style="cursor:pointer;padding:8px 6px 4px">' +
+            '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span style="font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#5b7fa8;min-width:0;overflow-wrap:anywhere">' + (ea ? '▾ ' : '▸ ') + esc(e.n) + ' · ' + e.xs.length + (e.xs.length === 1 ? ' despacho' : ' despachos') + '</span>' +
+            '<span style="white-space:nowrap;font-size:13px"><span class="ped-sub" style="margin:0;font-size:11px">pendiente </span><b>' + fmt(e.sg) + '</b></span></div>' +
+            '<div class="ped-sub" style="margin:2px 0 0">FOB ' + fmt(e.fob) + ' · aplicado ' + fmt(e.apl) + '</div></div>' +
+            (ea ? e.xs.map(function (x) {
+              var st = mulcEstado(x), a = Number(x.aplicado), emp = empDe(x);
+              return '<div class="pedido" onclick="IMP.mulcVer(\'' + x.id + '\')" style="cursor:pointer;margin:4px 0">' +
             '<div class="ped-top"><span class="ped-nom" style="font-size:14px">' + esc(x.numero) + '</span>' +
             '<span style="font-weight:800;white-space:nowrap">' + fmt(Math.max(0, Number(x.saldo))) + '</span></div>' +
             '<div class="ped-sub"><b>' + (x.op_texto ? 'OP ' + esc(x.op_texto) : 'Sin operación') + '</b>' + (x.proveedor ? ' · ' + esc(x.proveedor) : '') + (emp ? ' · <b>' + esc(emp) + '</b>' : '') + '</div>' +
             '<div class="ped-sub">' + esc(fecha(x.fecha_oficializacion)) + ' · ' + esc(x.cond_venta || '') + ' · FOB ' + fmt(x.importe_fob) + (a > 0 ? ' · pagado ' + fmt(a) : '') +
             ' · <b style="color:' + st[1] + '">' + st[0] + '</b></div></div>';
+            }).join('') : '') + '</div>';
         }).join('') + '</div>' : '') + '</div>';
     }).join('') : '<div class="vacio">No hay despachos para este filtro.</div>';
     // al escribir solo se redibuja la lista: el campo no se recrea, así el teclado numérico no se resetea
