@@ -416,6 +416,8 @@ var IMP = (function () {
     mulcCargar().then(function () {
       var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;min-width:0;overflow-wrap:anywhere';
       var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8';
+      var opsD = {}; (E.ops || []).forEach(function (o) { opsD[o.id] = o; });
+      var empDeD = function (x) { var n = []; (x.operacion_ids || []).forEach(function (id) { var o = opsD[id], e = o && o.pedido && o.pedido.importador && o.pedido.importador.nombre; if (e && n.indexOf(e) < 0) n.push(e); }); return n.join(' / '); };
       var pv = {}, orden = [], T = { pend: 0, apl: 0, ini: 0, n: 0 };
       MC.d.forEach(function (x) {
         // con trade: se totaliza bajo la trade; directo con el proveedor: bajo el proveedor
@@ -437,10 +439,16 @@ var IMP = (function () {
         return '<div style="' + rec + ';margin-bottom:8px"><details><summary style="cursor:pointer;list-style:none"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b style="font-size:15px">' + esc(g.n) + '</b>' +
           '<b style="white-space:nowrap">' + fmt(g.pend) + '</b></div>' +
           '<div class="ped-sub" style="margin:2px 0 0">' + g.np + ' de ' + g.l.length + ' despachos con saldo · aplicado ' + fmt(g.apl) + ' · <b style="color:' + st[1] + '">' + st[0] + '</b> · ver detalle ▾</div></summary>' +
-          ls.map(function (x) {
+          mulcPorEmpresa({ xs: ls }, empDeD).map(function (e) {
+            return '<details style="border-top:1px solid var(--line,#d5deea);margin-top:6px"><summary style="cursor:pointer;list-style:none;padding:8px 0 4px">' +
+              '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span style="font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#5b7fa8;min-width:0;overflow-wrap:anywhere">' + esc(e.n) + ' · ' + e.xs.length + (e.xs.length === 1 ? ' despacho' : ' despachos') + ' ▾</span>' +
+              '<span style="white-space:nowrap;font-size:13px"><span class="ped-sub" style="margin:0;font-size:11px">pendiente </span><b>' + fmt(e.sg) + '</b></span></div>' +
+              '<div class="ped-sub" style="margin:2px 0 0">FOB ' + fmt(e.fob) + ' · aplicado ' + fmt(e.apl) + '</div></summary>' +
+              e.xs.map(function (x) {
             var sd = Math.max(0, Number(x.saldo));
             return '<div style="padding:7px 0;border-top:1px solid var(--line,#d5deea);cursor:pointer" onclick="IMP.mulcVer(\'' + x.id + '\')"><div style="display:flex;gap:8px;align-items:baseline"><b style="flex:1;overflow-wrap:anywhere">' + esc(x.numero) + '</b><b style="white-space:nowrap">' + fmt(sd) + '</b></div>' +
               '<div class="ped-sub" style="margin:1px 0 0">' + esc(fecha(x.fecha_oficializacion)) + ' · ' + (g.trade && x.proveedor ? esc(x.proveedor) + ' · ' : '') + (x.op_texto ? 'OP ' + esc(x.op_texto) : 'sin operación') + ' · FOB ' + fmt(x.importe_fob) + (Number(x.aplicado) > 0 ? ' · pagado ' + fmt(x.aplicado) : '') + (sd <= 0.005 ? ' · <b style="color:var(--ok,#2e9e5b)">Pagado</b>' : '') + '</div></div>';
+              }).join('') + '</details>';
           }).join('') + '</details></div>';
       }).join('');
       h += '<div class="ped-sub" style="margin:6px 2px 0">Saldo de los despachos según el régimen informativo de Macro, menos los pagos al exterior ya aplicados. Los despachos de operaciones con trade se totalizan bajo la trade; los directos con el proveedor, bajo el proveedor (los nombres parecidos se agrupan juntos). Tocá un despacho para ver el detalle o aplicar un pago.</div>';
