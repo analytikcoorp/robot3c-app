@@ -3345,13 +3345,12 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   }
   function ordForm() {
     var f = OR.f, c = OR.cat;
-    function dl(id, l) { return '<datalist id="' + id + '">' + l.map(function (x) { return '<option value="' + esc(x.nombre) + '"></option>'; }).join('') + '</datalist>'; }
-    function combo(id, lista, tit, val, ph) { return '<div class="sub">' + tit + '</div><input id="' + id + '" list="' + id + 'L" autocomplete="off" placeholder="' + ph + '" value="' + esc(val) + '" style="width:100%">' + dl(id + 'L', lista); }
+    function combo(id, lista, tit, val) { return '<div class="sub">' + tit + '</div>' + cb(id, lista.map(function (x) { return { v: x.id || x.nombre, t: x.nombre }; }), val, '', 'width:100%;margin:2px 0'); }
     var inc = ['FOB', 'EXW', 'FCA', 'CIF', 'CFR', 'CIP', 'DAP', 'DDP'].map(function (x) { return { nombre: x }; });
     var h = cabComex('') + '<div style="font-size:18px;font-weight:800;margin:4px 2px 2px">Nueva orden de pedido</div>' +
       '<div class="ped-sub" style="margin:0 2px 6px">Queda pendiente hasta que alguien con permiso la apruebe; al aprobarla se crea la operación.</div>' +
-      '<div style="' + OR_REC + '">' + combo('ordImp', c.imps, 'Importadora', f.imp, 'Escribí para buscar…') + combo('ordProv', c.provs, 'Proveedor del exterior', f.prov, 'Escribí para buscar…') +
-      combo('ordTr', c.trs, 'Trader (si no hay, dejalo vacío)', f.tr, 'Escribí para buscar…') + combo('ordInc', inc, 'Condición de venta', f.inc, 'FOB, EXW…') + '</div>' +
+      '<div style="' + OR_REC + '">' + combo('ordImp', c.imps, 'Importadora', f.imp) + combo('ordProv', c.provs, 'Proveedor del exterior', f.prov) +
+      combo('ordTr', c.trs, 'Trader (si no hay, dejalo vacío)', f.tr) + combo('ordInc', inc, 'Condición de venta', f.inc) + '</div>' +
       '<div style="font-size:15px;font-weight:800;margin:10px 2px 0">Productos</div>';
     f.items.forEach(function (it, n) {
       h += '<div style="' + OR_REC + '"><div style="display:flex;align-items:center;gap:8px"><b style="flex:1">Producto ' + (n + 1) + '</b>' + (f.items.length > 1 ? tachoBtn('IMP.ordItemQuitar(' + n + ')', 'Quitar este producto') : '') + '</div>' +
@@ -3374,13 +3373,11 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   function ordArchivo(file) { ordLeer(); OR.f.archivo = file || null; ordForm(); }
   function ordItemMas() { ordLeer(); OR.f.items.push({ codigo: '', detalle: '', cantidad: '1', precio: '' }); ordForm(); var d = $('ordDet' + (OR.f.items.length - 1)); if (d) d.focus(); }
   function ordItemQuitar(n) { ordLeer(); OR.f.items.splice(n, 1); ordForm(); }
-  function ordIdDe(lista, nombre) { var k = norm(nombre).trim(), r = lista.filter(function (x) { return norm(x.nombre).trim() === k; })[0]; return r ? r.id : null; }
   function ordGuardar(btn) {
     ordLeer(); var f = OR.f, c = OR.cat, msg = $('ordMsg');
-    var imp = ordIdDe(c.imps, f.imp), prov = ordIdDe(c.provs, f.prov), tr = f.tr.trim() ? ordIdDe(c.trs, f.tr) : null;
+    var imp = f.imp || null, prov = f.prov || null, tr = f.tr || null;
     if (!imp) { msg.textContent = 'Elegí la importadora de la lista'; return; }
     if (!prov) { msg.textContent = 'Elegí el proveedor de la lista'; return; }
-    if (f.tr.trim() && !tr) { msg.textContent = 'Elegí el trader de la lista o dejalo vacío'; return; }
     var its = f.items.filter(function (i) { return i.detalle.trim(); });
     if (!its.length) { msg.textContent = 'Cargá al menos un producto con su descripción'; return; }
     if (its.some(function (i) { return !(Number(i.cantidad) > 0); })) { msg.textContent = 'Cada producto necesita una cantidad mayor a cero'; return; }
@@ -3392,7 +3389,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       subida = f.archivo.arrayBuffer().then(function (b) { return subir(ruta, b, f.archivo.type || 'application/octet-stream'); });
     }
     subida.then(function () {
-      return rest('ordenes_pedido', { metodo: 'POST', cuerpo: { id: id, importador_id: imp, proveedor_id: prov, trader_id: tr, incoterm: f.inc.trim() || null,
+      return rest('ordenes_pedido', { metodo: 'POST', cuerpo: { id: id, importador_id: imp, proveedor_id: prov, trader_id: tr, incoterm: f.inc || null,
         importe_estimado: total > 0 ? null : (Number(f.estimado) > 0 ? Number(f.estimado) : null), comentario: f.com.trim() || null, proforma_path: ruta } });
     }).then(function () {
       return rest('ordenes_pedido_items', { metodo: 'POST', cuerpo: its.map(function (i, n) { return { orden_id: id, linea: n + 1, codigo: i.codigo.trim() || null, detalle: i.detalle.trim(), cantidad: Number(i.cantidad), precio_unit: Number(i.precio || 0) }; }) })
