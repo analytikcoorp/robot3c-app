@@ -93,6 +93,7 @@ var IMP = (function () {
   function can(k) { return !!(E.perm.admin || (E.perm.set && E.perm.set[k])); }
   // Pantallas que puede ver la persona (null = las que le da su rol). Caja y Mulc exigen además ver importes.
   function ve(k) {
+    if (k === 'ord') return can('ord.cargar') || can('ord.aprobar');
     if (k === 'aut' || k === 'prov') return ve('caja');
     if (E.perm.admin) return true;
     if ((k === 'caja' || k === 'mulc' || k === 'dash_mulc') && !E.perm.dinero) return false;
@@ -132,7 +133,7 @@ var IMP = (function () {
            '&order=creado_en.desc'),
       E.perm.dinero ? rest('v_bcra_estado_ops?select=operacion_id,alta_usd,cancelado_usd&limit=3000').catch(function () { return []; }) : Promise.resolve([]),
       rest('v_plazos_aduana?select=*&limit=500').catch(function () { return []; })
-    ]).then(function (r) { E.estados = r[0]; E.ops = r[1]; E.bc = {}; (r[2] || []).forEach(function (x) { E.bc[x.operacion_id] = x; }); E.pz = {}; (r[3] || []).forEach(function (x) { E.pz[x.operacion_id] = x; }); if (E.sol === 'caja') return caja(); if (E.sol === 'aut') return aut(); if (E.sol === 'prov') return prov(); if (E.sol === 'pext') return pext(); if (E.sol === 'mulc') return mulc(); if (E.sol === 'imp') return pintar(); return dash(); })
+    ]).then(function (r) { E.estados = r[0]; E.ops = r[1]; E.bc = {}; (r[2] || []).forEach(function (x) { E.bc[x.operacion_id] = x; }); E.pz = {}; (r[3] || []).forEach(function (x) { E.pz[x.operacion_id] = x; }); if (E.sol === 'caja') return caja(); if (E.sol === 'aut') return aut(); if (E.sol === 'ord') return ord(); if (E.sol === 'prov') return prov(); if (E.sol === 'pext') return pext(); if (E.sol === 'mulc') return mulc(); if (E.sol === 'imp') return pintar(); return dash(); })
       .catch(function (e) {
         s.innerHTML = '<div class="vacio">' + esc(e.message === 'sin_sesion'
           ? 'Cerrá sesión y volvé a entrar para conectar Comex.' : e.message) + '</div>';
@@ -319,7 +320,7 @@ var IMP = (function () {
   function solapa(k) {
     if (!solOk(k)) k = primeraSol();
     E.sol = k;
-    if (k === 'imp') pintar(); else if (k === 'caja') caja(); else if (k === 'aut') aut(); else if (k === 'prov') prov(); else if (k === 'pext') pext(); else if (k === 'mulc') mulc(); else dash();
+    if (k === 'imp') pintar(); else if (k === 'caja') caja(); else if (k === 'aut') aut(); else if (k === 'ord') ord(); else if (k === 'prov') prov(); else if (k === 'pext') pext(); else if (k === 'mulc') mulc(); else dash();
   }
   // ------------------------------------------------------------ dashboard
   var DSUB = 'ops';
@@ -2072,7 +2073,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   function menu() {
     var op = 'display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 4px;border:0;border-top:1px solid var(--line,#d5deea);background:transparent;font-size:15px;font-weight:700;color:var(--accent,#3f5a80);cursor:pointer';
     var pant = [['dash', '▦', 'Informes', 'Dashboards de operaciones, BCRA y MULC'], ['imp', '📦', 'Importaciones', 'Operaciones y su seguimiento'], ['mulc', '🏦', 'Mulc', 'Despachos y pagos del MULC'],
-      ['caja', '💲', 'Caja', 'Movimientos y saldos de las cajas'], ['aut', '✅', 'Autorizaciones', 'Envíos, facturas y despachos por confirmar'], ['prov', '🧾', 'Facturas', 'Facturas de proveedores de servicios: pagadas y pendientes'], ['pext', '🌏', 'Proveedores del exterior', 'Contacto, tax ID y domicilio']].filter(function (k) { return solOk(k[0]); });
+      ['caja', '💲', 'Caja', 'Movimientos y saldos de las cajas'], ['aut', '✅', 'Autorizaciones', 'Envíos, facturas y despachos por confirmar'], ['ord', '📝', 'Órdenes de pedido', 'Pedidos pendientes de aprobación'], ['prov', '🧾', 'Facturas', 'Facturas de proveedores de servicios: pagadas y pendientes'], ['pext', '🌏', 'Proveedores del exterior', 'Contacto, tax ID y domicilio']].filter(function (k) { return solOk(k[0]); });
     var act = E.sol || 'dash';
     var h = '<h2 class="vt" style="display:flex;align-items:center;gap:8px">Menú' + CRUZ + '</h2>' + pant.map(function (k) {
       var on = k[0] === act;
@@ -3220,7 +3221,188 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     rest('despachos_mulc_pagos?id=eq.' + pid, { metodo: 'DELETE' }).then(function () { MC.edit = null; toast('Pago quitado'); return mulcRecargarVer(did); }).catch(function (e) { toast(e.message || e); });
   }
 
-  return { esAdmin: esAdmin, accesosLista: accesosLista, accesoAsignar: accesoAsignar, accesoQuitar: accesoQuitar, token: function () { return Promise.resolve(pendiente).then(acceso); }, uid: function () { return ses && ses.uid; },
+  // ------------------------------------------------------------ solapa Órdenes de pedido (operaciones pendientes de aprobación)
+  var OR = { lista: [], est: 'pendiente', q: '', abierta: {}, cat: null, f: null };
+  var OR_COL = { pendiente: ['#fff1cc', '#7a5200', 'Pendiente'], aprobada: ['#dcf2e2', '#1b6b34', 'Aprobada'], rechazada: ['#fde3e3', '#9b1c1c', 'Rechazada'] };
+  var OR_REC = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0;min-width:0;overflow-wrap:anywhere';
+  function ordTotal(o) {
+    var s = 0; (o.items || []).forEach(function (i) { s += Number(i.cantidad || 0) * Number(i.precio_unit || 0); });
+    return s > 0 ? s : Number(o.importe_estimado || 0);
+  }
+  function ord() {
+    E.sol = 'ord'; $('vImport').innerHTML = '<div class="vacio">Cargando órdenes de pedido…</div>';
+    return rest('ordenes_pedido?select=*,importador:importadores(nombre),proveedor:proveedores(nombre),trader:traders(nombre),items:ordenes_pedido_items(id,linea,codigo,detalle,cantidad,precio_unit)&order=creado_en.desc&limit=400')
+      .then(function (l) { OR.lista = l || []; ordPintar(); })
+      .catch(function (e) { $('vImport').innerHTML = cabComex('') + '<div class="vacio">No pude cargar las órdenes: ' + esc(e.message || e) + '</div>'; });
+  }
+  function ordPintar() {
+    var n = { pendiente: 0, aprobada: 0, rechazada: 0 };
+    OR.lista.forEach(function (o) { n[o.estado] = (n[o.estado] || 0) + 1; });
+    var sel = [['pendiente', 'Pendientes de aprobación (' + n.pendiente + ')'], ['aprobada', 'Aprobadas (' + n.aprobada + ')'], ['rechazada', 'Rechazadas (' + n.rechazada + ')'], ['todas', 'Todas (' + OR.lista.length + ')']];
+    $('vImport').innerHTML = cabComex('') +
+      '<div style="display:flex;align-items:center;gap:8px;margin:4px 2px 6px"><div style="font-size:18px;font-weight:800;flex:1">Órdenes de pedido</div>' +
+      (can('ord.cargar') ? '<button class="btn" style="padding:8px 14px" onclick="IMP.ordNueva()">＋ Nueva orden</button>' : '') + '</div>' +
+      '<select style="width:100%;margin-bottom:8px" aria-label="Estado" onchange="IMP.ordEstado(this.value)">' + sel.map(function (k) { return '<option value="' + k[0] + '"' + (OR.est === k[0] ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select>' +
+      '<input type="search" autocomplete="off" placeholder="Buscar por número, proveedor o producto…" value="' + esc(OR.q) + '" oninput="IMP.ordBuscar(this.value)" style="width:100%"><div id="ordLista"></div>';
+    ordLista();
+  }
+  function ordEstado(v) { OR.est = v; ordLista(); }
+  function ordBuscar(v) { OR.q = v; ordLista(); }
+  function ordAbrir(id) { OR.abierta[id] = !OR.abierta[id]; ordLista(); }
+  function ordLista() {
+    var q = norm(OR.q), box = $('ordLista'); if (!box) return;
+    var l = OR.lista.filter(function (o) {
+      if (OR.est !== 'todas' && o.estado !== OR.est) return false;
+      if (!q) return true;
+      return norm([o.numero, (o.importador || {}).nombre, (o.proveedor || {}).nombre, (o.trader || {}).nombre, o.comentario, (o.items || []).map(function (i) { return i.detalle + ' ' + (i.codigo || ''); }).join(' ')].join(' ')).indexOf(q) >= 0;
+    });
+    if (!l.length) { box.innerHTML = '<div class="vacio">' + (OR.lista.length ? 'No hay órdenes con ese filtro.' : 'Todavía no hay órdenes de pedido.') + '</div>'; return; }
+    box.innerHTML = l.map(function (o) {
+      var c = OR_COL[o.estado] || OR_COL.pendiente, ab = !!OR.abierta[o.id], tot = ordTotal(o), its = (o.items || []).slice().sort(function (a, b) { return a.linea - b.linea; });
+      var prod = its.length ? esc(its[0].detalle) + (its.length > 1 ? ' y ' + (its.length - 1) + ' más' : '') : 'Sin productos';
+      var h = '<div style="' + OR_REC + ';cursor:pointer" onclick="IMP.ordAbrir(\'' + o.id + '\')">' +
+        '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0"><b>' + esc(o.numero) + '</b>' +
+        '<div class="ped-sub" style="margin:2px 0 0">' + esc((o.importador || {}).nombre || 'Sin importadora') + ' · ' + esc(String((o.proveedor || {}).nombre || 'Sin proveedor').toUpperCase()) + ((o.trader || {}).nombre ? ' · ' + esc(o.trader.nombre) : '') + '</div></div>' +
+        '<span style="font-size:12px;padding:2px 9px;border-radius:9px;background:' + c[0] + ';color:' + c[1] + ';white-space:nowrap;font-weight:700">' + c[2] + '</span></div>' +
+        '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px;align-items:baseline"><span class="ped-sub" style="margin:0;min-width:0">' + (o.incoterm ? esc(o.incoterm) + ' · ' : '') + prod + '</span>' +
+        '<b style="white-space:nowrap">USD ' + fmt(tot) + '</b>' + '</div>' +
+        '<div class="ped-sub" style="margin:4px 0 0">Cargó ' + esc(String(o.creado_por_mail || '').split('@')[0]) + ' · ' + fecha(String(o.creado_en).slice(0, 10)) + (o.proforma_path ? ' · proforma adjunta' : '') + '<span style="float:right;color:#8aa0bd">' + (ab ? '▲' : '▼') + '</span></div>';
+      if (ab) {
+        h += '<div style="margin-top:8px;border-top:1px solid var(--line,#d5deea);padding-top:8px" onclick="event.stopPropagation()"><div class="sub" style="margin:0 0 4px">Productos (' + its.length + ')</div>' +
+          its.map(function (i) {
+            return '<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-top:1px dashed var(--line,#d5deea)"><div style="min-width:0"><b style="font-size:14px">' + esc(i.detalle) + '</b>' +
+              '<div class="ped-sub" style="margin:0">' + (i.codigo ? esc(i.codigo) + ' · ' : '') + fmt(i.cantidad).replace(/,00$/, '') + ' u.' + (Number(i.precio_unit) > 0 ? ' × USD ' + fmt(i.precio_unit) : '') + '</div></div>' +
+              (Number(i.precio_unit) > 0 ? '<span style="white-space:nowrap;font-size:14px">' + fmt(Number(i.cantidad) * Number(i.precio_unit)) + '</span>' : '') + '</div>';
+          }).join('') +
+          (its.some(function (i) { return Number(i.precio_unit) > 0; }) ? '' : '<div class="ped-sub">Importe estimado cargado a mano: USD ' + fmt(o.importe_estimado || 0) + '</div>') +
+          (o.comentario ? '<div class="sub" style="margin:8px 0 2px">Comentario</div><div class="ped-sub" style="white-space:pre-wrap;margin:0">' + esc(o.comentario) + '</div>' : '') +
+          (o.proforma_path ? '<div style="margin-top:8px"><button class="btn sec" style="padding:6px 12px" onclick="IMP.ordProforma(\'' + o.id + '\')">Ver proforma</button></div>' : '');
+        if (o.estado === 'rechazada') h += '<div class="ped-msg" style="margin-top:8px">Rechazada por ' + esc(String(o.resuelto_por_mail || '').split('@')[0]) + ' el ' + fecha(String(o.resuelto_en || '').slice(0, 10)) + '. Motivo: ' + esc(o.motivo_rechazo || '—') + '</div>';
+        if (o.estado === 'aprobada') h += '<div class="ped-sub" style="margin-top:8px">Aprobada por ' + esc(String(o.resuelto_por_mail || '').split('@')[0]) + ' el ' + fecha(String(o.resuelto_en || '').slice(0, 10)) + '.</div>' +
+          (o.operacion_id ? '<div style="margin-top:6px"><button class="btn sec" style="padding:6px 12px" onclick="IMP.ficha(\'' + o.operacion_id + '\')">Ver la operación</button></div>' : '');
+        if (o.estado === 'pendiente') {
+          var mia = o.creado_por && ses && o.creado_por === ses.uid;
+          h += '<div style="display:flex;gap:8px;margin-top:10px;align-items:center">' +
+            (can('ord.aprobar') ? '<button class="btn" style="flex:1" onclick="IMP.ordAprobar(\'' + o.id + '\')">✓ Aprobar</button><button class="btn sec" style="flex:1" onclick="IMP.ordRechazarPedir(\'' + o.id + '\')">✕ Rechazar</button>' : '<div class="ped-sub" style="flex:1;margin:0">Esperando aprobación.</div>') +
+            ((mia && can('ord.cargar')) || E.perm.admin ? tachoBtn('IMP.ordEliminar(\'' + o.id + '\')', 'Eliminar orden', 'flex:0 0 auto') : '') + '</div>';
+        }
+        h += '</div>';
+      }
+      return h + '</div>';
+    }).join('');
+  }
+  function ordProforma(id) {
+    var o = OR.lista.filter(function (x) { return x.id === id; })[0]; if (!o || !o.proforma_path) return;
+    firmar([o.proforma_path]).then(function (m) {
+      var u = m[o.proforma_path]; if (!u) { toast('No pude abrir la proforma'); return; }
+      if (!window.open(u, '_blank')) location.href = u;
+    });
+  }
+  function ordAprobar(id) {
+    var o = OR.lista.filter(function (x) { return x.id === id; })[0] || {};
+    if (!confirm('¿Aprobar ' + (o.numero || 'la orden') + '? Se crea la operación en "Pedido sin señar" con sus productos.')) return;
+    rest('rpc/aprobar_orden', { metodo: 'POST', cuerpo: { p_id: id } })
+      .then(function (r) { toast('Operación creada: ' + r.codigo_interno); return ord(); })
+      .catch(function (e) { toast(e.message || e); });
+  }
+  function ordRechazarPedir(id) {
+    var o = OR.lista.filter(function (x) { return x.id === id; })[0] || {};
+    $('hoja').innerHTML = '<h2 class="vt" style="display:flex;align-items:center;gap:8px">Rechazar ' + esc(o.numero || 'orden') + CRUZ + '</h2>' +
+      '<div class="sub">Motivo (lo ve quien la cargó)</div><textarea id="ordMot" rows="3" style="width:100%" placeholder="Ej.: precio fuera de lo acordado"></textarea>' +
+      '<div class="acciones" style="margin-top:12px"><button class="btn" onclick="IMP.ordRechazar(\'' + id + '\')">Rechazar orden</button><button class="btn sec" onclick="cerrarHoja()">Cancelar</button></div>';
+    $('velo').style.display = 'block'; requestAnimationFrame(function () { $('hoja').className = 'hoja abierta'; });
+  }
+  function ordRechazar(id) {
+    var m = ($('ordMot').value || '').trim(); if (!m) { toast('Escribí el motivo del rechazo'); return; }
+    rest('rpc/rechazar_orden', { metodo: 'POST', cuerpo: { p_id: id, p_motivo: m } })
+      .then(function () { cerrarHoja(); toast('Orden rechazada'); return ord(); })
+      .catch(function (e) { toast(e.message || e); });
+  }
+  function ordEliminar(id) {
+    var o = OR.lista.filter(function (x) { return x.id === id; })[0] || {};
+    if (!confirm('¿Eliminar ' + (o.numero || 'la orden') + '? No se puede deshacer.')) return;
+    rest('ordenes_pedido?id=eq.' + id, { metodo: 'DELETE' }).then(function () { toast('Orden eliminada'); return ord(); }).catch(function (e) { toast(e.message || e); });
+  }
+  // ---- alta de una orden: datos generales + varios productos
+  function ordCatalogo() {
+    if (OR.cat) return Promise.resolve(OR.cat);
+    return Promise.all([rest('importadores?select=id,nombre&order=nombre'), rest('proveedores?select=id,nombre&order=nombre'), rest('traders?select=id,nombre&order=nombre')])
+      .then(function (r) { OR.cat = { imps: r[0] || [], provs: r[1] || [], trs: r[2] || [] }; return OR.cat; });
+  }
+  function ordNueva() {
+    OR.f = { imp: '', prov: '', tr: '', inc: '', estimado: '', com: '', archivo: null, items: [{ codigo: '', detalle: '', cantidad: '1', precio: '' }] };
+    ordCatalogo().then(function () { ordForm(); }).catch(function (e) { toast(e.message || e); });
+  }
+  function ordLeer() {
+    var f = OR.f; if (!f || !$('ordImp')) return;
+    f.imp = $('ordImp').value; f.prov = $('ordProv').value; f.tr = $('ordTr').value; f.inc = $('ordInc').value; f.estimado = $('ordEst').value; f.com = $('ordCom').value;
+    f.items.forEach(function (it, n) { it.detalle = $('ordDet' + n).value; it.codigo = $('ordCod' + n).value; it.cantidad = $('ordCan' + n).value; it.precio = $('ordPre' + n).value; });
+  }
+  function ordTot() {
+    var s = 0; OR.f.items.forEach(function (it, n) { s += Number($('ordCan' + n).value || 0) * Number($('ordPre' + n).value || 0); });
+    var t = $('ordTotal'); if (t) t.textContent = s > 0 ? 'Total de los productos: USD ' + fmt(s) : 'Sin precios: cargá el importe estimado abajo';
+    var e = $('ordEstBox'); if (e) e.style.display = s > 0 ? 'none' : 'block';
+  }
+  function ordForm() {
+    var f = OR.f, c = OR.cat;
+    function dl(id, l) { return '<datalist id="' + id + '">' + l.map(function (x) { return '<option value="' + esc(x.nombre) + '"></option>'; }).join('') + '</datalist>'; }
+    function combo(id, lista, tit, val, ph) { return '<div class="sub">' + tit + '</div><input id="' + id + '" list="' + id + 'L" autocomplete="off" placeholder="' + ph + '" value="' + esc(val) + '" style="width:100%">' + dl(id + 'L', lista); }
+    var inc = ['FOB', 'EXW', 'FCA', 'CIF', 'CFR', 'CIP', 'DAP', 'DDP'].map(function (x) { return { nombre: x }; });
+    var h = cabComex('') + '<div style="font-size:18px;font-weight:800;margin:4px 2px 2px">Nueva orden de pedido</div>' +
+      '<div class="ped-sub" style="margin:0 2px 6px">Queda pendiente hasta que alguien con permiso la apruebe; al aprobarla se crea la operación.</div>' +
+      '<div style="' + OR_REC + '">' + combo('ordImp', c.imps, 'Importadora', f.imp, 'Escribí para buscar…') + combo('ordProv', c.provs, 'Proveedor del exterior', f.prov, 'Escribí para buscar…') +
+      combo('ordTr', c.trs, 'Trader (si no hay, dejalo vacío)', f.tr, 'Escribí para buscar…') + combo('ordInc', inc, 'Condición de venta', f.inc, 'FOB, EXW…') + '</div>' +
+      '<div style="font-size:15px;font-weight:800;margin:10px 2px 0">Productos</div>';
+    f.items.forEach(function (it, n) {
+      h += '<div style="' + OR_REC + '"><div style="display:flex;align-items:center;gap:8px"><b style="flex:1">Producto ' + (n + 1) + '</b>' + (f.items.length > 1 ? tachoBtn('IMP.ordItemQuitar(' + n + ')', 'Quitar este producto') : '') + '</div>' +
+        '<div class="sub">Descripción</div><input id="ordDet' + n + '" value="' + esc(it.detalle) + '" placeholder="Ej.: Camperas de abrigo" style="width:100%">' +
+        '<div class="sub">Código (opcional)</div><input id="ordCod' + n + '" value="' + esc(it.codigo) + '" style="width:100%">' +
+        '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px"><div><div class="sub">Cantidad</div><input id="ordCan' + n + '" type="number" inputmode="decimal" step="any" min="0" value="' + esc(it.cantidad) + '" oninput="IMP.ordTot()" style="width:100%"></div>' +
+        '<div><div class="sub">Precio unit. (USD)</div><input id="ordPre' + n + '" type="number" inputmode="decimal" step="any" min="0" value="' + esc(it.precio) + '" oninput="IMP.ordTot()" style="width:100%"></div></div></div>';
+    });
+    h += '<button class="btn sec" style="width:100%;margin:2px 0 8px" onclick="IMP.ordItemMas()">＋ Agregar otro producto</button>' +
+      '<div id="ordTotal" class="ped-sub" style="font-weight:700;margin:0 2px 6px"></div>' +
+      '<div style="' + OR_REC + '"><div id="ordEstBox"><div class="sub" style="margin-top:0">Importe estimado (USD), si todavía no hay precios</div><input id="ordEst" type="number" inputmode="decimal" step="any" min="0" value="' + esc(f.estimado) + '" style="width:100%"></div>' +
+      '<div class="sub">Proforma (opcional)</div>' +
+      (f.archivo ? '<div style="display:flex;align-items:center;gap:8px"><span style="flex:1;min-width:0;overflow-wrap:anywhere">' + esc(f.archivo.name) + '</span><button class="chip" style="text-transform:none" onclick="IMP.ordArchivo(null)">Quitar</button></div>'
+                 : '<input id="ordFile" type="file" accept=".pdf,.xlsx,.xls,.jpg,.jpeg,.png" onchange="IMP.ordArchivo(this.files[0])" style="width:100%">') +
+      '<div class="sub">Comentario para quien aprueba</div><textarea id="ordCom" rows="2" style="width:100%">' + esc(f.com) + '</textarea></div>' +
+      '<div class="acciones" style="margin-top:12px"><button class="btn" onclick="IMP.ordGuardar(this)">Guardar orden</button><button class="btn sec" onclick="IMP.ord()">Cancelar</button></div><div class="ped-msg" id="ordMsg"></div>';
+    $('vImport').innerHTML = h;
+    ordTot();
+  }
+  function ordArchivo(file) { ordLeer(); OR.f.archivo = file || null; ordForm(); }
+  function ordItemMas() { ordLeer(); OR.f.items.push({ codigo: '', detalle: '', cantidad: '1', precio: '' }); ordForm(); var d = $('ordDet' + (OR.f.items.length - 1)); if (d) d.focus(); }
+  function ordItemQuitar(n) { ordLeer(); OR.f.items.splice(n, 1); ordForm(); }
+  function ordIdDe(lista, nombre) { var k = norm(nombre).trim(), r = lista.filter(function (x) { return norm(x.nombre).trim() === k; })[0]; return r ? r.id : null; }
+  function ordGuardar(btn) {
+    ordLeer(); var f = OR.f, c = OR.cat, msg = $('ordMsg');
+    var imp = ordIdDe(c.imps, f.imp), prov = ordIdDe(c.provs, f.prov), tr = f.tr.trim() ? ordIdDe(c.trs, f.tr) : null;
+    if (!imp) { msg.textContent = 'Elegí la importadora de la lista'; return; }
+    if (!prov) { msg.textContent = 'Elegí el proveedor de la lista'; return; }
+    if (f.tr.trim() && !tr) { msg.textContent = 'Elegí el trader de la lista o dejalo vacío'; return; }
+    var its = f.items.filter(function (i) { return i.detalle.trim(); });
+    if (!its.length) { msg.textContent = 'Cargá al menos un producto con su descripción'; return; }
+    if (its.some(function (i) { return !(Number(i.cantidad) > 0); })) { msg.textContent = 'Cada producto necesita una cantidad mayor a cero'; return; }
+    var total = 0; its.forEach(function (i) { total += Number(i.cantidad) * Number(i.precio || 0); });
+    btn.disabled = true; msg.textContent = 'Guardando…';
+    var id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()), ruta = null, subida = Promise.resolve();
+    if (f.archivo) {
+      ruta = 'ordenes/' + id + '/' + f.archivo.name.replace(/[^A-Za-z0-9._-]+/g, '_');
+      subida = f.archivo.arrayBuffer().then(function (b) { return subir(ruta, b, f.archivo.type || 'application/octet-stream'); });
+    }
+    subida.then(function () {
+      return rest('ordenes_pedido', { metodo: 'POST', cuerpo: { id: id, importador_id: imp, proveedor_id: prov, trader_id: tr, incoterm: f.inc.trim() || null,
+        importe_estimado: total > 0 ? null : (Number(f.estimado) > 0 ? Number(f.estimado) : null), comentario: f.com.trim() || null, proforma_path: ruta } });
+    }).then(function () {
+      return rest('ordenes_pedido_items', { metodo: 'POST', cuerpo: its.map(function (i, n) { return { orden_id: id, linea: n + 1, codigo: i.codigo.trim() || null, detalle: i.detalle.trim(), cantidad: Number(i.cantidad), precio_unit: Number(i.precio || 0) }; }) })
+        .catch(function (e) { return rest('ordenes_pedido?id=eq.' + id, { metodo: 'DELETE' }).catch(function () {}).then(function () { throw e; }); });
+    }).then(function () { OR.f = null; OR.est = 'pendiente'; toast('Orden guardada: queda pendiente de aprobación'); return ord(); })
+      .catch(function (e) { btn.disabled = false; msg.textContent = 'No se pudo guardar: ' + (e.message || e); });
+  }
+
+  return { ord: ord, ordEstado: ordEstado, ordBuscar: ordBuscar, ordAbrir: ordAbrir, ordProforma: ordProforma, ordAprobar: ordAprobar, ordRechazarPedir: ordRechazarPedir, ordRechazar: ordRechazar, ordEliminar: ordEliminar, ordNueva: ordNueva, ordTot: ordTot, ordArchivo: ordArchivo, ordItemMas: ordItemMas, ordItemQuitar: ordItemQuitar, ordGuardar: ordGuardar,
+           esAdmin: esAdmin, accesosLista: accesosLista, accesoAsignar: accesoAsignar, accesoQuitar: accesoQuitar, token: function () { return Promise.resolve(pendiente).then(acceso); }, uid: function () { return ses && ses.uid; },
            factOk: factOk, aut: aut, prov: prov, provBuscar: provBuscar, provEst: provEst, provGrupo: provGrupo, pfInput: pfInput, pfActualizar: pfActualizar, archSubir: archSubir, pext: pext, provOrdAbrir: provOrdAbrir, provVista: provVista, provOrdBuscar: provOrdBuscar, provNueva: provNueva, provNuevaOp: provNuevaOp, provNuevaElegir: provNuevaElegir, provNuevaGuardar: provNuevaGuardar, pextBuscar: pextBuscar, pextEditar: pextEditar, pextCompartir: pextCompartir, pextGuardar: pextGuardar, pextPintar: pextPintar, provSel: provSel, provPago: provPago, provFecha: provFecha, provAnular: provAnular, provPintar: provPintar, provLimpiar: provLimpiar, provConfirmar: provConfirmar, provOrdenPdf: provOrdenPdf, provPdfMandar: provPdfMandar, calc: calc, calcTecla: calcTecla, calcCot: calcCot, calcCV: calcCV, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacVer: nacVer, afMail: afMail, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,

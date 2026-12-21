@@ -7,6 +7,8 @@
  *   ARCHIVOS_TOKEN   token de archivos-drive (secretos_integracion, nombre 'archivos_app')
  *   FECHAS_TOKEN     token de fechas-transporte (secretos_integracion, nombre 'fechas_transporte')
  *   DESP_TOKEN       token de mail-despachante (secretos_integracion, nombre 'mail_despachante')
+ *   AVISOS_TOKEN     token de avisos-ordenes (secretos_integracion, nombre 'avisos_ordenes')
+ *   ONESIGNAL_APP_ID y ONESIGNAL_REST_KEY (los mismos de avisarPlazos): para el aviso al celular de las órdenes de pedido nuevas
  *   Regla: cada función tiene su propio token; un token nuevo para cada integración nueva.
  *   FACTURAS_URL     https://grxseblrkyrholsrqxbq.supabase.co/functions/v1/facturas-mail
  *   UNIDAD_ID        0AJ0uNIIhM-mUUk9PVA   (unidad compartida Importaciones)
@@ -227,6 +229,7 @@ function ciclo() {
     [procesarFacturas, guardarComprobantes, guardarArchivosApp].forEach(function (fn) { try { fn(); } catch (e) { errores.push(fn.name + ': ' + e); } });
     try { enviarFacturasDespachante(); } catch (e) { Logger.log('enviarFacturasDespachante: ' + e); }
     try { fechasTransporte(); } catch (e) { Logger.log('fechasTransporte: ' + e); }
+    try { avisarOrdenes(); } catch (e) { errores.push('avisarOrdenes: ' + e); }
   } finally { lock.releaseLock(); }
   if (errores.length) throw new Error(errores.join(' | '));
 }
@@ -235,6 +238,29 @@ function ciclo() {
 function avisarPlazos() {
   var r = llamar_({ accion: 'plazos' });
   if (r && r.avisos && r.avisos.length) enviarPush_(r.avisos, r.destinatarios);
+}
+// Órdenes de pedido nuevas: aviso al celular de quien aprueba. El servidor dice qué órdenes faltan avisar; solo se marcan si el aviso salió bien.
+function avisarOrdenes() {
+  var url = prop_('FACTURAS_URL').replace('facturas-mail', 'avisos-ordenes');
+  var pedir = function (cuerpo) {
+    cuerpo.token = tok_('AVISOS_TOKEN');
+    var r = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: JSON.stringify(cuerpo), muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error('avisos-ordenes ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 200));
+    return JSON.parse(r.getContentText());
+  };
+  var r = pedir({ accion: 'pendientes' });
+  if (!r.avisos || !r.avisos.length) return;
+  var appId = prop_('ONESIGNAL_APP_ID'), key = prop_('ONESIGNAL_REST_KEY');
+  if (!appId || !key) throw new Error('Faltan ONESIGNAL_APP_ID y ONESIGNAL_REST_KEY en las propiedades del script');
+  if (!r.destinatarios || !r.destinatarios.length) throw new Error('No hay a quién avisar: nadie tiene el permiso de aprobar órdenes');
+  var hechas = [];
+  r.avisos.forEach(function (a) {
+    var x = UrlFetchApp.fetch('https://api.onesignal.com/notifications', { method: 'post', contentType: 'application/json', headers: { Authorization: 'Key ' + key },
+      payload: JSON.stringify({ app_id: appId, target_channel: 'push', include_aliases: { external_id: r.destinatarios }, headings: { en: a.titulo, es: a.titulo }, contents: { en: a.texto, es: a.texto } }), muteHttpExceptions: true });
+    if (x.getResponseCode() === 200) hechas.push(a.id); else Logger.log('OneSignal ' + x.getResponseCode() + ' para ' + a.clave + ': ' + x.getContentText().slice(0, 200));
+  });
+  if (hechas.length) pedir({ accion: 'marcar', ids: hechas });
+  if (hechas.length < r.avisos.length) throw new Error('No salió el aviso de ' + (r.avisos.length - hechas.length) + ' orden(es); se reintenta en el próximo ciclo');
 }
 function instalarTriggerPlazos() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'avisarPlazos') ScriptApp.deleteTrigger(t); });
