@@ -1466,8 +1466,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       var grupos = {}, orden = [];
       l.forEach(function (x) { var k = x.carpeta || ''; if (!grupos[k]) { grupos[k] = []; orden.push(k); } grupos[k].push(x); });
       var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno)) + ((o.pedido || {}).proveedor ? ' · ' + esc(o.pedido.proveedor.nombre) : '') + ' · archivos' + CRUZ + '</h2>' + pestanas(id, 'arch');
-      if (o.drive_folder_url) h += '<div class="acciones"><a class="btn sec" style="text-decoration:none;text-align:center" href="' + esc(o.drive_folder_url) + '" target="_blank" rel="noopener">📁 Abrir la carpeta en Drive</a></div>' +
-        '<div class="ped-sub">' + (o.drive_sync_en ? 'Actualizado el ' + esc(new Date(o.drive_sync_en).toLocaleString('es-AR')) + ' · se actualiza solo cada 15 minutos.' : '') + '</div>';
+      if (o.drive_folder_url) h += '<div class="ped-sub">' + (o.drive_sync_en ? 'Actualizado el ' + esc(new Date(o.drive_sync_en).toLocaleString('es-AR')) + ' · se actualiza solo cada 15 minutos.' : '') + '</div>';
       if (can('imp.archivos')) h += '<div class="acciones"><button class="btn" onclick="IMP.archSubir(\'' + id + '\')">＋ Subir documento</button></div>' +
         '<div class="ped-sub">Se guarda en Supabase y se copia a la carpeta de la operación en Drive en los próximos minutos.</div>';
       if (cola.length) h += '<div class="sub">Subiendo a Drive (' + cola.length + ')</div>' + cola.map(function (x) {
@@ -1477,7 +1476,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
         'Esta operación todavía no tiene N° de OP: cuando lo tenga, se busca su carpeta en Drive.')) + '</div>';
       orden.forEach(function (k) {
         h += '<div class="sub">' + (k ? '📁 ' + esc(k) : 'Carpeta principal') + ' (' + grupos[k].length + ')</div>' + grupos[k].map(function (x) {
-          return '<a href="' + esc(x.drive_url) + '" target="_blank" rel="noopener" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);color:inherit;text-decoration:none">' +
+          return '<a href="#" onclick="IMP.docAbrir(\'documentos\',\'' + x.id + '\');return false" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);color:inherit;text-decoration:none">' +
             '<span style="font-size:22px">' + icono(x.mime) + '</span><span style="flex:1;min-width:0"><span style="display:block;word-break:break-word">' + esc(x.nombre) + '</span>' +
             '<span class="ped-sub" style="display:block">' + (x.modificado_en ? esc(new Date(x.modificado_en).toLocaleDateString('es-AR')) : '') + (x.tamano ? ' · ' + tam(x.tamano) : '') + '</span></span></a>';
         }).join('');
@@ -1509,6 +1508,31 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       var m = {}; (Array.isArray(l) ? l : []).forEach(function (x) { if (x.signedURL) m[x.path] = CONFIG.supabase_url + '/storage/v1' + x.signedURL; });
       return m;
     }).catch(function () { return {}; });
+  }
+  /** Trae un archivo de Drive a través de la app (quien lo mira no necesita acceso al Drive) y lo muestra con opción de descargar. */
+  function docAbrir(tabla, id) {
+    toast('Abriendo…');
+    acceso().then(function (tok) {
+      return fetch(CONFIG.supabase_url + '/functions/v1/drive-descargar', { method: 'POST',
+        headers: { apikey: CONFIG.supabase_key, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ tabla: tabla, id: id }) });
+    }).then(function (r) {
+      if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.error || 'No pude abrir el archivo'); });
+      var nom = decodeURIComponent(r.headers.get('X-Nombre') || 'archivo'), mime = r.headers.get('X-Mime') || '';
+      return r.blob().then(function (b) { docVisor(new Blob([b], { type: mime || b.type }), nom, mime || b.type); });
+    }).catch(function (e) { toast(e.message || e); });
+  }
+  function docVisor(blob, nombre, mime) {
+    var u = URL.createObjectURL(blob), v = document.createElement('div'), img = /^image\//.test(mime), pdf = /pdf/i.test(mime);
+    var cerrar = function () { URL.revokeObjectURL(u); if (v.parentNode) v.parentNode.removeChild(v); };
+    v.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:99;display:flex;flex-direction:column;padding:10px;gap:8px';
+    var bs = 'style="background:#fff;color:#1E3A5F;border-radius:8px;padding:8px 12px;text-decoration:none;font-size:14px;border:0"';
+    v.innerHTML = '<div style="display:flex;gap:8px;align-items:center;color:#fff"><span style="flex:1;min-width:0;word-break:break-word;font-size:14px">' + esc(nombre) + '</span>' +
+      '<a ' + bs + ' href="' + u + '" download="' + esc(nombre) + '">Descargar</a>' + (pdf ? '<a ' + bs + ' href="' + u + '" target="_blank" rel="noopener">Abrir</a>' : '') + '<button ' + bs + ' id="docCerrar">Cerrar</button></div>' +
+      '<div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center">' +
+      (img ? '<img src="' + u + '" style="max-width:100%;max-height:100%;border-radius:8px">' : pdf ? '<iframe src="' + u + '" style="width:100%;height:100%;border:0;background:#fff;border-radius:8px"></iframe>' :
+      '<div style="color:#fff;text-align:center;padding:20px">Este tipo de archivo no se puede ver acá. Tocá <b>Descargar</b>.</div>') + '</div>';
+    document.body.appendChild(v);
+    v.querySelector('#docCerrar').onclick = cerrar;
   }
   function ver(src) {
     var v = document.createElement('div');
@@ -2783,7 +2807,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var h = '<div style="' + rec + ';border-color:#e0a030"><div style="' + tit + ';color:#b7791f">Despachos por confirmar (' + DPEND.length + ')</div>';
     DPEND.forEach(function (d) {
       var id = d.id;
-      h += '<div style="border-top:1px solid var(--line,#d5deea);padding:8px 0"><b>' + esc(d.numero) + '</b>' + (d.drive_url ? ' · <a href="' + esc(d.drive_url) + '" target="_blank" rel="noopener">PDF</a>' : '') + '</div>';
+      h += '<div style="border-top:1px solid var(--line,#d5deea);padding:8px 0"><b>' + esc(d.numero) + '</b>' + (d.drive_url || d.drive_file_id ? ' · <a href="#" onclick="IMP.docAbrir(\'despachos_pendientes\',\'' + d.id + '\');return false">PDF</a>' : '') + '</div>';
       (d.avisos || []).forEach(function (a) { h += '<div class="ped-sub" style="color:#b7791f">⚠ ' + esc(a) + '</div>'; });
       h += '<div class="ped-sub">' + esc(fecha(d.fecha_oficializacion)) + (d.canal ? ' · canal ' + esc(d.canal) : '') + (d.importador ? ' · ' + esc(d.importador) : '') + (d.trader_txt ? ' · ' + esc(d.trader_txt) : '') + '</div>' +
         '<div class="ped-sub">' + esc(d.cond_venta || '') + ' FOB <b>' + fmt(d.fob_usd) + '</b> USD' + (d.flete_usd ? ' · flete ' + fmt(d.flete_usd) : '') + (d.total_usd != null ? ' · tributos <b>' + fmt(d.total_usd) + '</b> USD' : '') + '</div>';
@@ -2817,7 +2841,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var h = '<div style="' + rec + ';border-color:#e0a030"><div style="' + tit + ';color:#b7791f">Facturas por confirmar (' + CJ.fpend.length + ')</div>';
     CJ.fpend.forEach(function (f) {
       var id = f.id;
-      h += '<div style="border-top:1px solid var(--line,#d5deea);padding:8px 0"><b>' + esc(f.descripcion || f.clave) + '</b>' + (f.drive_url ? ' · <a href="' + esc(f.drive_url) + '" target="_blank" rel="noopener">PDF</a>' : '') + '</div>';
+      h += '<div style="border-top:1px solid var(--line,#d5deea);padding:8px 0"><b>' + esc(f.descripcion || f.clave) + '</b>' + (f.drive_url || f.drive_file_id ? ' · <a href="#" onclick="IMP.docAbrir(\'facturas_pendientes\',\'' + f.id + '\');return false">PDF</a>' : '') + '</div>';
       (f.avisos || []).forEach(function (a) { h += '<div class="ped-sub" style="color:#b7791f">⚠ ' + esc(a) + '</div>'; });
       h += cb('fpo_' + id, pendOpsD(), f.operacion_id) +
         '<select id="fpg_' + id + '" ' + inp + '>' + G.map(function (g) { return '<option value="' + g[0] + '"' + (g[0] === f.grupo ? ' selected' : '') + '>' + g[1] + '</option>'; }).join('') + '</select>' +
@@ -3352,7 +3376,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   }
   function ord() {
     E.sol = 'ord'; $('vImport').innerHTML = '<div class="vacio">Cargando órdenes de pedido…</div>';
-    return rest('ordenes_pedido?select=*,importador:importadores(nombre),proveedor:proveedores(nombre),trader:traders(nombre),items:ordenes_pedido_items(id,linea,codigo,detalle,cantidad,precio_unit)&order=creado_en.desc&limit=400')
+    return rest('ordenes_pedido?select=*,importador:importadores(nombre),proveedor:proveedores(nombre),trader:traders(nombre),items:ordenes_pedido_items(id,linea,codigo,detalle,cantidad,precio_unit,curva)&order=creado_en.desc&limit=400')
       .then(function (l) { OR.lista = l || []; ordPintar(); })
       .catch(function (e) { $('vImport').innerHTML = cabComex('') + '<div class="vacio">No pude cargar las órdenes: ' + esc(e.message || e) + '</div>'; });
   }
@@ -3392,12 +3416,12 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
         h += '<div style="margin-top:8px;border-top:1px solid var(--line,#d5deea);padding-top:8px" onclick="event.stopPropagation()"><div class="sub" style="margin:0 0 4px">Productos (' + its.length + ')</div>' +
           its.map(function (i) {
             return '<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-top:1px dashed var(--line,#d5deea)"><div style="min-width:0"><b style="font-size:14px">' + esc(i.detalle) + '</b>' +
-              '<div class="ped-sub" style="margin:0">' + (i.codigo ? esc(i.codigo) + ' · ' : '') + fmt(i.cantidad).replace(/,00$/, '') + ' u.' + (Number(i.precio_unit) > 0 ? ' × USD ' + fmt(i.precio_unit) : '') + '</div></div>' +
+              '<div class="ped-sub" style="margin:0">' + (i.codigo ? esc(i.codigo) + ' · ' : '') + fmt(i.cantidad).replace(/,00$/, '') + ' u.' + (Number(i.precio_unit) > 0 ? ' × USD ' + fmt(i.precio_unit) : '') + '</div>' + cvLectura(i.curva) + '</div>' +
               (Number(i.precio_unit) > 0 ? '<span style="white-space:nowrap;font-size:14px">' + fmt(Number(i.cantidad) * Number(i.precio_unit)) + '</span>' : '') + '</div>';
           }).join('') +
           (its.some(function (i) { return Number(i.precio_unit) > 0; }) ? '' : '<div class="ped-sub">Importe estimado cargado a mano: USD ' + fmt(o.importe_estimado || 0) + '</div>') +
           (o.comentario ? '<div class="sub" style="margin:8px 0 2px">Comentario</div><div class="ped-sub" style="white-space:pre-wrap;margin:0">' + esc(o.comentario) + '</div>' : '') +
-          (o.proforma_path ? '<div style="margin-top:8px"><button class="btn sec" style="padding:6px 12px" onclick="IMP.ordProforma(\'' + o.id + '\')">Ver proforma</button></div>' : '');
+          '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn sec" style="padding:6px 12px" onclick="IMP.ordPdf(\'' + o.id + '\')">Imprimir PDF</button>' + (o.proforma_path ? '<button class="btn sec" style="padding:6px 12px" onclick="IMP.ordProforma(\'' + o.id + '\')">Ver proforma</button>' : '') + '</div>';
         if (o.estado === 'rechazada') h += '<div class="ped-msg" style="margin-top:8px">Rechazada por ' + esc(String(o.resuelto_por_mail || '').split('@')[0]) + ' el ' + fecha(String(o.resuelto_en || '').slice(0, 10)) + '. Motivo: ' + esc(o.motivo_rechazo || '—') + '</div>';
         if (o.estado === 'aprobada') h += '<div class="ped-sub" style="margin-top:8px">Aprobada por ' + esc(String(o.resuelto_por_mail || '').split('@')[0]) + ' el ' + fecha(String(o.resuelto_en || '').slice(0, 10)) + '.</div>' +
           (o.operacion_id ? '<div style="margin-top:6px"><button class="btn sec" style="padding:6px 12px" onclick="IMP.ficha(\'' + o.operacion_id + '\')">Ver la operación</button></div>' : '');
@@ -3451,13 +3475,13 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       .then(function (r) { OR.cat = { imps: r[0] || [], provs: r[1] || [], trs: r[2] || [] }; return OR.cat; });
   }
   function ordNueva() {
-    OR.f = { imp: '', prov: '', tr: '', inc: '', estimado: '', com: '', archivo: null, items: [{ codigo: '', detalle: '', cantidad: '1', precio: '' }] };
+    OR.f = { imp: '', prov: '', tr: '', inc: '', estimado: '', com: '', archivo: null, items: [{ codigo: '', detalle: '', cantidad: '1', precio: '', cv: null }] };
     ordCatalogo().then(function () { ordForm(); }).catch(function (e) { toast(e.message || e); });
   }
   function ordLeer() {
     var f = OR.f; if (!f || !$('ordImp')) return;
     f.imp = $('ordImp').value; f.prov = $('ordProv').value; f.tr = $('ordTr').value; f.inc = $('ordInc').value; f.estimado = $('ordEst').value; f.com = $('ordCom').value;
-    f.items.forEach(function (it, n) { it.detalle = $('ordDet' + n).value; it.codigo = $('ordCod' + n).value; it.cantidad = $('ordCan' + n).value; it.precio = $('ordPre' + n).value; });
+    f.items.forEach(function (it, n) { it.detalle = $('ordDet' + n).value; it.codigo = $('ordCod' + n).value; it.cantidad = $('ordCan' + n).value; it.precio = $('ordPre' + n).value; cvLeer(n, it); });
   }
   function ordTot() {
     var s = 0; OR.f.items.forEach(function (it, n) { s += Number($('ordCan' + n).value || 0) * Number($('ordPre' + n).value || 0); });
@@ -3478,7 +3502,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
         '<div class="sub">Descripción</div><input id="ordDet' + n + '" value="' + esc(it.detalle) + '" placeholder="Ej.: Camperas de abrigo" style="width:100%">' +
         '<div class="sub">Código (opcional)</div><input id="ordCod' + n + '" value="' + esc(it.codigo) + '" style="width:100%">' +
         '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px"><div><div class="sub">Cantidad</div><input id="ordCan' + n + '" type="number" inputmode="decimal" step="any" min="0" value="' + esc(it.cantidad) + '" oninput="IMP.ordTot()" style="width:100%"></div>' +
-        '<div><div class="sub">Precio unit. (USD)</div><input id="ordPre' + n + '" type="number" inputmode="decimal" step="any" min="0" value="' + esc(it.precio) + '" oninput="IMP.ordTot()" style="width:100%"></div></div></div>';
+        '<div><div class="sub">Precio unit. (USD)</div><input id="ordPre' + n + '" type="number" inputmode="decimal" step="any" min="0" value="' + esc(it.precio) + '" oninput="IMP.ordTot()" style="width:100%"></div></div>' + cvHtml(n, it) + '</div>';
     });
     h += '<button class="btn sec" style="width:100%;margin:2px 0 8px" onclick="IMP.ordItemMas()">＋ Agregar otro producto</button>' +
       '<div id="ordTotal" class="ped-sub" style="font-weight:700;margin:0 2px 6px"></div>' +
@@ -3490,9 +3514,10 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       '<div class="acciones" style="margin-top:12px"><button class="btn" onclick="IMP.ordGuardar(this)">Guardar orden</button><button class="btn sec" onclick="IMP.ord()">Cancelar</button></div><div class="ped-msg" id="ordMsg"></div>';
     $('vImport').innerHTML = h;
     ordTot();
+    f.items.forEach(function (it, n) { if (it.cv) ordCvCalc(n); });
   }
   function ordArchivo(file) { ordLeer(); OR.f.archivo = file || null; ordForm(); }
-  function ordItemMas() { ordLeer(); OR.f.items.push({ codigo: '', detalle: '', cantidad: '1', precio: '' }); ordForm(); var d = $('ordDet' + (OR.f.items.length - 1)); if (d) d.focus(); }
+  function ordItemMas() { ordLeer(); OR.f.items.push({ codigo: '', detalle: '', cantidad: '1', precio: '', cv: null }); ordForm(); var d = $('ordDet' + (OR.f.items.length - 1)); if (d) d.focus(); }
   function ordItemQuitar(n) { ordLeer(); OR.f.items.splice(n, 1); ordForm(); }
   function ordGuardar(btn) {
     ordLeer(); var f = OR.f, c = OR.cat, msg = $('ordMsg');
@@ -3502,6 +3527,8 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var its = f.items.filter(function (i) { return i.detalle.trim(); });
     if (!its.length) { msg.textContent = 'Cargá al menos un producto con su descripción'; return; }
     if (its.some(function (i) { return !(Number(i.cantidad) > 0); })) { msg.textContent = 'Cada producto necesita una cantidad mayor a cero'; return; }
+    var cvErr = ''; its.forEach(function (i, n) { var q = i.cv ? cvPayload(i.cv) : null; if (q && q.err && !cvErr) cvErr = 'Producto ' + (n + 1) + ': ' + q.err; });
+    if (cvErr) { msg.textContent = cvErr; return; }
     var total = 0; its.forEach(function (i) { total += Number(i.cantidad) * Number(i.precio || 0); });
     btn.disabled = true; msg.textContent = 'Guardando…';
     var id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()), ruta = null, subida = Promise.resolve();
@@ -3513,13 +3540,176 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       return rest('ordenes_pedido', { metodo: 'POST', cuerpo: { id: id, importador_id: imp, proveedor_id: prov, trader_id: tr, incoterm: f.inc || null,
         importe_estimado: total > 0 ? null : (Number(f.estimado) > 0 ? Number(f.estimado) : null), comentario: f.com.trim() || null, proforma_path: ruta } });
     }).then(function () {
-      return rest('ordenes_pedido_items', { metodo: 'POST', cuerpo: its.map(function (i, n) { return { orden_id: id, linea: n + 1, codigo: i.codigo.trim() || null, detalle: i.detalle.trim(), cantidad: Number(i.cantidad), precio_unit: Number(i.precio || 0) }; }) })
+      return rest('ordenes_pedido_items', { metodo: 'POST', cuerpo: its.map(function (i, n) { return { orden_id: id, linea: n + 1, codigo: i.codigo.trim() || null, detalle: i.detalle.trim(), cantidad: Number(i.cantidad), precio_unit: Number(i.precio || 0), curva: i.cv ? cvPayload(i.cv) : null }; }) })
         .catch(function (e) { return rest('ordenes_pedido?id=eq.' + id, { metodo: 'DELETE' }).catch(function () {}).then(function () { throw e; }); });
     }).then(function () { OR.f = null; OR.est = 'pendiente'; toast('Orden guardada: queda pendiente de aprobación'); return ord(); })
       .catch(function (e) { btn.disabled = false; msg.textContent = 'No se pudo guardar: ' + (e.message || e); });
   }
 
-  return { bcraAl: bcraAl, actualizar: actualizar, ord: ord, ordEstado: ordEstado, ordBuscar: ordBuscar, ordAbrir: ordAbrir, ordProforma: ordProforma, ordAprobar: ordAprobar, ordRechazarPedir: ordRechazarPedir, ordRechazar: ordRechazar, ordEliminar: ordEliminar, ordNueva: ordNueva, ordTot: ordTot, ordArchivo: ordArchivo, ordItemMas: ordItemMas, ordItemQuitar: ordItemQuitar, ordGuardar: ordGuardar,
+  // ---- curva de talles y colores de cada producto de la orden (informativa: los cálculos se hacen sobre la PI final)
+  var CV_TALLES = ['S', 'M', 'L', 'XL'];
+  function cvNuevo() { var c = CV_TALLES.map(function () { return ''; }); return { modo: 'cant', talles: CV_TALLES.slice(), prop: '', colores: [{ n: '', c: c, t: '' }] }; }
+  function cvTotal(cv) { var s = 0; cv.colores.forEach(function (co) { co.c.forEach(function (v) { s += Number(v) || 0; }); }); return s; }
+  function cvPartes(txt) { return String(txt || '').split(/[^0-9.,]+/).filter(function (x) { return x !== ''; }).map(function (x) { return Number(x.replace(',', '.')) || 0; }); }
+  function cvDistribuir(T, w) {
+    var s = 0, r = [], f = [], u = 0, i; w.forEach(function (x) { s += x; });
+    if (!(s > 0) || !(T > 0)) return w.map(function () { return 0; });
+    w.forEach(function (x, j) { var v = T * x / s, b = Math.floor(v + 1e-9); r.push(b); u += b; f.push({ j: j, d: v - b }); });
+    f.sort(function (a, b) { return b.d - a.d; });
+    for (i = 0; i < T - u && i < f.length; i++) r[f[i].j]++;
+    return r;
+  }
+  function cvLeer(n, it) {
+    var cv = it.cv; if (!cv) return;
+    cv.talles = cv.talles.map(function (t, j) { var e = $('ordTal' + n + '_' + j); return e ? e.value : t; });
+    var pr = $('ordPr' + n); if (pr) cv.prop = pr.value;
+    cv.colores.forEach(function (co, k) {
+      var e = $('ordCn' + n + '_' + k); if (e) co.n = e.value;
+      co.c = cv.talles.map(function (t, j) { var x = $('ordCc' + n + '_' + k + '_' + j); return x ? x.value : (co.c[j] == null ? '' : co.c[j]); });
+      var t = $('ordCt' + n + '_' + k); if (t) co.t = t.value;
+    });
+  }
+  function cvPayload(cv) {
+    var tl = cv.talles.map(function (t) { return String(t).trim(); }), cols = [], err = '';
+    cv.colores.forEach(function (co) {
+      var c = co.c.map(function (v) { return Math.max(0, Math.round(Number(v) || 0)); }), s = 0; c.forEach(function (v) { s += v; });
+      if (s <= 0) return;
+      if (!String(co.n).trim()) err = 'poné el nombre de cada color que tenga cantidades';
+      cols.push({ n: String(co.n).trim(), c: c });
+    });
+    if (!cols.length) return null;
+    tl.forEach(function (t, j) { if (!t && cols.some(function (c) { return c.c[j] > 0; })) err = 'poné el nombre de cada talle que tenga cantidades'; });
+    if (err) return { err: err };
+    return { talles: tl, colores: cols, prop: cv.modo === 'prop' ? String(cv.prop).trim() : '' };
+  }
+  function cvHtml(n, it) {
+    var cv = it.cv, ch = 'text-transform:none;font-size:13px', on = ';background:var(--accent,#3f5a80);color:#fff', cs = 'width:54px;padding:6px 4px;text-align:center', prop = cv && cv.modo === 'prop';
+    if (!cv) return '<button type="button" class="chip" style="' + ch + ';margin-top:10px" onclick="IMP.ordCvAbrir(' + n + ')">＋ Curva de talles y colores</button>';
+    var h = '<div style="margin-top:12px;border-top:1px dashed var(--line,#d5deea);padding-top:8px"><div style="display:flex;align-items:center;gap:8px"><b style="flex:1;font-size:14px">Curva de talles y colores</b>' + tachoBtn('IMP.ordCvQuitar(' + n + ')', 'Quitar la curva') + '</div>' +
+      '<div style="display:flex;gap:6px;margin:6px 0"><button type="button" class="chip" style="' + ch + (prop ? '' : on) + '" onclick="IMP.ordCvModo(' + n + ',\'cant\')">Cantidad por talle</button><button type="button" class="chip" style="' + ch + (prop ? on : '') + '" onclick="IMP.ordCvModo(' + n + ',\'prop\')">Por proporción</button></div>';
+    if (prop) h += '<div class="sub" style="margin-top:0">Proporción de talles, en el orden de la tabla</div><input id="ordPr' + n + '" value="' + esc(cv.prop) + '" placeholder="Ej.: 1-2-2-1" oninput="IMP.ordCvCalc(' + n + ')" style="width:100%"><div id="ordPrMsg' + n + '" class="ped-sub" style="color:#8E3B46;margin:2px 0 0"></div><div class="ped-sub" style="margin:2px 0 0">Poné el total de cada color y se reparte por talle.</div>';
+    h += '<div style="overflow-x:auto;margin-top:6px"><table style="border-collapse:collapse;font-size:13px"><tr><td style="padding:2px 4px 2px 0;color:var(--muted,#6b7a90)">Color</td>';
+    cv.talles.forEach(function (t, j) {
+      h += '<td style="padding:2px;text-align:center"><input id="ordTal' + n + '_' + j + '" value="' + esc(t) + '" placeholder="Talle" style="' + cs + ';font-weight:700"><div style="line-height:1">' + (cv.talles.length > 1 ? '<button type="button" aria-label="Quitar el talle" onclick="IMP.ordCvTalleQ(' + n + ',' + j + ')" style="background:none;border:0;color:#e5484d;padding:2px 8px;cursor:pointer;font-size:12px">✕</button>' : '') + '</div></td>';
+    });
+    h += '<td style="padding:2px 0 2px 4px;text-align:right;color:var(--muted,#6b7a90)">Total</td></tr>';
+    cv.colores.forEach(function (co, k) {
+      h += '<tr><td style="padding:2px 4px 2px 0"><input id="ordCn' + n + '_' + k + '" value="' + esc(co.n) + '" placeholder="Color" style="width:92px;padding:6px"></td>';
+      cv.talles.forEach(function (t, j) {
+        h += '<td style="padding:2px"><input id="ordCc' + n + '_' + k + '_' + j + '" type="text" inputmode="numeric" value="' + esc(co.c[j] == null ? '' : co.c[j]) + '"' + (prop ? ' readonly style="' + cs + ';background:var(--card-2,#eaf2fc)"' : ' oninput="IMP.ordCvCalc(' + n + ')" style="' + cs + '"') + '></td>';
+      });
+      h += '<td style="padding:2px 0 2px 4px;text-align:right;white-space:nowrap">' + (prop ? '<input id="ordCt' + n + '_' + k + '" type="text" inputmode="numeric" value="' + esc(co.t) + '" placeholder="Total" oninput="IMP.ordCvCalc(' + n + ')" style="width:64px;padding:6px 4px;text-align:center">' : '<b id="ordRT' + n + '_' + k + '"></b>') +
+        (cv.colores.length > 1 ? tachoBtn('IMP.ordCvColorQ(' + n + ',' + k + ')', 'Quitar el color') : '') + '</td></tr>';
+    });
+    h += '<tr style="border-top:1px solid var(--line,#d5deea)"><td style="padding:4px 4px 2px 0;font-weight:700">Total</td>';
+    cv.talles.forEach(function (t, j) { h += '<td style="text-align:center"><b id="ordCT' + n + '_' + j + '"></b></td>'; });
+    h += '<td style="text-align:right;padding-left:4px"><b id="ordGT' + n + '"></b></td></tr></table></div>' +
+      '<div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="chip" style="' + ch + '" onclick="IMP.ordCvColor(' + n + ')">＋ Color</button><button type="button" class="chip" style="' + ch + '" onclick="IMP.ordCvTalle(' + n + ')">＋ Talle</button></div></div>';
+    return h;
+  }
+  function ordCvAbrir(n) { ordLeer(); OR.f.items[n].cv = cvNuevo(); ordForm(); }
+  function ordCvQuitar(n) { ordLeer(); var it = OR.f.items[n]; if (it.cv && cvTotal(it.cv) > 0 && !confirm('¿Quitar la curva de este producto? La cantidad queda como está.')) return; it.cv = null; ordForm(); }
+  function ordCvModo(n, m) {
+    ordLeer(); var cv = OR.f.items[n].cv; if (!cv || cv.modo === m) return;
+    if (m === 'prop') cv.colores.forEach(function (co) { var s = 0; co.c.forEach(function (v) { s += Number(v) || 0; }); co.t = s ? String(s) : ''; });
+    cv.modo = m; ordForm();
+  }
+  function ordCvColor(n) { ordLeer(); var cv = OR.f.items[n].cv; cv.colores.push({ n: '', c: cv.talles.map(function () { return ''; }), t: '' }); ordForm(); }
+  function ordCvColorQ(n, k) { ordLeer(); OR.f.items[n].cv.colores.splice(k, 1); ordForm(); }
+  function ordCvTalle(n) { ordLeer(); var cv = OR.f.items[n].cv; cv.talles.push(''); cv.colores.forEach(function (co) { co.c.push(''); }); ordForm(); }
+  function ordCvTalleQ(n, j) { ordLeer(); var cv = OR.f.items[n].cv; cv.talles.splice(j, 1); cv.colores.forEach(function (co) { co.c.splice(j, 1); }); ordForm(); }
+  function ordCvCalc(n) {
+    ordLeer(); var it = OR.f.items[n], cv = it && it.cv; if (!cv) return;
+    var msg = $('ordPrMsg' + n); if (msg) msg.textContent = '';
+    if (cv.modo === 'prop') {
+      var w = cvPartes(cv.prop);
+      if (w.length && w.length !== cv.talles.length) { if (msg) msg.textContent = 'La proporción tiene ' + w.length + ' partes y hay ' + cv.talles.length + ' talles'; }
+      else cv.colores.forEach(function (co, k) {
+        var r = w.length ? cvDistribuir(Number(String(co.t).replace(',', '.')) || 0, w) : cv.talles.map(function () { return 0; });
+        co.c = r.map(function (v, j) { var x = $('ordCc' + n + '_' + k + '_' + j); if (x) x.value = v ? v : ''; return v ? v : ''; });
+      });
+    }
+    var g = 0, ct = cv.talles.map(function () { return 0; });
+    cv.colores.forEach(function (co, k) {
+      var s = 0; co.c.forEach(function (v, j) { var q = Number(v) || 0; s += q; ct[j] += q; }); g += s;
+      var e = $('ordRT' + n + '_' + k); if (e) e.textContent = s || '';
+    });
+    ct.forEach(function (v, j) { var e = $('ordCT' + n + '_' + j); if (e) e.textContent = v || ''; });
+    var eg = $('ordGT' + n); if (eg) eg.textContent = g || '';
+    var can = $('ordCan' + n); if (can) { if (g > 0) { can.value = g; can.readOnly = true; can.title = 'Es la suma de la curva'; } else { can.readOnly = false; can.title = ''; } }
+    ordTot();
+  }
+  function cvLectura(cu) {
+    if (!cu || !cu.colores || !cu.colores.length) return '';
+    var gr = 'padding:1px 6px;text-align:right', mu = 'color:var(--muted,#6b7a90)', ct = cu.talles.map(function () { return 0; }), g = 0;
+    var h = '<div style="overflow-x:auto;margin:4px 0 2px"><table style="border-collapse:collapse;font-size:12px"><tr><td style="padding:1px 8px 1px 0;' + mu + '">Color</td>' +
+      cu.talles.map(function (t) { return '<td style="' + gr + ';' + mu + '">' + esc(t) + '</td>'; }).join('') + '<td style="' + gr + ';' + mu + '">Total</td></tr>';
+    cu.colores.forEach(function (co) {
+      var s = 0; h += '<tr><td style="padding:1px 8px 1px 0">' + esc(co.n) + '</td>';
+      co.c.forEach(function (v, j) { s += v; ct[j] += v; h += '<td style="' + gr + '">' + (v || '') + '</td>'; });
+      g += s; h += '<td style="' + gr + '"><b>' + s + '</b></td></tr>';
+    });
+    return h + '<tr style="border-top:1px solid var(--line,#d5deea)"><td style="padding:1px 8px 1px 0"><b>Total</b></td>' + ct.map(function (v) { return '<td style="' + gr + '"><b>' + v + '</b></td>'; }).join('') + '<td style="' + gr + '"><b>' + g + '</b></td></tr></table></div>';
+  }
+  // ---- PDF de una orden de pedido
+  function ordPdf(id) {
+    var o = OR.lista.filter(function (x) { return x.id === id; })[0]; if (!o) return;
+    toast('Generando el PDF…');
+    cargarModulo('pdf').then(function () {
+      var d = new window.jspdf.jsPDF({ unit: 'pt', format: 'a4' }), W = 595, M = 40, y = 50, its = (o.items || []).slice().sort(function (a, b) { return a.linea - b.linea; });
+      function salto(h) { if (y + h > 800) { d.addPage(); y = 50; } }
+      function t(x, yy, tx, b, sz, col, op) { d.setFont('helvetica', b ? 'bold' : 'normal'); d.setFontSize(sz || 10); d.setTextColor(col || 20, col ? col : 20, col ? col : 20); d.text(String(tx), x, yy, op || {}); }
+      var est = (OR_COL[o.estado] || OR_COL.pendiente)[2];
+      t(M, y, 'ORDEN DE PEDIDO ' + o.numero, true, 16); t(W - M, y, est, true, 11, null, { align: 'right' }); y += 8;
+      d.setDrawColor(30, 58, 95); d.setLineWidth(1.2); d.line(M, y, W - M, y); y += 20;
+      [['Importadora', (o.importador || {}).nombre], ['Proveedor', String((o.proveedor || {}).nombre || '').toUpperCase()], ['Trader', (o.trader || {}).nombre], ['Condición de venta', o.incoterm],
+       ['Cargó', String(o.creado_por_mail || '').split('@')[0]], ['Fecha de carga', fecha(String(o.creado_en).slice(0, 10))]].forEach(function (p) {
+        if (!p[1]) return; t(M, y, p[0] + ':', true, 10, 90); t(M + 120, y, p[1], false, 10); y += 15;
+      });
+      y += 8; t(M, y, 'PRODUCTOS', true, 11, 60); y += 6; d.setDrawColor(200, 208, 220); d.setLineWidth(0.5); d.line(M, y, W - M, y); y += 14;
+      var totalUsd = 0;
+      its.forEach(function (i, n) {
+        var cu = i.curva && i.curva.colores && i.curva.colores.length ? i.curva : null, nl = d.splitTextToSize((n + 1) + '. ' + i.detalle, W - 2 * M - 120);
+        salto(30 + nl.length * 12 + (cu ? 18 * (cu.colores.length + 2) : 0));
+        d.setFont('helvetica', 'bold'); d.setFontSize(10.5); d.setTextColor(20, 20, 20); d.text(nl, M, y);
+        var pu = Number(i.precio_unit) || 0, sub = pu * Number(i.cantidad || 0); totalUsd += sub;
+        if (pu > 0) t(W - M, y, 'USD ' + fmt(sub), true, 10.5, null, { align: 'right' });
+        y += nl.length * 12;
+        t(M + 14, y, (i.codigo ? 'Código ' + i.codigo + '  ·  ' : '') + fmt(i.cantidad).replace(/,00$/, '') + ' unidades' + (pu > 0 ? '  x  USD ' + fmt(pu) : ''), false, 9.5, 90); y += 8;
+        if (cu) {
+          y += 4; var cw = 110, tw = Math.min(46, (W - 2 * M - cw - 52 - 14) / cu.talles.length), x0 = M + 14, rh = 16, ct = cu.talles.map(function () { return 0; }), g = 0;
+          var fila = function (vals, neg, fill) {
+            if (fill) { d.setFillColor(fill[0], fill[1], fill[2]); d.rect(x0, y, cw + tw * cu.talles.length + 52, rh, 'F'); }
+            d.setDrawColor(200, 208, 220); d.rect(x0, y, cw + tw * cu.talles.length + 52, rh);
+            vals.forEach(function (v, c) { var xx = c === 0 ? x0 + 4 : x0 + cw + tw * (c - 1) + (c === vals.length - 1 ? 48 : tw - 4); t(xx, y + 11, v, neg, 9.5, null, c === 0 ? {} : { align: 'right' }); });
+            y += rh;
+          };
+          fila(['Color'].concat(cu.talles, ['Total']), true, [232, 238, 246]);
+          cu.colores.forEach(function (co) { var s = 0; co.c.forEach(function (v, j) { s += v; ct[j] += v; }); g += s; fila([co.n].concat(co.c.map(function (v) { return v || ''; }), [s]), false); });
+          fila(['Total'].concat(ct, [g]), true, [244, 246, 250]);
+        }
+        y += 12;
+      });
+      salto(60); d.setDrawColor(30, 58, 95); d.setLineWidth(1); d.line(M, y, W - M, y); y += 16;
+      var tot = totalUsd > 0 ? totalUsd : Number(o.importe_estimado || 0);
+      if (tot > 0) { t(M, y, totalUsd > 0 ? 'TOTAL' : 'IMPORTE ESTIMADO', true, 12); t(W - M, y, 'USD ' + fmt(tot), true, 12, null, { align: 'right' }); y += 20; }
+      if (o.comentario) { var cl = d.splitTextToSize(o.comentario, W - 2 * M); salto(20 + cl.length * 12); t(M, y, 'Comentario', true, 10, 90); y += 13; d.setFont('helvetica', 'normal'); d.setFontSize(10); d.setTextColor(20, 20, 20); d.text(cl, M, y); y += cl.length * 12 + 8; }
+      t(M, 820, 'Documento interno. Los cálculos de la operación se hacen sobre la PI final del proveedor.', false, 8, 120);
+      var b = d.output('blob'), nombre = 'orden-' + String(o.numero).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.pdf';
+      if (OR.pdf && OR.pdf.url) { try { URL.revokeObjectURL(OR.pdf.url); } catch (e) { /* nada */ } }
+      OR.pdf = { blob: b, nombre: nombre, url: URL.createObjectURL(b) };
+      $('hoja').innerHTML = '<h2 class="vt">PDF de ' + esc(o.numero) + CRUZ + '</h2><div style="font-weight:700;color:var(--ok,#2e9e5b)">PDF listo ✔</div><div class="ped-sub" style="margin:2px 0 8px">' + esc(nombre) + '</div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" style="text-decoration:none;text-align:center" href="' + OR.pdf.url + '" target="_blank" rel="noopener" download="' + esc(nombre) + '">Abrir / imprimir</a><button class="btn sec" onclick="IMP.ordPdfCompartir()">Compartir</button><button class="btn sec" onclick="cerrarHoja()">Cerrar</button></div>';
+      $('velo').style.display = 'block'; requestAnimationFrame(function () { $('hoja').className = 'hoja abierta'; });
+    }).catch(function (e) { toast('No pude generar el PDF: ' + (e.message || e)); });
+  }
+  function ordPdfCompartir() {
+    var p = OR.pdf; if (!p) return;
+    try { var f = new File([p.blob], p.nombre, { type: 'application/pdf' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { navigator.share({ files: [f], title: p.nombre }).catch(function () { /* cancelado */ }); return; } } catch (e) { /* sigue abajo */ }
+    toast('Este dispositivo no permite compartir: usá "Abrir / imprimir"');
+  }
+
+  return { docAbrir: docAbrir, bcraAl: bcraAl, actualizar: actualizar, ord: ord, ordEstado: ordEstado, ordBuscar: ordBuscar, ordAbrir: ordAbrir, ordProforma: ordProforma, ordAprobar: ordAprobar, ordRechazarPedir: ordRechazarPedir, ordRechazar: ordRechazar, ordEliminar: ordEliminar, ordNueva: ordNueva, ordTot: ordTot, ordArchivo: ordArchivo, ordItemMas: ordItemMas, ordItemQuitar: ordItemQuitar, ordGuardar: ordGuardar, ordCvAbrir: ordCvAbrir, ordCvQuitar: ordCvQuitar, ordCvModo: ordCvModo, ordCvCalc: ordCvCalc, ordCvColor: ordCvColor, ordCvColorQ: ordCvColorQ, ordCvTalle: ordCvTalle, ordCvTalleQ: ordCvTalleQ, ordPdf: ordPdf, ordPdfCompartir: ordPdfCompartir,
            esAdmin: esAdmin, accesosLista: accesosLista, accesoAsignar: accesoAsignar, accesoQuitar: accesoQuitar, token: function () { return Promise.resolve(pendiente).then(acceso); }, uid: function () { return ses && ses.uid; },
            factOk: factOk, aut: aut, prov: prov, provBuscar: provBuscar, provEst: provEst, provGrupo: provGrupo, pfInput: pfInput, pfActualizar: pfActualizar, archSubir: archSubir, pext: pext, provOrdAbrir: provOrdAbrir, provVista: provVista, provOrdBuscar: provOrdBuscar, provNueva: provNueva, provNuevaOp: provNuevaOp, provNuevaElegir: provNuevaElegir, provNuevaGuardar: provNuevaGuardar, pextBuscar: pextBuscar, pextEditar: pextEditar, pextCompartir: pextCompartir, pextGuardar: pextGuardar, pextPintar: pextPintar, provSel: provSel, provPago: provPago, provFecha: provFecha, provAnular: provAnular, provPintar: provPintar, provLimpiar: provLimpiar, provConfirmar: provConfirmar, provOrdenPdf: provOrdenPdf, provPdfMandar: provPdfMandar, calc: calc, calcTecla: calcTecla, calcCot: calcCot, calcCV: calcCV, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacVer: nacVer, afMail: afMail, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,

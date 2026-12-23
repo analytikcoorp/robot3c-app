@@ -33,7 +33,7 @@ function tipoDoc(nombre: string, emisor: Emisor): string {
   const n = nombre.toLowerCase();
   if (emisor === "banco") return "comprobante_pago";
   if (/\d{2}017(ic|ida)\d/.test(n)) return "despacho";
-  if (/^f[._ -]?\d{3,5}/.test(n) || emisor !== "otro" && /fac|fvta/.test(n)) return "factura";
+  if (/^f[._ -]?\d{3,5}/.test(n) || emisor === "canalverde" && /^f[._ -]?\d{1,5}\b/.test(n) || emisor !== "otro" && /fac|fvta/.test(n)) return "factura";
   if (/\bic\d|despacho|oficializ/.test(n)) return "despacho";
   if (/crt/.test(n)) return "crt";
   if (/hbl|bl\b|bill/.test(n)) return "bl";
@@ -67,7 +67,7 @@ function leerFactura(emisor: Emisor, asunto: string, nombre: string, t: string) 
   let nro = ""; let grupo: string | null = null; let desc = "";
   let m: RegExpMatchArray | null;
   if (emisor === "canalverde") {
-    m = nombre.match(/^f\.?(\d{3,5})/i); nro = m?.[1] ?? ""; grupo = "honorarios"; desc = "Honorarios despachante · Canal Verde f." + nro;
+    m = nombre.match(/^f\.?(\d{1,5})/i); nro = m?.[1] ?? ""; grupo = "honorarios"; desc = "Honorarios despachante · Canal Verde f." + nro;
   } else if (emisor === "pluscargo") {
     m = asunto.match(/Fac\s+(\d+)/i); nro = m?.[1] ?? ""; grupo = "transp_int"; desc = "Transporte internacional · Pluscargo " + nro;
   } else if (emisor === "camara") {

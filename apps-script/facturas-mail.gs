@@ -90,8 +90,9 @@ function repararCarpetasCreadas() {
 }
 
 function subir_(carpeta, blob, nombre) {
-  var ex = carpeta.getFilesByName(nombre);
-  if (ex.hasNext()) return ex.next();
+  // Evita duplicados: si la carpeta ya tiene un archivo con ese nombre (sin distinguir mayúsculas: "I.PDF" = "I.pdf") se usa ese y no se sube otro.
+  var buscado = String(nombre).toLowerCase().replace(/\s+/g, ' ').trim(), it = carpeta.getFiles();
+  while (it.hasNext()) { var x = it.next(); if (x.getName().toLowerCase().replace(/\s+/g, ' ').trim() === buscado) return x; }
   return carpeta.createFile(blob.setName(nombre));
 }
 
