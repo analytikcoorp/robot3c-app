@@ -1524,15 +1524,39 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   function docVisor(blob, nombre, mime) {
     var u = URL.createObjectURL(blob), v = document.createElement('div'), img = /^image\//.test(mime), pdf = /pdf/i.test(mime);
     var cerrar = function () { URL.revokeObjectURL(u); if (v.parentNode) v.parentNode.removeChild(v); };
-    v.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:99;display:flex;flex-direction:column;padding:10px;gap:8px';
-    var bs = 'style="background:#fff;color:#1E3A5F;border-radius:8px;padding:8px 12px;text-decoration:none;font-size:14px;border:0"';
-    v.innerHTML = '<div style="display:flex;gap:8px;align-items:center;color:#fff"><span style="flex:1;min-width:0;word-break:break-word;font-size:14px">' + esc(nombre) + '</span>' +
-      '<a ' + bs + ' href="' + u + '" download="' + esc(nombre) + '">Descargar</a>' + (pdf ? '<a ' + bs + ' href="' + u + '" target="_blank" rel="noopener">Abrir</a>' : '') + '<button ' + bs + ' id="docCerrar">Cerrar</button></div>' +
-      '<div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center">' +
-      (img ? '<img src="' + u + '" style="max-width:100%;max-height:100%;border-radius:8px">' : pdf ? '<iframe src="' + u + '" style="width:100%;height:100%;border:0;background:#fff;border-radius:8px"></iframe>' :
-      '<div style="color:#fff;text-align:center;padding:20px">Este tipo de archivo no se puede ver acá. Tocá <b>Descargar</b>.</div>') + '</div>';
+    v.style.cssText = 'position:fixed;inset:0;background:#2b3442;z-index:99;display:flex;flex-direction:column';
+    var bs = 'style="background:#fff;color:#1E3A5F;border-radius:8px;padding:8px 12px;text-decoration:none;font-size:14px;border:0;white-space:nowrap"';
+    // la barra respeta la muesca y la hora del celular (si no, los botones quedan tapados)
+    v.innerHTML = '<div style="display:flex;gap:8px;align-items:center;color:#fff;background:#1E3A5F;padding:calc(env(safe-area-inset-top,0px) + 8px) 10px 8px">' +
+      '<span style="flex:1;min-width:0;word-break:break-word;font-size:14px">' + esc(nombre) + '</span>' +
+      '<a ' + bs + ' href="' + u + '" download="' + esc(nombre) + '">Descargar</a><button ' + bs + ' id="docCerrar">Cerrar</button></div>' +
+      '<div id="docCuerpo" style="flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;padding:8px 8px calc(env(safe-area-inset-bottom,0px) + 8px)">' +
+      (img ? '<img src="' + u + '" style="width:100%;height:auto;border-radius:6px;background:#fff">' : pdf ? '<div style="color:#fff;text-align:center;padding:20px">Cargando…</div>' :
+      '<div style="color:#fff;text-align:center;padding:20px">Este tipo de archivo no se puede ver acá. Tocá <b>Descargar</b> y se abre con la app del celular.</div>') + '</div>';
     document.body.appendChild(v);
     v.querySelector('#docCerrar').onclick = cerrar;
+    if (!pdf) return;
+    var cuerpo = v.querySelector('#docCuerpo');
+    // el PDF se dibuja página por página al ancho de la pantalla (el visor propio del celular lo muestra a tamaño real y se corta)
+    cargarModulo('pdfvisor').then(function () { return blob.arrayBuffer(); }).then(function (buf) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js?v=01-00';
+      return window.pdfjsLib.getDocument({ data: buf }).promise;
+    }).then(function (doc) {
+      cuerpo.innerHTML = '';
+      var ancho = Math.max(200, cuerpo.clientWidth - 16), dpr = Math.min(2, window.devicePixelRatio || 1), p = Promise.resolve();
+      for (var n = 1; n <= doc.numPages; n++) (function (n) {
+        p = p.then(function () { return doc.getPage(n); }).then(function (pg) {
+          var vp1 = pg.getViewport({ scale: 1 }), k = ancho / vp1.width, vp = pg.getViewport({ scale: k * dpr });
+          var c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+          c.style.cssText = 'width:100%;height:auto;display:block;margin:0 0 8px;background:#fff;border-radius:4px';
+          cuerpo.appendChild(c);
+          return pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+        });
+      })(n);
+      return p;
+    }).catch(function () {
+      cuerpo.innerHTML = '<div style="color:#fff;text-align:center;padding:20px">No pude mostrar el PDF acá. Tocá <b>Descargar</b>.</div>';
+    });
   }
   function ver(src) {
     var v = document.createElement('div');
