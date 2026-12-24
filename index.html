@@ -852,7 +852,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-24 · 1';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-24 · 2';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -2981,6 +2981,46 @@ var _SVG = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="
 var ICO_ACTUALIZAR = _SVG + '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>';
 var ICO_COMPARTIR = _SVG + '<path d="M12 16V4"/><path d="m7 9 5-5 5 5"/>' +
                     '<path d="M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>';
+var ICO_BANCO = _SVG + '<path d="M3 21h18"/><path d="M5 21V10"/><path d="M9 21V10"/>' +
+                '<path d="M15 21V10"/><path d="M19 21V10"/><path d="M12 3 2 9h20Z"/></svg>';
+
+/* Botón propio de algunos tableros, además de Compartir y Actualizar. A diferencia de
+   Actualizar, no rearma el tablero: le ordena al robot una acción, igual que si se pidiera
+   desde Mis informes. El resultado llega ahí.
+   Va declarado acá y no suelto en cada tablero para que la barra siga siendo una sola, como
+   CON_BOTON. */
+var BOTON_PROPIO = {
+  sueldos: { clave: 'sueldos_archivos_banco', texto: 'Archivos de banco', ico: ICO_BANCO,
+             detalle: 'desde el tablero de sueldos',
+             aviso: 'Listo: el robot está armando los archivos para subir al banco. Quedan en ' +
+                    'la carpeta del mes, al lado de la planilla. Te aviso cuando termine (lo ' +
+                    'ves en Mis informes), y ahí te digo si alguien quedó afuera del padrón.' },
+  sueldos_bco: { clave: 'sueldos_archivos_banco', texto: 'Archivos de banco', ico: ICO_BANCO,
+                 detalle: 'desde el tablero de importes a banco',
+                 aviso: 'Listo: el robot está armando los archivos para subir al banco. Quedan ' +
+                        'en la carpeta del mes, al lado de la planilla. Te aviso cuando termine ' +
+                        '(lo ves en Mis informes), y ahí te digo si alguien quedó afuera del padrón.' }
+};
+
+/** Los botones que ordenan acciones piden el mismo permiso que los rearmes pesados: hacen
+ *  trabajar al robot y, en sueldos, le escriben archivos a la carpeta del mes. */
+function puedeOrdenarAcciones() {
+  return !!(DATA.puede_actualizar ||
+    (DATA.usuario && (DATA.usuario.puede_actualizar || DATA.usuario.rol === 'admin')));
+}
+
+/** Le ordena al robot la acción del botón propio del tablero. El botón queda girando hasta
+ *  que el servidor toma el pedido; lo que pase después se mira en Mis informes. */
+function pedirBotonPropio(clave, b) {
+  var p = BOTON_PROPIO[clave];
+  if (!p || b.disabled) return;
+  botonOcupado(b, true);
+  api('pedir', { clave: p.clave, detalle: p.detalle || '' }).then(function (d) {
+    if (d && d.pedidos) DATA.pedidos = d.pedidos;
+    botonOcupado(b, false);
+    toast(p.aviso);
+  }).catch(function (e) { botonOcupado(b, false); toast(e.message || e); });
+}
 
 /** Prende o apaga el "está trabajando" de un botón de símbolo. Reemplaza al cambio de texto
  *  que se usaba cuando los botones tenían palabras: tocarles el texto ahora borraría el
@@ -3355,8 +3395,13 @@ function barraSello(clave, pub, enEspera, alToque) {
   var cmp = !clave ? '' :
     '<button class="bico" onclick="compartirTablero(\'' + clave + '\', this)">' +
     ICO_COMPARTIR + '<span>Compartir</span></button>';
+  // Botón propio del tablero, si tiene (hoy: los archivos de banco de sueldos).
+  var p = BOTON_PROPIO[clave];
+  var pro = (!p || !puedeOrdenarAcciones()) ? '' :
+    '<button class="bico gira" onclick="pedirBotonPropio(\'' + clave + '\', this)">' +
+    p.ico + '<span>' + esc(p.texto) + '</span></button>';
   var izq = selloHtml(pub) || (enEspera && c.espera ? '<span>' + esc(c.espera) + '</span>' : '<span></span>');
-  var der = (cmp || btn) ? '<span class="hb-btns">' + cmp + btn + '</span>' : '';
+  var der = (cmp || btn || pro) ? '<span class="hb-btns">' + cmp + pro + btn + '</span>' : '';
   return (izq || der) ? '<div class="hoy-barra">' + izq + der + '</div>' : '';
 }
 
