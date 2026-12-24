@@ -146,7 +146,7 @@ var IMP = (function () {
            '&order=creado_en.desc'),
       E.perm.dinero ? rest('v_bcra_estado_ops?select=operacion_id,alta_usd,cancelado_usd&limit=3000').catch(function () { return []; }) : Promise.resolve([]),
       rest('v_plazos_aduana?select=*&limit=500').catch(function () { return []; })
-    ]).then(function (r) { E.estados = r[0]; E.ops = r[1]; E.bc = {}; (r[2] || []).forEach(function (x) { E.bc[x.operacion_id] = x; }); E.pz = {}; (r[3] || []).forEach(function (x) { E.pz[x.operacion_id] = x; }); if (E.sol === 'caja') return caja(); if (E.sol === 'aut') return aut(); if (E.sol === 'ord') return ord(); if (E.sol === 'prov') return prov(); if (E.sol === 'pext') return pext(); if (E.sol === 'mulc') return mulc(); if (E.sol === 'imp') return pintar(); return dash(); })
+    ]).then(function (r) { E.estados = r[0]; E.ops = r[1]; E.bc = {}; (r[2] || []).forEach(function (x) { E.bc[x.operacion_id] = x; }); E.pz = {}; (r[3] || []).forEach(function (x) { E.pz[x.operacion_id] = x; }); if (E.sol === 'caja') return caja(); if (E.sol === 'aut') return aut(); if (E.sol === 'ord') return ord(); if (E.sol === 'prov') return prov(); if (E.sol === 'pext') return pext(); if (E.sol === 'req') return req(); if (E.sol === 'mulc') return mulc(); if (E.sol === 'imp') return pintar(); return dash(); })
       .catch(function (e) {
         s.innerHTML = '<div class="vacio">' + esc(e.message === 'sin_sesion'
           ? 'Cerrá sesión y volvé a entrar para conectar Comex.' : e.message) + '</div>';
@@ -335,7 +335,7 @@ var IMP = (function () {
     if (!solOk(k)) k = primeraSol();
     if (E.opsViejas && k !== 'ord') { abrir(k); return; }   // se aprobó una orden: las operaciones se vuelven a leer antes de mostrarlas
     E.sol = k;
-    if (k === 'imp') pintar(); else if (k === 'caja') caja(); else if (k === 'aut') aut(); else if (k === 'ord') ord(); else if (k === 'prov') prov(); else if (k === 'pext') pext(); else if (k === 'mulc') mulc(); else dash();
+    if (k === 'imp') pintar(); else if (k === 'caja') caja(); else if (k === 'aut') aut(); else if (k === 'ord') ord(); else if (k === 'prov') prov(); else if (k === 'pext') pext(); else if (k === 'req') req(); else if (k === 'mulc') mulc(); else dash();
   }
   // ------------------------------------------------------------ dashboard
   var DSUB = 'ops';
@@ -2327,7 +2327,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   function menu() {
     var op = 'display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 4px;border:0;border-top:1px solid var(--line,#d5deea);background:transparent;font-size:15px;font-weight:700;color:var(--accent,#3f5a80);cursor:pointer';
     var pant = [['dash', '▦', 'Informes', 'Dashboards de operaciones, BCRA y MULC'], ['imp', '📦', 'Importaciones', 'Operaciones y su seguimiento'], ['mulc', '🏦', 'Mulc', 'Despachos y pagos del MULC'],
-      ['caja', '💲', 'Caja', 'Movimientos y saldos de las cajas'], ['aut', '✅', 'Autorizaciones', 'Envíos, facturas y despachos por confirmar'], ['ord', '📝', 'Órdenes de pedido', 'Pedidos pendientes de aprobación'], ['prov', '🧾', 'Facturas', 'Facturas de proveedores de servicios: pagadas y pendientes'], ['pext', '🌏', 'Proveedores del exterior', 'Contacto, tax ID y domicilio']].filter(function (k) { return solOk(k[0]); });
+      ['caja', '💲', 'Caja', 'Movimientos y saldos de las cajas'], ['aut', '✅', 'Autorizaciones', 'Envíos, facturas y despachos por confirmar'], ['ord', '📝', 'Órdenes de pedido', 'Pedidos pendientes de aprobación'], ['prov', '🧾', 'Facturas', 'Facturas de proveedores de servicios: pagadas y pendientes'], ['req', '📑', 'Requerimientos', 'Notificaciones de Aduana y documentación pedida'], ['pext', '🌏', 'Proveedores del exterior', 'Contacto, tax ID y domicilio']].filter(function (k) { return solOk(k[0]); });
     var act = E.sol || 'dash';
     var h = '<h2 class="vt" style="display:flex;align-items:center;gap:8px">Menú' + CRUZ + '</h2>' + pant.map(function (k) {
       var on = k[0] === act;
@@ -2750,6 +2750,126 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var c = { nombre: nom }; PXC.forEach(function (k) { c[k[0]] = nul(vv('px_' + k[0])); });
     var q = id ? rest('proveedores?id=eq.' + id, { metodo: 'PATCH', cuerpo: c }) : rest('proveedores', { metodo: 'POST', cuerpo: c });
     q.then(function () { toast('Guardado'); pext(); }).catch(function (e) { toast(e.message || e); });
+  }
+  // ------------------------------------------------------------ solapa Requerimientos (Aduana): notificaciones, documentación pedida y respuestas
+  var RQ = { d: null, ds: null, tab: 'abiertos', id: null, arch: null };
+  var RQ_DOCS = [['lista_precios', 'Lista de precios'], ['detalle', 'Detalle técnico'], ['export_permit', 'Export permit'], ['factura_proveedor', 'Factura proveedor'], ['transferencia', 'Transferencia bancaria'],
+    ['lista_empaque', 'Lista de empaque'], ['factura_flete', 'Factura de flete'], ['seguro', 'Seguro'], ['despacho_importacion', 'Despacho de importación']];
+  function reqDias(f) { if (!f) return null; var p = f.split('-'); return Math.round((new Date(+p[0], +p[1] - 1, +p[2]) - new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate())) / 86400000); }
+  function reqNom(r) { return 'Requerimiento ' + r.numero + (r.etiqueta ? ' (' + r.etiqueta + ')' : ''); }
+  function req() {
+    E.sol = 'req'; RQ.id = null;
+    $('vImport').innerHTML = '<div class="vacio">Cargando requerimientos…</div>';
+    Promise.all([rest('requerimientos?select=*&order=numero.desc,etiqueta.desc.nullsfirst&limit=500'), rest('requerimiento_despachos?select=*&order=despacho_numero&limit=2000')])
+      .then(function (r) { RQ.d = r[0] || []; RQ.ds = r[1] || []; reqPintar(); })
+      .catch(function (e) { $('vImport').innerHTML = '<div class="vacio">' + esc(e.message === 'sin_sesion' ? 'Cerrá sesión y volvé a entrar para conectar Comex.' : (e.message || e)) + '</div>'; });
+  }
+  function reqTab(t) { RQ.tab = t; reqPintar(); }
+  function reqDocsListos(d) { var n = 0, t = 0; if (!d.docs) return null; RQ_DOCS.forEach(function (k) { if (d.docs[k[0]]) { t++; if (d.docs[k[0]] === 'OK') n++; } }); return [n, t]; }
+  function reqEtq(txt, tono) {
+    var c = tono === 'r' ? ['#fdecec', '#9b2c2c'] : tono === 'a' ? ['#fff4dc', '#8a5a00'] : tono === 'v' ? ['#e6f4ea', '#1e6b3a'] : ['#eef2f7', '#5b6b80'];
+    return '<span style="font-size:12px;background:' + c[0] + ';color:' + c[1] + ';padding:2px 8px;border-radius:8px;white-space:nowrap">' + txt + '</span>';
+  }
+  function reqVencEtq(r) {
+    if (r.estado !== 'abierto') return reqEtq('respondido', 'v');
+    var n = reqDias(r.vencimiento); if (n === null) return reqEtq('sin vencimiento', 'a');
+    return n < 0 ? reqEtq('vencido hace ' + (-n) + ' d', 'r') : reqEtq(n === 0 ? 'vence hoy' : 'vence en ' + n + ' d', n <= 5 ? 'r' : 'a');
+  }
+  function reqPintar() {
+    if (RQ.id) { reqFicha(); return; }
+    var abiertos = RQ.d.filter(function (r) { return r.estado === 'abierto'; }), resp = RQ.d.filter(function (r) { return r.estado !== 'abierto'; });
+    var items = [['abiertos', 'Abiertos (' + abiertos.length + ')'], ['respondidos', 'Respondidos (' + resp.length + ')'], ['todos', 'Todos'], ['docs', 'Documentación']];
+    var h = cabComex('') + '<div style="font-size:18px;font-weight:800;margin:4px 2px 2px">Requerimientos de Aduana</div>' + solapasLinea(items, RQ.tab, function (k) { return "IMP.reqTab('" + k + "')"; });
+    if (RQ.tab === 'docs') {
+      var l = RQ.ds.filter(function (d) { return d.docs; });
+      h += '<div class="ped-sub" style="margin:0 2px 8px">Control de la planilla: lo que falta presentar por despacho</div>' + (l.length ? l.map(function (d) {
+        var c = reqDocsListos(d), falta = RQ_DOCS.filter(function (k) { return d.docs[k[0]] && d.docs[k[0]] !== 'OK'; }).map(function (k) { return k[1] + (d.docs[k[0]] === 'VER' ? ' (ver)' : ''); });
+        return '<div style="padding:10px 0;border-top:1px solid var(--line,#d5deea)"><div style="display:flex;gap:8px;justify-content:space-between"><b>' + esc(d.despacho_numero) + '</b>' + reqEtq(c[0] + ' de ' + c[1] + ' listos', c[0] === c[1] ? 'v' : 'a') + '</div>' +
+          '<div class="ped-sub" style="margin:2px 0 0">' + (d.op_texto ? 'OP ' + esc(d.op_texto) + ' · ' : '') + esc(d.descripcion || '') + '</div>' +
+          (falta.length ? '<div class="ped-sub" style="margin:2px 0 0;color:#9b2c2c">Falta: ' + esc(falta.join(', ')) + '</div>' : '') + '</div>';
+      }).join('') : '<div class="vacio">Sin datos de documentación.</div>');
+    } else {
+      var lista = RQ.tab === 'abiertos' ? abiertos : RQ.tab === 'respondidos' ? resp : RQ.d;
+      h += lista.length ? lista.map(function (r) {
+        var ds = RQ.ds.filter(function (d) { return d.requerimiento_id === r.id; });
+        return '<div onclick="IMP.reqAbrir(\'' + r.id + '\')" style="padding:10px 0;border-top:1px solid var(--line,#d5deea);cursor:pointer"><div style="display:flex;gap:8px;justify-content:space-between;align-items:center"><b>' + esc(reqNom(r)) + '</b>' + reqVencEtq(r) + '</div>' +
+          '<div class="ped-sub" style="margin:2px 0 0">' + (r.notificado ? 'Cargado el ' + fecha(r.notificado) + ' · ' : '') + ds.length + ' despacho' + (ds.length === 1 ? '' : 's') + '</div>' +
+          (ds.length ? '<div class="ped-sub" style="margin:2px 0 0;overflow-wrap:anywhere">' + ds.map(function (d) { return esc(d.despacho_numero); }).join(' · ') + '</div>' : '') + '</div>';
+      }).join('') : '<div class="vacio">No hay requerimientos en esta lista.</div>';
+    }
+    $('vImport').innerHTML = h;
+  }
+  function reqAbrir(id) { RQ.id = id; RQ.arch = null; reqFicha(); reqArchivos(); }
+  function reqVolver() { RQ.id = null; reqPintar(); }
+  function reqFicha() {
+    var r = RQ.d.filter(function (x) { return x.id === RQ.id; })[0]; if (!r) { reqVolver(); return; }
+    var ed = can('imp.archivos'), ds = RQ.ds.filter(function (d) { return d.requerimiento_id === r.id; });
+    var fila = function (a, b) { return '<div style="display:flex;justify-content:space-between;gap:10px;padding:3px 0;font-size:14px"><span class="ped-sub" style="margin:0">' + a + '</span><span style="text-align:right">' + b + '</span></div>'; };
+    var h = cabComex('') + '<div style="display:flex;align-items:center;gap:8px;margin:4px 2px"><button class="chip" style="padding:3px 10px" onclick="IMP.reqVolver()" aria-label="Volver">‹</button><div style="font-size:18px;font-weight:800;flex:1">' + esc(reqNom(r)) + '</div>' + reqVencEtq(r) + '</div>' +
+      '<div style="padding:6px 2px">' + fila('Cargado en Drive', r.notificado ? fecha(r.notificado) : '—') +
+      fila('Vencimiento', ed ? '<input type="date" id="rqVenc" value="' + esc(r.vencimiento || '') + '" onchange="IMP.reqGuardar(\'vencimiento\',this.value)" style="width:auto">' : (r.vencimiento ? fecha(r.vencimiento) : '—')) +
+      fila('Estado', ed ? '<button class="chip" onclick="IMP.reqEstado()">' + (r.estado === 'abierto' ? 'Abierto · marcar respondido' : 'Respondido · reabrir') + '</button>' : esc(r.estado)) + '</div>' +
+      '<div class="sub">Notas</div>' + (ed ? '<textarea id="rqNotas" rows="2" style="width:100%" onchange="IMP.reqGuardar(\'notas\',this.value)">' + esc(r.notas || '') + '</textarea>' : '<div class="ped-sub">' + esc(r.notas || '—') + '</div>') +
+      '<div class="sub" style="margin-top:10px">Archivos</div><div id="rqArch"><div class="vacio">Cargando archivos…</div></div>' +
+      (ed ? '<div class="acciones" style="margin-top:8px"><button class="btn sec" onclick="IMP.reqSubir()">Subir respuesta</button></div><input type="file" id="rqFile" style="display:none" onchange="IMP.reqSubido(this)">' : '') +
+      (ds.length ? '<div class="sub" style="margin-top:12px">Despachos</div>' + ds.map(function (d) {
+        var c = reqDocsListos(d);
+        return '<div style="padding:7px 0;border-top:1px solid var(--line,#d5deea)"><b>' + esc(d.despacho_numero) + '</b>' + (d.op_texto ? ' · OP ' + esc(d.op_texto) : '') + (c ? ' ' + reqEtq(c[0] + ' de ' + c[1], c[0] === c[1] ? 'v' : 'a') : '') + '</div>'; }).join('') : '');
+    $('vImport').innerHTML = h; reqArchPintar();
+  }
+  function reqArchivos() {
+    var id = RQ.id;
+    acceso().then(function (tok) {
+      return fetch(CONFIG.supabase_url + '/functions/v1/requerimientos-archivos', { method: 'POST', headers: { apikey: CONFIG.supabase_key, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'listar', requerimiento_id: id }) });
+    }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'No pude traer los archivos'); return j; }); })
+      .then(function (j) { if (RQ.id === id) { RQ.arch = j.archivos || []; reqArchPintar(); } })
+      .catch(function (e) { if (RQ.id === id) { RQ.arch = { error: e.message || String(e) }; reqArchPintar(); } });
+  }
+  function reqArchPintar() {
+    var c = $('rqArch'); if (!c) return;
+    if (!RQ.arch) { c.innerHTML = '<div class="vacio">Cargando archivos…</div>'; return; }
+    if (RQ.arch.error) { c.innerHTML = '<div class="vacio">' + esc(RQ.arch.error) + '</div>'; return; }
+    c.innerHTML = RQ.arch.length ? RQ.arch.map(function (a, i) {
+      return '<a href="#" onclick="IMP.reqArchivo(' + i + ');return false" style="display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line,#d5deea);color:inherit;text-decoration:none"><span style="flex:1;min-width:0;overflow-wrap:anywhere">' + esc(a.nombre) +
+        (a.despacho ? '<div class="ped-sub" style="margin:0">Despacho ' + esc(a.despacho) + '</div>' : '') + '</span><span style="color:var(--accent,#3f5a80)">Ver ›</span></a>'; }).join('') : '<div class="ped-sub">La carpeta no tiene archivos.</div>';
+  }
+  function reqArchivo(i) {
+    var a = RQ.arch && RQ.arch[i]; if (!a || !RQ.id) return;
+    toast('Abriendo…'); var id = RQ.id;
+    acceso().then(function (tok) {
+      return fetch(CONFIG.supabase_url + '/functions/v1/requerimientos-archivos', { method: 'POST', headers: { apikey: CONFIG.supabase_key, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'descargar', requerimiento_id: id, file_id: a.id }) });
+    }).then(function (r) {
+      if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.error || 'No pude abrir el archivo'); });
+      var nom = decodeURIComponent(r.headers.get('X-Nombre') || a.nombre), mime = r.headers.get('X-Mime') || a.mime || '';
+      return r.blob().then(function (b) { docVisor(new Blob([b], { type: mime || b.type }), nom, mime || b.type); });
+    }).catch(function (e) { toast(e.message || e); });
+  }
+  function reqSubir() { var f = $('rqFile'); if (f) f.click(); }
+  function reqSubido(inp) {
+    var f = inp.files && inp.files[0]; if (!f || !RQ.id) return;
+    if (f.size > 12 * 1024 * 1024) { toast('El archivo supera los 12 MB'); inp.value = ''; return; }
+    toast('Subiendo…'); var id = RQ.id, rd = new FileReader();
+    rd.onload = function () {
+      var b64 = String(rd.result).split(',')[1] || '';
+      acceso().then(function (tok) {
+        return fetch(CONFIG.supabase_url + '/functions/v1/requerimientos-archivos', { method: 'POST', headers: { apikey: CONFIG.supabase_key, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accion: 'subir', requerimiento_id: id, nombre: f.name, mime: f.type, b64: b64 }) });
+      }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'No se pudo subir'); }); })
+        .then(function () { toast('Archivo subido'); inp.value = ''; RQ.arch = null; reqArchPintar(); reqArchivos(); })
+        .catch(function (e) { toast(e.message || e); inp.value = ''; });
+    };
+    rd.readAsDataURL(f);
+  }
+  function reqGuardar(campo, valor) {
+    var r = RQ.d.filter(function (x) { return x.id === RQ.id; })[0]; if (!r) return;
+    var c = {}; c[campo] = valor === '' ? null : valor; c.actualizado_en = new Date().toISOString();
+    rest('requerimientos?id=eq.' + r.id, { metodo: 'PATCH', cuerpo: c }).then(function () { r[campo] = c[campo]; toast('Guardado'); }).catch(function (e) { toast(e.message || e); });
+  }
+  function reqEstado() {
+    var r = RQ.d.filter(function (x) { return x.id === RQ.id; })[0]; if (!r) return;
+    var nuevo = r.estado === 'abierto' ? 'respondido' : 'abierto';
+    rest('requerimientos?id=eq.' + r.id, { metodo: 'PATCH', cuerpo: { estado: nuevo, respondido_en: nuevo === 'respondido' ? new Date().toISOString().slice(0, 10) : null, actualizado_en: new Date().toISOString() } })
+      .then(function () { r.estado = nuevo; toast(nuevo === 'respondido' ? 'Marcado como respondido' : 'Reabierto'); reqFicha(); reqArchPintar(); }).catch(function (e) { toast(e.message || e); });
   }
   // solapa Autorizaciones: todo lo que llegó por mail y espera confirmación (envíos al exterior, facturas y despachos)
   function aut() { E.sol = 'aut'; $('vImport').innerHTML = '<div class="vacio">Cargando autorizaciones…</div>'; caja(); }
@@ -3838,7 +3958,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     toast('Este dispositivo no permite compartir: usá "Abrir / imprimir"');
   }
 
-  return { dashCaja: dashCaja, dashCajaMes: dashCajaMes, dashOrd: dashOrd, docAbrir: docAbrir, bcraAl: bcraAl, actualizar: actualizar, ord: ord, ordEstado: ordEstado, ordBuscar: ordBuscar, ordAbrir: ordAbrir, ordProforma: ordProforma, ordAprobar: ordAprobar, ordRechazarPedir: ordRechazarPedir, ordRechazar: ordRechazar, ordEliminar: ordEliminar, ordNueva: ordNueva, ordTot: ordTot, ordArchivo: ordArchivo, ordItemMas: ordItemMas, ordItemQuitar: ordItemQuitar, ordGuardar: ordGuardar, ordCvAbrir: ordCvAbrir, ordCvQuitar: ordCvQuitar, ordCvModo: ordCvModo, ordCvCalc: ordCvCalc, ordCvColor: ordCvColor, ordCvColorQ: ordCvColorQ, ordCvTalle: ordCvTalle, ordCvTalleQ: ordCvTalleQ, ordPdf: ordPdf, ordPdfCompartir: ordPdfCompartir,
+  return { req: req, reqTab: reqTab, reqAbrir: reqAbrir, reqVolver: reqVolver, reqArchivo: reqArchivo, reqSubir: reqSubir, reqSubido: reqSubido, reqGuardar: reqGuardar, reqEstado: reqEstado, dashCaja: dashCaja, dashCajaMes: dashCajaMes, dashOrd: dashOrd, docAbrir: docAbrir, bcraAl: bcraAl, actualizar: actualizar, ord: ord, ordEstado: ordEstado, ordBuscar: ordBuscar, ordAbrir: ordAbrir, ordProforma: ordProforma, ordAprobar: ordAprobar, ordRechazarPedir: ordRechazarPedir, ordRechazar: ordRechazar, ordEliminar: ordEliminar, ordNueva: ordNueva, ordTot: ordTot, ordArchivo: ordArchivo, ordItemMas: ordItemMas, ordItemQuitar: ordItemQuitar, ordGuardar: ordGuardar, ordCvAbrir: ordCvAbrir, ordCvQuitar: ordCvQuitar, ordCvModo: ordCvModo, ordCvCalc: ordCvCalc, ordCvColor: ordCvColor, ordCvColorQ: ordCvColorQ, ordCvTalle: ordCvTalle, ordCvTalleQ: ordCvTalleQ, ordPdf: ordPdf, ordPdfCompartir: ordPdfCompartir,
            esAdmin: esAdmin, accesosLista: accesosLista, accesoAsignar: accesoAsignar, accesoQuitar: accesoQuitar, token: function () { return Promise.resolve(pendiente).then(acceso); }, uid: function () { return ses && ses.uid; },
            factOk: factOk, aut: aut, prov: prov, provBuscar: provBuscar, provEst: provEst, provGrupo: provGrupo, pfInput: pfInput, pfActualizar: pfActualizar, archSubir: archSubir, pext: pext, provOrdAbrir: provOrdAbrir, provVista: provVista, provOrdBuscar: provOrdBuscar, provNueva: provNueva, provNuevaOp: provNuevaOp, provNuevaElegir: provNuevaElegir, provNuevaGuardar: provNuevaGuardar, pextBuscar: pextBuscar, pextEditar: pextEditar, pextCompartir: pextCompartir, pextGuardar: pextGuardar, pextPintar: pextPintar, provSel: provSel, provPago: provPago, provFecha: provFecha, provAnular: provAnular, provPintar: provPintar, provLimpiar: provLimpiar, provConfirmar: provConfirmar, provOrdenPdf: provOrdenPdf, provPdfMandar: provPdfMandar, calc: calc, calcTecla: calcTecla, calcCot: calcCot, calcCV: calcCV, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacVer: nacVer, afMail: afMail, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
