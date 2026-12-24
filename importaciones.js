@@ -86,8 +86,8 @@ var IMP = (function () {
       mp.forEach(function (k) { set[k] = true; });
       E.perm = { admin: !!r.es_admin, dinero: !!set.importes, set: set, cargar: mp.length > 0, alta: !!set['imp.alta'], pant: p[0].pantallas || null };
       E.ok = true;
-      $('tImport').hidden = false;
-    }).catch(function () { E.ok = false; $('tImport').hidden = true; });
+      $('tImport').hidden = false; barraComex(true);
+    }).catch(function () { E.ok = false; $('tImport').hidden = true; barraComex(false); });
   }
   /** ¿Puede hacer esta acción? (la base la exige igual; acá solo se ocultan los botones) */
   function can(k) { return !!(E.perm.admin || (E.perm.set && E.perm.set[k])); }
@@ -113,7 +113,10 @@ var IMP = (function () {
     ses = null; pendiente = null; E.ok = false;
     try { localStorage.removeItem(K); } catch (e) {}
     var b = $('tImport'); if (b) b.hidden = true;
+    barraComex(false);
   }
+  /** Atajo a Comex en la barra de abajo (solo para quien tiene acceso al módulo). */
+  function barraComex(si) { var b = $('tComexBar'); if (b) b.hidden = !si; if (window.acomodarBarra) window.acomodarBarra(); }
 
   // ------------------------------------------------------------ utilidades
   function fmt(n) { return Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
@@ -345,11 +348,11 @@ var IMP = (function () {
     }).join('') + (extra || '') + '</div>';
   }
   function subdash(act) {
-    var t = [['ops', 'OPERACIONES'], ['bcra', 'BCRA'], ['mulc', 'MULC'], ['caja', 'CAJA']].filter(function (k) { return subOk(k[0]); });
+    var t = [['ops', 'OPERACIONES'], ['caja', 'CAJA'], ['mulc', 'MULC'], ['bcra', 'BCRA']].filter(function (k) { return subOk(k[0]); });
     return solapasLinea(t, act, function (k) { return "IMP.dashSub('" + k + "')"; });
   }
   function dashSub(k) { DSUB = k; dash(); }
-  function dash() { E.sol = 'dash'; if (!subOk(DSUB)) DSUB = ['ops', 'bcra', 'mulc', 'caja'].filter(subOk)[0] || 'ops'; if (DSUB === 'bcra') dashBcra(); else if (DSUB === 'mulc') dashMulc(); else if (DSUB === 'caja') dashCaja(); else dashOps(); }
+  function dash() { E.sol = 'dash'; if (!subOk(DSUB)) DSUB = ['ops', 'caja', 'mulc', 'bcra'].filter(subOk)[0] || 'ops'; if (DSUB === 'bcra') dashBcra(); else if (DSUB === 'mulc') dashMulc(); else if (DSUB === 'caja') dashCaja(); else dashOps(); }
 
 
   // ---- Dashboard › Caja: saldo por cuenta + envíos al exterior (los de la trade se abren por el proveedor que cancelan)
