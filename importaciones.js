@@ -1527,14 +1527,18 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     v.style.cssText = 'position:fixed;inset:0;background:#2b3442;z-index:99;display:flex;flex-direction:column';
     var bs = 'style="background:#fff;color:#1E3A5F;border-radius:8px;padding:8px 12px;text-decoration:none;font-size:14px;border:0;white-space:nowrap"';
     // la barra respeta la muesca y la hora del celular (si no, los botones quedan tapados)
-    v.innerHTML = '<div style="display:flex;gap:8px;align-items:center;color:#fff;background:#1E3A5F;padding:calc(env(safe-area-inset-top,0px) + 8px) 10px 8px">' +
+    v.innerHTML = '<div style="display:flex;gap:8px;align-items:center;color:#fff;background:#1E3A5F;padding:calc(env(safe-area-inset-top,0px) + 44px) 10px 10px">' +
       '<span style="flex:1;min-width:0;word-break:break-word;font-size:14px">' + esc(nombre) + '</span>' +
-      '<a ' + bs + ' href="' + u + '" download="' + esc(nombre) + '">Descargar</a><button ' + bs + ' id="docCerrar">Cerrar</button></div>' +
+      '<button ' + bs + ' id="docComp">' + (!img && !pdf ? 'Compartir / guardar' : 'Compartir') + '</button><a ' + bs + ' href="' + u + '" download="' + esc(nombre) + '">Descargar</a><button ' + bs + ' id="docCerrar">Cerrar</button></div>' +
       '<div id="docCuerpo" style="flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;padding:8px 8px calc(env(safe-area-inset-bottom,0px) + 8px)">' +
       (img ? '<img src="' + u + '" style="width:100%;height:auto;border-radius:6px;background:#fff">' : pdf ? '<div style="color:#fff;text-align:center;padding:20px">Cargando…</div>' :
-      '<div style="color:#fff;text-align:center;padding:20px">Este tipo de archivo no se puede ver acá. Tocá <b>Descargar</b> y se abre con la app del celular.</div>') + '</div>';
+      '<div style="color:#fff;text-align:center;padding:20px">Este tipo de archivo no se puede ver acá. Tocá <b>Compartir / guardar</b> y elegí <b>Guardar en Archivos</b> o la app para abrirlo (Excel, Word…).</div>') + '</div>';
     document.body.appendChild(v);
     v.querySelector('#docCerrar').onclick = cerrar;
+    var comp = v.querySelector('#docComp'), arch = null;
+    try { arch = new File([blob], nombre, { type: mime || 'application/octet-stream' }); } catch (e) {}
+    if (!(arch && navigator.canShare && navigator.canShare({ files: [arch] }))) comp.style.display = 'none';
+    else comp.onclick = function () { navigator.share({ files: [arch], title: nombre }).catch(function () {}); };
     if (!pdf) return;
     var cuerpo = v.querySelector('#docCuerpo');
     // el PDF se dibuja página por página al ancho de la pantalla (el visor propio del celular lo muestra a tamaño real y se corta)
