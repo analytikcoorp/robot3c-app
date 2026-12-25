@@ -2876,7 +2876,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   function autPintar() {
     var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0;min-width:0;overflow-wrap:anywhere';
     var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px';
-    var n = (CJ.pend || []).length + (CJ.fpend || []).length + (DPEND || []).length;
+    var n = (CJ.pend || []).length + (CJ.fpend || []).length + (DPEND || []).length + (CJ.vista || []).length;
     var h = cabComex('') + '<div style="font-size:18px;font-weight:800;margin:4px 2px 2px">Autorizaciones</div>' +
       '<div class="ped-sub" style="margin:0 2px 6px">' + (n ? n + ' pendiente' + (n === 1 ? '' : 's') + ' de confirmar' : 'Todo al día') + '</div>' + pendHtml(rec, tit);
     if (!n) h += '<div class="vacio">No hay envíos, facturas ni despachos por confirmar.</div>';
@@ -2942,7 +2942,9 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       CJ.provs || rest('proveedores?select=id,nombre&order=nombre'), CJ.trs || rest('traders?select=id,nombre&order=nombre'),
       rest('facturas_pendientes?estado=eq.pendiente&order=creado_en&select=*').catch(function () { return []; }),
       rest('v_despachos_mulc?select=id,numero,fecha_oficializacion,proveedor,trader_app,op_texto,operacion_ids,saldo&saldo=gt.0.005&order=fecha_oficializacion.asc,numero&limit=1500').catch(function () { return []; }),
-      despCargar()]).then(function (r) {
+      despCargar(), CJ.imps || rest('importadores?select=id,nombre&activo=eq.true&order=nombre').catch(function () { return []; }),
+      rest('v_pagos_vista_pendientes?order=fecha').catch(function () { return []; })]).then(function (r) {
+      CJ.imps = r[6]; CJ.vista = r[7] || [];
       CJ.desp = r[4] || []; CJ.fpend = r[3]; CJ.pend = r[0]; CJ.provs = r[1]; CJ.trs = r[2]; CJ.pf = CJ.pf || {};
       r[0].forEach(function (p) { if (!CJ.pf[p.id]) CJ.pf[p.id] = pfDeSug(p); });
     }).catch(function () { CJ.pend = []; });
@@ -3044,7 +3046,29 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       var o = c.o.filter(function (x) { return x.v === h.value; })[0]; t.value = o ? o.t : '';
     }, 220);
   }
-  function pendHtml(rec, tit) { return pendHtmlEnv(rec, tit) + factHtml(rec, tit) + despHtml(rec, tit); }
+  function pendHtml(rec, tit) { return pendHtmlEnv(rec, tit) + vistaHtml(rec, tit) + factHtml(rec, tit) + despHtml(rec, tit); }
+  // pagos a la vista (swift ya cargado, sin op ni despacho todavía): se asignan acá cuando sale el despacho
+  function vistaHtml(rec, tit) {
+    if (!E.perm.dinero || !can('imp.pagos') || !(CJ.vista || []).length) return '';
+    var h = '<div style="' + rec + ';border-color:#e0a030"><div style="' + tit + ';color:#b7791f">Pagos a la vista por imputar (' + CJ.vista.length + ')</div>';
+    CJ.vista.forEach(function (x) {
+      var id = x.cancelacion_id;
+      h += '<div style="border-top:1px solid var(--line,#d5deea);padding:8px 0"><b>' + esc(x.referencia_swift || '') + '</b> · ' + esc(fecha(x.fecha)) + ' · <b>' + fmt(x.importe_usd) + ' USD</b>' +
+        '<div class="ped-sub" style="margin:2px 0">' + esc(x.contraparte || '') + ' · ' + esc(x.importador || '') + ' · ' + x.dias_sin_imputar + ' días sin imputar</div>' +
+        cb('pvo_' + id, pendOpsD(), '', '', 'width:100%;margin:2px 0') +
+        cb('pvd_' + id, (CJ.desp || []).map(function (d) { return { v: d.id, t: d.numero + ' · ' + fecha(d.fecha_oficializacion) + ' · ' + (d.trader_app || d.proveedor || '') + ' · saldo ' + fmt(d.saldo) }; }), '', '', 'width:100%;margin:2px 0') +
+        '<div class="ped-sub" style="margin:1px 0 4px">Elegí la operación y, si ya hay, el despacho al que se aplica (opcional).</div>' +
+        '<button class="btn" onclick="IMP.vistaOk(\'' + id + '\')">Imputar</button></div>';
+    });
+    return h + '</div>';
+  }
+  function vistaOk(id) {
+    var o = $('pvo_' + id), d = $('pvd_' + id);
+    if (!o || !o.value) { toast('Elegí la operación'); return; }
+    if (!confirm('¿Imputar este pago a la vista a la operación elegida' + (d && d.value ? ' y bajar el saldo del despacho' : '') + '?')) return;
+    rest('rpc/bcra_imputar_pago_vista', { metodo: 'POST', cuerpo: { p_cancelacion: id, p_operacion: o.value, p_despacho: (d && d.value) || null } })
+      .then(function () { toast('Pago imputado'); caja(); }).catch(function (e) { toast(e.message || e); });
+  }
   // despachos IC que llegaron por mail: se confirman acá y se cargan en la op y en el MULC (los IDA4 no se leen)
   var DPEND = [];
   function despCargar() {
@@ -3126,6 +3150,16 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       }
       (f.avisos || []).forEach(function (a) { h += '<div class="ped-sub" style="color:#b7791f">⚠ ' + esc(a) + '</div>'; });
       h += '<select id="pfd_' + id + '" ' + inp + ' onchange="IMP.pendDest(\'' + id + '\')"><option value="">¿A quién va el envío?</option><option value="proveedor"' + (f.destino === 'proveedor' ? ' selected' : '') + '>Proveedor directo</option><option value="trader"' + (f.destino === 'trader' ? ' selected' : '') + '>Trade</option></select>';
+      if (f.destino) {
+        h += '<select id="pfv_' + id + '" ' + inp + ' onchange="IMP.pendDest(\'' + id + '\',1)"><option value="0">Imputar a una operación</option><option value="1"' + (f.vista ? ' selected' : '') + '>Pago a la vista (todavía sin despacho)</option></select>';
+      }
+      if (f.destino && f.vista) {
+        h += (f.destino === 'proveedor' ? cb('pfp_' + id, CJ.provs.map(function (x) { return { v: x.id, t: x.nombre }; }), f.proveedor_id, "") : cb('pft_' + id, CJ.trs.map(function (x) { return { v: x.id, t: x.nombre }; }), f.trader_id, "")) +
+          cb('pfi_' + id, (CJ.imps || []).map(function (x) { return { v: x.id, t: x.nombre }; }), f.imp_id, "") +
+          '<div class="ped-sub" style="margin:2px 0">Baja el BCRA de la importadora elegida por USD ' + fmt(p.importe_usd) + ' a cuenta de la contraparte. Queda en la lista "Pagos a la vista por imputar" hasta que lo asignes a una operación y un despacho.</div>' +
+          '<div style="display:flex;gap:6px;margin-top:6px"><button class="btn" style="flex:1" onclick="IMP.pendOk(\'' + id + '\')">Confirmar como pago a la vista</button>' + descartarBtn('IMP.pendDescartar(\'' + id + '\')') + '</div></div>';
+        return;
+      }
       if (f.destino === 'proveedor') {
         h += cb('pfp_' + id, CJ.provs.map(function (x) { return { v: x.id, t: x.nombre }; }), f.proveedor_id, "IMP.pendDest('" + id + "',1)") +
           '<div class="ped-sub" style="margin:4px 0 0"><b>Paga</b></div>';
@@ -3188,6 +3222,8 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     if ($('pfd_' + id)) f.destino = v('pfd_' + id);
     if ($('pfp_' + id)) f.proveedor_id = v('pfp_' + id);
     if ($('pft_' + id)) f.trader_id = v('pft_' + id);
+    if ($('pfv_' + id)) f.vista = v('pfv_' + id) === '1';
+    if ($('pfi_' + id)) f.imp_id = v('pfi_' + id);
     f.pagos.forEach(function (x, k) { if ($('pfo_' + id + '_' + k)) { x.operacion_id = v('pfo_' + id + '_' + k); x.concepto = v('pfc_' + id + '_' + k) || x.concepto; x.monto = v('pfm_' + id + '_' + k); } });
     f.bcra.forEach(function (x, k) { if ($('pbo_' + id + '_' + k)) { x.operacion_id = v('pbo_' + id + '_' + k); x.importe = v('pbm_' + id + '_' + k); } });
     (f.desp || []).forEach(function (x, k) { if ($('pdd_' + id + '_' + k)) { x.despacho_id = v('pdd_' + id + '_' + k); x.importe = v('pdm_' + id + '_' + k); } });
@@ -3202,6 +3238,15 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   function pendOk(id) {
     var f = pendLeer(id), p = (CJ.pend || []).filter(function (x) { return x.id === id; })[0]; if (!f || !p) return;
     var imp = Number(p.importe_usd), pl = { destino: f.destino, nota: 'Cargado desde los comprobantes del banco' };
+    if (f.vista) {
+      if (f.destino === 'proveedor' ? !f.proveedor_id : !f.trader_id) { toast('Elegí la contraparte'); return; }
+      if (!f.imp_id) { toast('Elegí la importadora'); return; }
+      pl.a_cuenta = true; pl.importador_id = f.imp_id; if (f.destino === 'proveedor') pl.proveedor_id = f.proveedor_id; else pl.trader_id = f.trader_id;
+      if (!confirm('Vas a cargar el envío ' + p.clave + ' por ' + fmt(imp) + ' USD como pago a la vista: baja el BCRA a cuenta y queda pendiente de imputar a un despacho. ¿Confirmás?')) return;
+      rest('rpc/aplicar_envio_pendiente', { metodo: 'POST', cuerpo: { p_id: id, p: pl } })
+        .then(function () { delete CJ.pf[id]; toast('Pago a la vista cargado'); caja(); }).catch(function (e) { toast(e.message || e); });
+      return;
+    }
     if (f.destino === 'proveedor') {
       if (!f.proveedor_id) { toast('Elegí el proveedor'); return; }
       pl.proveedor_id = f.proveedor_id; var sum = 0, ok = true;
@@ -3965,5 +4010,5 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
            confirmar: confirmar, menu: menu, menuIr: menuIr, despachante: despachante, guardarDespachante: guardarDespachante, pedirMail: pedirMail,
            caja: caja, cajaCuenta: cajaCuenta, cajaMes: cajaMes, cajaBuscar: cajaBuscar, cajaMas: cajaMas, cajaEditar: cajaEditar, cajaOpBuscar: cajaOpBuscar, cajaOpElegir: cajaOpElegir, cajaTrade: cajaTrade, pendHint2: pendHint2, pendBcra: pendBcra, cbAbrir: cbAbrir, cbFiltrar: cbFiltrar, cbPick: cbPick, cbCerrar: cbCerrar, pendDespSug: pendDespSug, pendDespMas: pendDespMas, pendDespQuitar: pendDespQuitar, cajaForm: cajaForm, cajaGuardar: cajaGuardar, cajaCompElegir: cajaCompElegir, cajaCompQuitar: cajaCompQuitar, cajaVerComp: cajaVerComp, cajaBorrar: cajaBorrar,
            cajaPdf: cajaPdf, cajaPdfRango: cajaPdfRango, cajaPdfGenerar: cajaPdfGenerar, cajaPdfCompartir: cajaPdfCompartir, mulc: mulc, mulcBuscar: mulcBuscar, mulcGrupo: mulcGrupo, resFiltro: resFiltro, mulcFiltro: mulcFiltro, mulcVer: mulcVer, mulcPagar: mulcPagar, mulcQuitar: mulcQuitar, mulcEditar: mulcEditar,
-           pendDest: pendDest, pendMas: pendMas, pendQuitar: pendQuitar, pendOk: pendOk, pendDescartar: pendDescartar, pendSug: pendSug };
+           pendDest: pendDest, pendMas: pendMas, pendQuitar: pendQuitar, pendOk: pendOk, vistaOk: vistaOk, pendDescartar: pendDescartar, pendSug: pendSug };
 })();

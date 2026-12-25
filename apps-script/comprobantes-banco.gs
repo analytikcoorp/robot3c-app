@@ -28,7 +28,7 @@ function procesarComprobantes() {
     var etq = GmailApp.getUserLabelByName(ETIQ_BANCO) || GmailApp.createLabel(ETIQ_BANCO);
     var leida = GmailApp.getUserLabelByName(ETIQ_LEIDO_BANCO) || GmailApp.createLabel(ETIQ_LEIDO_BANCO);
     var hilos = GmailApp.search(BUSQUEDA, 0, 20);
-    if (!hilos.length) return;
+    if (!hilos.length) { avisosSolos_(token); return; }   // sin mails nuevos igual se consulta: avisa despachos con pagos a la vista por imputar
     var porHilo = GmailApp.getMessagesForThreads(hilos);        // una sola llamada para todos los hilos
 
     for (var k = 0; k < hilos.length; k++) {
@@ -60,6 +60,14 @@ function procesarComprobantes() {
 }
 
 /** Manda la notificación push a quienes ven dinero. Un fallo acá no frena el procesamiento. */
+// Llamada sin mails: la función devuelve solo los avisos de despachos con pagos a la vista sin imputar
+function avisosSolos_(token) {
+  var r = UrlFetchApp.fetch(URL_FUNCION, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    payload: JSON.stringify({ token: token, mensajes: [] }) });
+  var d = JSON.parse(r.getContentText());
+  if (r.getResponseCode() === 200 && d.ok && d.avisos && d.avisos.length) avisarBanco_(d.avisos, d.destinatarios || []);
+}
+
 function avisarBanco_(avisos, destinatarios) {
   var key = PropertiesService.getScriptProperties().getProperty('Comex_Avisos');
   if (!ONESIGNAL_APP_ID || !key || !destinatarios.length) {
