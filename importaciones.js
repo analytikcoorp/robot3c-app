@@ -436,51 +436,45 @@ var IMP = (function () {
   var BCAL = '';
   function bcraAl(v) { BCAL = v || ''; dash(); }
   function bcraSaldosHtml(r, items) {
+    // Los saldos los calcula la base (bcra_saldos_al): saldo inicial + altas + ajustes - bajas. Acá solo se muestran, con el detalle de cada movimiento.
     var hoy = new Date().toISOString().slice(0, 10), al = BCAL || hoy;
     var nImp = {}, nTr = {}, nPr = {};
     (r[0] || []).forEach(function (x) { nImp[x.id] = x.nombre; });
     (r[1] || []).forEach(function (x) { nTr[x.id] = x.nombre; });
     (r[2] || []).forEach(function (x) { nPr[x.id] = x.nombre; });
     var itm = {}; items.forEach(function (x) { itm[x.operacion_id] = (itm[x.operacion_id] || 0) + x.cantidad * x.precio_unit; });
+    var opPor = {}; (r[6] || []).forEach(function (o) { opPor[o.id] = o; });
     var kOp = function (o) { var p = o.pedido || {}; return { imp: p.importador_id, tr: p.trader_id || null, pr: p.trader_id ? null : p.proveedor_id }; };
-    var G = {};
-    var grupo = function (imp, tr, pr) {
-      var k = imp + '|' + (tr || pr);
-      if (!G[k]) G[k] = { imp: imp, n: tr ? nTr[tr] : nPr[pr], trade: !!tr, base: null, altas: [], bajas: [] };
-      return G[k];
-    };
-    (r[3] || []).forEach(function (b) {
-      if (b.fecha > al) return;
-      var g = grupo(b.importador_id, b.trader_id, b.proveedor_id);
-      if (!g.base || b.fecha > g.base.fecha) g.base = b;
+    var G = {}, N = function (x) { return Number(x) || 0; };
+    r[3].forEach(function (x) {
+      var k = x.importador_id + '|' + (x.trader_id || x.proveedor_id);
+      G[k] = { imp: x.importador_id, n: x.trader_id ? nTr[x.trader_id] : nPr[x.proveedor_id], trade: !!x.trader_id, desde: x.desde, base: !x.sin_saldo_inicial,
+        si: N(x.saldo_inicial_usd), ta: N(x.altas_usd), tj: N(x.ajustes_usd), tb: N(x.bajas_usd), sf: N(x.saldo_usd), altas: [], ajus: [], bajas: [] };
     });
-    var opPor = {};
-    E.ops.forEach(function (o) {
-      opPor[o.id] = o;
-      var k = kOp(o); if (!k.imp || !(k.tr || k.pr) || !o.etd || o.etd > al) return;
-      grupo(k.imp, k.tr, k.pr).altas.push({ o: o, v: o.fob_imponible != null ? Number(o.fob_imponible) : (itm[o.id] || 0) });
+    var dentro = function (g, f) { return f <= al && (!g.desde || f > g.desde); };
+    (r[6] || []).forEach(function (o) {
+      var k = kOp(o), g = G[k.imp + '|' + (k.tr || k.pr)], f = o.bcra_alta_fecha || o.etd; if (!g || !f || !dentro(g, f)) return;
+      g.altas.push({ o: o, f: f, v: o.fob_imponible != null ? Number(o.fob_imponible) : (itm[o.id] || 0) });
     });
-    (r[4] || []).forEach(function (c) {
-      var o = opPor[c.operacion_id]; if (!o || c.fecha > al) return;
-      var k = kOp(o); if (!k.imp || !(k.tr || k.pr)) return;
-      grupo(k.imp, k.tr, k.pr).bajas.push({ o: o, c: c });
+    (r[4] || []).forEach(function (a) {
+      var g = G[a.importador_id + '|' + (a.trader_id || a.proveedor_id)]; if (g && dentro(g, a.fecha)) g.ajus.push(a);
+    });
+    (r[5] || []).forEach(function (c) {
+      var o = c.operacion_id ? opPor[c.operacion_id] : null, imp, tr, pr;
+      if (o) { var k = kOp(o); imp = k.imp; tr = k.tr; pr = k.pr; } else { imp = c.importador_id; tr = c.trader_id || null; pr = c.trader_id ? null : c.proveedor_id; }
+      var g = G[imp + '|' + (tr || pr)]; if (g && dentro(g, c.fecha)) g.bajas.push({ o: o, c: c });
     });
     var porImp = {};
     Object.keys(G).forEach(function (k) {
-      var g = G[k], f = g.base ? g.base.fecha : null;
-      g.altas = g.altas.filter(function (a) { return !f || a.o.etd > f; });
-      g.bajas = g.bajas.filter(function (b) { return !f || b.c.fecha > f; });
-      g.si = g.base ? Number(g.base.importe_usd) : 0;
-      g.ta = g.altas.reduce(function (t, a) { return t + a.v; }, 0);
-      g.tb = g.bajas.reduce(function (t, b) { return t + Number(b.c.importe_usd); }, 0);
-      g.sf = g.si + g.ta - g.tb;
-      if (!g.base && !g.altas.length && !g.bajas.length) return;
+      var g = G[k];
+      if (Math.abs(g.sf) < 0.005 && Math.abs(g.si) < 0.005 && !g.ta && !g.tj && !g.tb) return;   // sin saldo ni movimientos: no se lista
       (porImp[g.imp] = porImp[g.imp] || []).push(g);
     });
     var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8';
     var sub = 'font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted,#6b7a90);margin-top:8px';
-    var fila = function (a, b, neg) { return '<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0"><span style="min-width:0;overflow-wrap:anywhere">' + a + '</span><span style="white-space:nowrap">' + b + '</span></div>'; };
+    var fila = function (a, b) { return '<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0"><span style="min-width:0;overflow-wrap:anywhere">' + a + '</span><span style="white-space:nowrap">' + b + '</span></div>'; };
     var tot = function (rot, v) { return '<div style="display:flex;justify-content:space-between;border-top:1px solid var(--line,#d5deea);padding-top:3px;margin-top:2px"><span>' + rot + '</span><b>' + v + '</b></div>'; };
+    var opTxt = function (o) { return o ? (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno || 'Sin OP')) : 'A cuenta (pago a la vista)'; };
     var h = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0 6px"><span style="' + tit + '">Saldos al BCRA · por razón social</span>' +
       '<label style="display:flex;align-items:center;gap:6px;font-size:12px">Al <input type="date" value="' + al + '" onchange="IMP.bcraAl(this.value)" style="font-size:13px;padding:3px 6px;border:1px solid var(--line,#d5deea);border-radius:8px"></label></div>';
     var imps = Object.keys(porImp).sort(function (a, b) { return String(nImp[a]).localeCompare(String(nImp[b]), 'es'); });
@@ -491,25 +485,28 @@ var IMP = (function () {
       h += '<div style="background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;overflow:hidden;margin-bottom:10px">' +
         '<div style="background:#1E3A5F;color:#fff;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="letter-spacing:.04em;text-transform:uppercase">' + esc(nImp[ik] || 'Sin empresa') + '</b><span style="font-size:12px;opacity:.9;white-space:nowrap">Saldo final ' + fmt(T) + '</span></div>';
       gs.forEach(function (g) {
-        h += '<details style="border-top:1px solid var(--line,#d5deea)"><summary style="cursor:pointer;list-style:none;padding:9px 12px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="min-width:0;overflow-wrap:anywhere">' + esc(g.n || '') + ' <span class="ped-sub" style="margin:0 0 0 4px;font-weight:400">' + (g.trade ? 'trade' : 'proveedor') + '</span></b><b style="white-space:nowrap;color:#8E3B46">' + fmt(g.sf) + ' ▾</b></div>' +
+        h += '<details style="border-top:1px solid var(--line,#d5deea)"><summary style="cursor:pointer;list-style:none;padding:9px 12px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="min-width:0;overflow-wrap:anywhere">' + esc(g.n || '') + ' <span class="ped-sub" style="margin:0 0 0 4px;font-weight:400">' + (g.trade ? 'trade' : 'proveedor') + '</span></b><b style="white-space:nowrap;color:' + (g.sf < -0.005 ? '#c0392b' : '#8E3B46') + '">' + fmt(g.sf) + ' ▾</b></div>' +
           (g.base ? '' : '<div style="margin-top:3px"><span style="font-size:11px;background:#fff3c4;color:#6b5200;border-radius:6px;padding:1px 6px">Sin saldo inicial cargado</span></div>') + '</summary>' +
           '<div style="padding:0 12px 10px;font-size:13px">' +
-          fila('Saldo inicial ' + (g.base ? 'al ' + esc(fecha(g.base.fecha)) : '(sin saldo inicial)'), '<b>' + fmt(g.si) + '</b>') +
+          fila('Saldo inicial ' + (g.base ? 'al ' + esc(fecha(g.desde)) : '(sin saldo inicial)'), '<b>' + fmt(g.si) + '</b>') +
           '<div style="' + sub + '">Altas</div>' +
-          (g.altas.length ? g.altas.sort(function (a, b) { return String(a.o.etd).localeCompare(String(b.o.etd)); }).map(function (a) {
-            return '<div style="cursor:pointer" onclick="IMP.ficha(\'' + a.o.id + '\')">' + fila((a.o.op_numero ? 'OP ' + esc(a.o.op_numero) : esc((a.o.pedido || {}).codigo_interno || 'Sin OP')) + ((a.o.pedido || {}).producto ? ' · ' + esc(a.o.pedido.producto) : '') + ' · ETD ' + esc(fecha(a.o.etd)), fmt(a.v)) + '</div>';
+          (g.altas.length ? g.altas.sort(function (a, b) { return String(a.f).localeCompare(String(b.f)); }).map(function (a) {
+            return '<div style="cursor:pointer" onclick="IMP.ficha(\'' + a.o.id + '\')">' + fila(opTxt(a.o) + ((a.o.pedido || {}).producto ? ' · ' + esc(a.o.pedido.producto) : '') + ' · ' + (a.o.bcra_alta_fecha ? 'alta ' : 'ETD ') + esc(fecha(a.f)), fmt(a.v)) + '</div>';
           }).join('') : '<div class="ped-sub" style="margin:2px 0">Sin altas en el período</div>') +
           tot('Subtotal altas', fmt(g.ta)) +
+          (g.ajus.length || Math.abs(g.tj) > 0.005 ? '<div style="' + sub + '">Ajustes</div>' + g.ajus.sort(function (a, b) { return String(a.fecha).localeCompare(String(b.fecha)); }).map(function (a) {
+            return fila(esc(fecha(a.fecha)) + (a.motivo ? ' · ' + esc(a.motivo) : ''), (Number(a.importe_usd) < 0 ? '(' + fmt(-Number(a.importe_usd)) + ')' : fmt(a.importe_usd)));
+          }).join('') + tot('Subtotal ajustes', g.tj < 0 ? '(' + fmt(-g.tj) + ')' : fmt(g.tj)) : '') +
           '<div style="' + sub + '">Bajas</div>' +
           (g.bajas.length ? g.bajas.sort(function (a, b) { return String(a.c.fecha).localeCompare(String(b.c.fecha)); }).map(function (b) {
-            return '<div style="cursor:pointer" onclick="IMP.ficha(\'' + b.o.id + '\')">' + fila(esc(fecha(b.c.fecha)) + ' · ' + (b.o.op_numero ? 'OP ' + esc(b.o.op_numero) : 'Sin OP') + (b.c.nota ? ' · ' + esc(b.c.nota) : ''), '(' + fmt(b.c.importe_usd) + ')') + '</div>';
+            return '<div' + (b.o ? ' style="cursor:pointer" onclick="IMP.ficha(\'' + b.o.id + '\')"' : '') + '>' + fila(esc(fecha(b.c.fecha)) + ' · ' + opTxt(b.o) + (b.c.nota ? ' · ' + esc(b.c.nota) : ''), '(' + fmt(b.c.importe_usd) + ')') + '</div>';
           }).join('') : '<div class="ped-sub" style="margin:2px 0">Sin bajas en el período</div>') +
           tot('Subtotal bajas', '(' + fmt(g.tb) + ')') +
           '<div style="display:flex;justify-content:space-between;margin-top:8px;padding:6px 8px;background:var(--bg,#eef2f8);border-radius:8px"><b>Saldo final al ' + esc(fecha(al)) + '</b><b style="color:#8E3B46">' + fmt(g.sf) + '</b></div></div></details>';
       });
       h += '</div>';
     });
-    return h + '<div class="ped-sub" style="margin:0 2px 8px">Saldo inicial: el último cargado hasta la fecha elegida. Altas: operaciones con ETD posterior al saldo inicial, a su FOB imponible. Bajas: pagos con salida por el MULC aplicados a una operación. Cada trade o proveedor se abre al tocarlo.</div>';
+    return h + '<div class="ped-sub" style="margin:0 2px 8px">El saldo final de cada trade o proveedor es el saldo inicial al último corte cargado, más las altas (FOB imponible de cada operación desde que sale de origen), más los ajustes, menos las bajas (transferencias que ingresan al MULC). Se calcula en la base para cualquier fecha; las contrapartes sin saldo ni movimientos no se listan.</div>';
   }
   function dashBcra() {
     E.sol = 'dash';
@@ -518,7 +515,10 @@ var IMP = (function () {
     $('vImport').innerHTML = cab + '<div class="vacio">Calculando…</div>';
     Promise.all([rest('operacion_items?select=operacion_id,cantidad,precio_unit&limit=10000'),
       din ? Promise.all([rest('importadores?select=id,nombre'), rest('traders?select=id,nombre'), rest('proveedores?select=id,nombre&limit=2000'),
-        rest('bcra_saldos_iniciales?select=importador_id,trader_id,proveedor_id,fecha,importe_usd'), rest('bcra_cancelaciones?select=operacion_id,fecha,importe_usd,nota&limit=5000')]).catch(function () { return null; }) : Promise.resolve(null)]).then(function (rr) {
+        rest('rpc/bcra_saldos_al', { metodo: 'POST', cuerpo: { p_fecha: BCAL || new Date().toISOString().slice(0, 10) } }),
+        rest('bcra_ajustes?select=importador_id,trader_id,proveedor_id,fecha,importe_usd,motivo&limit=5000'),
+        rest('bcra_cancelaciones?select=operacion_id,importador_id,trader_id,proveedor_id,fecha,importe_usd,nota&limit=10000'),
+        rest('operaciones?select=id,op_numero,etd,bcra_alta_fecha,fob_imponible,pedido:pedidos(codigo_interno,producto,importador_id,trader_id,proveedor_id)&limit=10000')]).catch(function () { return null; }) : Promise.resolve(null)]).then(function (rr) {
       var items = rr[0], saldosR = rr[1];
       var fob = {}; items.forEach(function (x) { fob[x.operacion_id] = (fob[x.operacion_id] || 0) + x.cantidad * x.precio_unit; });
       var emp = {}, orden = [], T = { si: { n: 0, v: 0 }, no: { n: 0, v: 0 } };
