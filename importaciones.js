@@ -845,7 +845,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     requestAnimationFrame(function () { $('hoja').className = 'hoja abierta completa'; });
     var pedidos = [rest('operaciones?id=eq.' + id + '&select=*,estado:estados(nombre),' +
       'despachante:despachantes(nombre,envio_activo),unif:operacion_ops_unificadas(op_numero,nota),' +
-      'pedido:pedidos(codigo_interno,producto,moneda,incoterm,forma_pago,puerto_carga,puerto_destino,fecha_proforma,comentario,proveedor:proveedores(id,nombre,contacto),trader:traders(nombre,comision),importador:importadores(id,nombre,cuit)),' +
+      'pedido:pedidos(codigo_interno,trader_id,producto,moneda,incoterm,forma_pago,puerto_carga,puerto_destino,fecha_proforma,comentario,proveedor:proveedores(id,nombre,contacto),trader:traders(nombre,comision),importador:importadores(id,nombre,cuit)),' +
       'items:operacion_items(id,linea,codigo,detalle,cantidad,precio_unit,foto_path,precio_final)')];
     if (E.perm.dinero) { pedidos.push(rest('v_pagos_operacion?operacion_id=eq.' + id)); pedidos.push(rest('pagos_operacion?operacion_id=eq.' + id + '&order=fecha,creado_en')); }
     Promise.all(pedidos).then(function (r) {
@@ -917,17 +917,19 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   function bitacora(id, ev, det) { rest('eventos', { metodo: 'POST', cuerpo: { operacion_id: id, evento: ev, detalle: det || {}, usuario: ses && ses.uid } }).catch(function () {}); }
   function editarDatos(id) {
     $('hoja').innerHTML = '<div class="vacio">Cargando…</div>';
-    Promise.all([rest('importadores?select=id,nombre&activo=eq.true&order=nombre'), rest('proveedores?select=id,nombre&order=nombre')]).then(function (r) { pintarEditarDatos(id, r[0], r[1]); }).catch(function (e) { toast(e.message || e); });
+    Promise.all([rest('importadores?select=id,nombre&activo=eq.true&order=nombre'), rest('proveedores?select=id,nombre&order=nombre'), rest('traders?select=id,nombre&order=nombre').catch(function () { return []; })]).then(function (r) { pintarEditarDatos(id, r[0], r[1], r[2]); }).catch(function (e) { toast(e.message || e); });
   }
   function impNuevoVer() { var n = $('edImpNuevo'); if (n) n.style.display = $('edImp').value === '__nuevo' ? 'block' : 'none'; }
   function provNuevoVer() { var n = $('edProvNuevo'); if (n) n.style.display = $('edProv').value === '__nuevo' ? 'block' : 'none'; }
-  function pintarEditarDatos(id, imps, provs) {
+  function pintarEditarDatos(id, imps, provs, trs) {
     var o = FI, p = o.pedido || {}, ci = (p.importador || {}).id;
     $('hoja').innerHTML = '<h2 class="vt">Editar datos</h2>' +
       '<div class="sub">Pedido</div>' +
       '<div class="sub">Importador</div><select id="edImp" style="width:100%" onchange="IMP.impNuevoVer()">' + imps.map(function (i) { return '<option value="' + i.id + '"' + (i.id === ci ? ' selected' : '') + '>' + esc(i.nombre) + '</option>'; }).join('') +
         (can('imp.datos') ? '<option value="__nuevo">＋ Otro importador…</option>' : '') + '</select>' +
       '<input id="edImpNuevo" placeholder="Nombre del nuevo importador" style="width:100%;display:none;margin-top:6px">' +
+      (can('imp.datos') ? '<div class="sub" style="margin-top:14px">Trade (si hay)</div>' + cb('edTrade', [{ v: '', t: 'Sin trade' }].concat((trs || []).map(function (x) { return { v: x.id, t: x.nombre }; })), p.trader_id || '') +
+        '<div class="ped-sub" style="margin:2px 0 8px">Con trade, la contraparte del informe BCRA y el grupo de la Caja pasan a ser la trade. Los envíos ya cargados no se recalculan solos.</div>' : '') +
       dato('edProd', 'Producto', p.producto) + dato('edInc', 'Incoterm', p.incoterm) + dato('edPago', 'Forma de pago', p.forma_pago) +
       dato('edMon', 'Moneda', p.moneda) + dato('edPc', 'Puerto de carga', p.puerto_carga) + dato('edPd', 'Puerto de destino', p.puerto_destino) +
       dato('edCom', 'Comentario del pedido', p.comentario) +
@@ -954,6 +956,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var o = FI;
     var ped = { producto: vv('edProd') || (o.pedido || {}).producto, incoterm: nul(vv('edInc')), forma_pago: nul(vv('edPago')),
       moneda: vv('edMon') || (o.pedido || {}).moneda || 'USD', puerto_carga: nul(vv('edPc')), puerto_destino: nul(vv('edPd')), comentario: nul(vv('edCom')) };
+    if ($('edTrade') && ($('edTrade').value || null) !== ((o.pedido || {}).trader_id || null)) ped.trader_id = $('edTrade').value || null;
     var op = { transporte: nul(vv('edTr')), tracking: nul(vv('edTk')), etd: nul(vv('edEtd')), eta: nul(vv('edEta')),
       fecha_arribo: nul(vv('edArr')), ida4_fecha: nul(vv('edIda4')), via_transporte: nul(vv('edVia')), ignorando_contenido_fecha: nul(vv('edIgn')), fecha_liberacion: nul(vv('edLib')), comentario: nul(vv('edOc')) };
     if ($('edTrf')) { op.transferido_usd = vv('edTrf') === '' ? null : Number(vv('edTrf')); op.fecha_wire = nul(vv('edWire')); op.declarado_bcra = $('edBcra').value === '1'; }
