@@ -548,6 +548,8 @@ var IMP = (function () {
       return r.blob().then(function (b) { docVisor(new Blob([b], { type: mime || b.type }), nom, mime || b.type); });
     }).catch(function (e) { toast(e.message || e); });
   }
+  function bcraEx(el) { var x = el.querySelector('.bcraEx'); if (x) x.style.display = x.style.display === 'none' ? 'block' : 'none'; }
+  function bcraSub(el) { var n = el.nextElementSibling; if (!n) return; var ab = n.style.display === 'none'; n.style.display = ab ? 'block' : 'none'; var f = el.querySelector('.bcraFl'); if (f) f.textContent = ab ? '▴' : '▾'; }
   function dashBcra() {
     E.sol = 'dash';
     var din = !!E.perm.dinero;
@@ -561,49 +563,62 @@ var IMP = (function () {
         rest('operaciones?select=id,op_numero,etd,bcra_alta_fecha,fob_imponible,pedido:pedidos(codigo_interno,producto,importador_id,trader_id,proveedor_id)&limit=10000')]).catch(function () { return null; }) : Promise.resolve(null)]).then(function (rr) {
       var items = rr[0], saldosR = rr[1];
       var fob = {}; items.forEach(function (x) { fob[x.operacion_id] = (fob[x.operacion_id] || 0) + x.cantidad * x.precio_unit; });
-      var emp = {}, orden = [], T = { si: { n: 0, v: 0 }, no: { n: 0, v: 0 } };
+      var trNom = {}; ((rr[1] && rr[1][1]) || []).forEach(function (t) { trNom[t.id] = t.nombre; });
+      var emp = {}, orden = [], T = { si: { n: 0, v: 0, f: 0 }, no: { n: 0, v: 0, f: 0 } };
       E.ops.forEach(function (o) {
         if (o.estado && norm(o.estado.nombre) === 'canceladas') return;
-        var p = o.pedido || {}, nom = (p.importador || {}).nombre || 'Sin empresa', v = r2((fob[o.id] || 0) + Number(o.flete_interno || 0)), k = o.declarado_bcra ? 'si' : 'no';
-        if (!emp[nom]) { emp[nom] = { n: nom, si: { n: 0, v: 0 }, no: { n: 0, v: 0, l: [] }, c: { total: 0, parcial: 0, sin: 0, resto: 0, l: [] } }; orden.push(nom); }
-        emp[nom][k].n++; emp[nom][k].v += v; T[k].n++; T[k].v += v;
-        if (k === 'si') { var be = bcraEst(o.id); if (be) { emp[nom].c[be.est]++; if (be.est === 'parcial') { emp[nom].c.resto += be.resto; emp[nom].c.l.push({ o: o, b: be }); } } }
-        if (k === 'no') emp[nom].no.l.push({ o: o, v: v, prov: (p.proveedor || {}).nombre || '' });
+        var p = o.pedido || {}, nom = (p.importador || {}).nombre || 'Sin empresa', k = o.declarado_bcra ? 'si' : 'no';
+        // importe = FOB imponible si está cargado; si no, FOB de la operación (ítems). Lo calcula la base en v_bcra_estado_ops (alta_usd)
+        var be = bcraEst(o.id), sinImp = (o.fob_imponible === null || o.fob_imponible === undefined || o.fob_imponible === ''),
+            v = r2(be ? be.alta : Number(o.fob_imponible || 0));
+        if (!emp[nom]) { emp[nom] = { n: nom, si: { n: 0, v: 0, f: 0, l: [] }, no: { n: 0, v: 0, f: 0, l: [] } }; orden.push(nom); }
+        var g = emp[nom][k]; g.n++; g.v += v; T[k].n++; T[k].v += v; if (sinImp) { g.f++; T[k].f++; }
+        g.l.push({ o: o, v: v, f: sinImp, b: be, cp: p.trader_id ? { n: trNom[p.trader_id] || 'Trade', t: true } : { n: (p.proveedor || {}).nombre || '', t: false } });
       });
       orden.sort(function (a, b) { return (emp[b].si.n + emp[b].no.n) - (emp[a].si.n + emp[a].no.n); });
       var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;min-width:0';
       var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8';
-      var bloque = function (rot, d, mal) {
-        return '<div style="flex:1;min-width:0"><div class="ped-sub" style="margin:0">' + rot + '</div><div style="font-size:24px;font-weight:800;line-height:1.1;color:' + (mal && d.n ? '#8E3B46' : 'inherit') + '">' + d.n + '<span class="ped-sub" style="margin:0 0 0 5px;font-size:12px;font-weight:400">' + (d.n === 1 ? 'operación' : 'operaciones') + '</span></div>' +
+      var lin = 'border-top:1px solid var(--line,#d5deea)';
+      var bloque = function (rot, d, mal, ch) {
+        return '<div style="flex:1;min-width:0"><div class="ped-sub" style="margin:0">' + rot + '</div><div style="font-size:' + (ch ? 20 : 24) + 'px;font-weight:800;line-height:1.1;color:' + (mal && d.n ? '#8E3B46' : 'inherit') + '">' + d.n + '<span class="ped-sub" style="margin:0 0 0 5px;font-size:12px;font-weight:400">' + (ch ? 'op.' : (d.n === 1 ? 'operación' : 'operaciones')) + '</span></div>' +
           (din ? '<div style="font-size:13px;font-weight:700;margin-top:2px">USD ' + fmt(d.v) + '</div>' : '') + '</div>';
       };
-      var h = cab + (din ? ddjjHtml() : '') + (saldosR ? bcraSaldosHtml(saldosR, items) : '') + '<div style="' + tit + ';margin:14px 0 6px">Declaración al BCRA · total</div>' +
-        '<div style="' + rec + ';display:flex;gap:12px">' + bloque('Informadas', T.si, false) + '<div style="width:1px;background:var(--line,#d5deea)"></div>' + bloque('Sin informar', T.no, true) + '</div>' +
-        '<div style="' + tit + ';margin:14px 0 6px">Por empresa</div><div style="display:grid;grid-template-columns:minmax(0,1fr);gap:8px">' +
-        orden.map(function (k) { var e = emp[k]; return '<div style="' + rec + '"><div style="font-weight:800;font-size:15px;margin-bottom:6px">' + esc(e.n) + '</div><div style="display:flex;gap:12px">' + bloque('Informadas', e.si, false) + '<div style="width:1px;background:var(--line,#d5deea)"></div>' + bloque('Sin informar', e.no, true) + '</div></div>'; }).join('') + '</div>';
-      if (din) {
-        h += '<div style="' + tit + ';margin:14px 0 6px">Cancelaciones · operaciones informadas</div>';
-        orden.forEach(function (k) {
-          var c = emp[k].c; if (!(emp[k].si.n)) return;
-          h += '<div style="' + rec + ';margin-bottom:8px"><div style="display:flex;align-items:baseline;gap:8px;margin-bottom:4px"><span style="flex:1;font-weight:800;font-size:15px">' + esc(k) + '</span>' + (c.resto > 0.01 ? '<b>resta USD ' + fmt(c.resto) + '</b>' : '') + '</div>' +
-            '<div class="ped-sub" style="margin:0"><b style="color:var(--ok,#2e9e5b)">' + c.total + '</b> canceladas · <b style="color:#d98a00">' + c.parcial + '</b> parciales · <b>' + c.sin + '</b> sin cancelaciones</div>' +
-            c.l.sort(function (a, b) { return String(b.o.op_numero || '').localeCompare(String(a.o.op_numero || ''), 'es', { numeric: true }); }).map(function (x) {
-              return '<div style="padding:6px 0;border-top:1px solid var(--line,#d5deea);cursor:pointer;margin-top:6px" onclick="IMP.ficha(\'' + x.o.id + '\')"><div style="display:flex;gap:8px;align-items:baseline"><b style="white-space:nowrap">OP ' + esc(x.o.op_numero || '') + '</b>' + ((x.o.pedido || {}).producto ? '<span style="font-size:13px;font-weight:600;white-space:nowrap">· ' + esc(x.o.pedido.producto) + '</span>' : '') + '<span style="flex:1;min-width:0;font-size:13px">' + esc(((x.o.pedido || {}).proveedor || {}).nombre || '') + '</span><span class="ped-sub" style="margin:0">' + fmt(x.b.canc) + ' de ' + fmt(x.b.alta) + '</span></div><div class="ped-sub" style="margin:1px 0 0">Parcial · resta <b>' + fmt(x.b.resto) + '</b></div></div>';
-            }).join('') + '</div>';
-        });
-      }
-      h += '<div style="' + tit + ';margin:14px 0 6px">Sin informar · detalle por empresa</div>';
-      orden.forEach(function (k) {
-        var l = emp[k].no.l; if (!l.length) return;
-        l.sort(function (a, b) { return String(b.o.op_numero || '').localeCompare(String(a.o.op_numero || ''), 'es', { numeric: true }); });
-        h += '<div style="' + rec + ';margin-bottom:8px"><div style="display:flex;align-items:baseline;gap:8px;margin-bottom:2px"><span style="flex:1;font-weight:800;font-size:15px">' + esc(k) + ' · ' + l.length + '</span>' + (din ? '<b>USD ' + fmt(emp[k].no.v) + '</b>' : '') + '</div>' +
-          l.map(function (x) {
-            var o = x.o;
-            return '<div style="padding:7px 0;border-top:1px solid var(--line,#d5deea);cursor:pointer" onclick="IMP.ficha(\'' + o.id + '\')"><div style="display:flex;gap:8px;align-items:baseline"><b style="white-space:nowrap">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc((o.pedido || {}).codigo_interno || 'Sin OP')) + '</b>' + ((o.pedido || {}).producto ? '<span style="font-size:13px;font-weight:600;white-space:nowrap">· ' + esc(o.pedido.producto) + '</span>' : '') + '<span style="flex:1;min-width:0;font-size:13px">' + esc(x.prov) + '</span>' + (din ? '<b>' + fmt(x.v) + '</b>' : '') + '</div>' +
-              '<div class="ped-sub" style="margin:1px 0 0">' + esc(o.estado ? o.estado.nombre : '') + '</div></div>';
-          }).join('') + '</div>';
-      });
-      h += '<div class="ped-sub" style="margin:6px 2px 0">' + (din ? 'Montos en USD: total de cada operación (ítems más flete interno). Cuenta todas las operaciones, también las terminadas, menos las canceladas.' : 'Los montos se muestran con permiso de dinero.') + '</div>';
+      var totalFila = function (rot, nSi, nNo, vSi, vNo) {
+        return '<div style="' + lin + ';margin-top:8px;padding-top:6px;display:flex;justify-content:space-between;gap:8px;font-weight:700"><span>' + rot + ': ' + (nSi + nNo) + (rot === 'Total' ? ' op.' : '') + '</span>' + (din ? '<span>USD ' + fmt(vSi + vNo) + '</span>' : '') + '</div>';
+      };
+      var aclar = function (fSi, fNo, extra) {
+        return '<div class="bcraEx" style="display:none;border-top:1px dashed var(--line,#d5deea);margin-top:8px;padding-top:6px;font-size:12px;color:var(--muted,#6b7a90)">' +
+          (din ? 'Importes = FOB imponible; donde no está cargado, FOB de la operación (ítems). Con * = FOB de la operación. Con FOB de la operación: ' + fSi + ' informadas y ' + fNo + ' sin informar. ' : '') + (extra || '') + 'No incluye operaciones canceladas.</div>';
+      };
+      var chip = function (b) {
+        if (!b) return '';
+        var t = b.est === 'total' ? ['Cancelada', 'var(--ok,#2e9e5b)', 'rgba(46,158,91,.12)'] : b.est === 'parcial' ? ['Parcial', '#8a5a00', 'rgba(217,138,0,.14)'] : ['Sin cancelaciones', 'var(--muted,#6b7a90)', 'rgba(107,122,144,.12)'];
+        return '<span style="font-size:11px;padding:1px 8px;border-radius:8px;white-space:nowrap;color:' + t[1] + ';background:' + t[2] + '">' + t[0] + '</span>';
+      };
+      var fila = function (x) {
+        var o = x.o, p = o.pedido || {}, ops = o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno || 'Sin OP');
+        return '<div style="padding:7px 0;' + lin + ';cursor:pointer" onclick="IMP.ficha(\'' + o.id + '\')"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span style="min-width:0;overflow-wrap:anywhere"><b>' + ops + '</b>' +
+          (x.cp.n ? ' · ' + esc(x.cp.n) + (x.cp.t ? ' (trade)' : '') : '') + '</span>' + (din ? chip(x.b) : '') + '</div>' +
+          '<div class="ped-sub" style="margin:1px 0 0">' + esc(p.producto || '') + (din ? ' · USD ' + fmt(x.v) + (x.f ? '*' : '') + (x.b && x.b.est === 'parcial' ? ' · resta USD ' + fmt(x.b.resto) : '') : '') + '</div></div>';
+      };
+      var porOp = function (a, b) { return String(b.o.op_numero || '').localeCompare(String(a.o.op_numero || ''), 'es', { numeric: true }); };
+      var lista = function (rot, g, mal) {
+        g.l.sort(porOp);
+        return '<div style="' + lin + ';margin-top:8px;padding:8px 0 2px;cursor:pointer;display:flex;justify-content:space-between;font-weight:700;color:' + (mal && g.n ? '#8E3B46' : 'inherit') + '" onclick="IMP.bcraSub(this)"><span>' + rot + ' · ' + g.n + '</span><span class="bcraFl" style="font-size:12px">▾</span></div>' +
+          '<div style="display:none">' + (g.l.length ? g.l.map(fila).join('') : '<div class="ped-sub">Sin operaciones</div>') + '</div>';
+      };
+      var hTot = '<div style="' + tit + ';margin:14px 0 6px">Declaración al BCRA · total de operaciones</div>' +
+        '<div style="' + rec + ';cursor:pointer" onclick="IMP.bcraEx(this)"><div style="display:flex;gap:12px">' + bloque('Informadas', T.si, false) + '<div style="width:1px;background:var(--line,#d5deea)"></div>' + bloque('Sin informar', T.no, true) + '</div>' +
+        totalFila('Total de operaciones', T.si.n, T.no.n, T.si.v, T.no.v) + aclar(T.si.f, T.no.f) + '</div>';
+      var hEmp = '<div style="' + tit + ';margin:14px 0 6px">Por empresa</div>' + orden.map(function (k) {
+        var e = emp[k];
+        return '<div style="' + rec + ';margin-bottom:8px"><div style="cursor:pointer" onclick="IMP.bcraEx(this)"><div style="font-weight:800;font-size:15px;margin-bottom:6px">' + esc(e.n) + '</div><div style="display:flex;gap:12px">' +
+          bloque('Informadas', e.si, false, true) + '<div style="width:1px;background:var(--line,#d5deea)"></div>' + bloque('Sin informar', e.no, true, true) + '</div>' +
+          totalFila('Total', e.si.n, e.no.n, e.si.v, e.no.v) + aclar(e.si.f, e.no.f, din ? 'Cancelada, parcial o sin cancelaciones según las transferencias que ingresaron al MULC. ' : '') + '</div>' +
+          lista('Informadas', e.si, false) + lista('Sin informar', e.no, true) + '</div>';
+      }).join('');
+      var hSal = saldosR ? bcraSaldosHtml(saldosR, items) : '';
+      var h = cab + hTot + hEmp + hSal + (din ? ddjjHtml() : '');
       $('vImport').innerHTML = h;
     }).catch(function (e) { $('vImport').innerHTML = cab + '<div class="vacio">' + esc(e.message || e) + '</div>'; });
   }
@@ -4046,7 +4061,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     toast('Este dispositivo no permite compartir: usá "Abrir / imprimir"');
   }
 
-  return { ddjjCargar: ddjjCargar, ddjjAbrir: ddjjAbrir, req: req, reqTab: reqTab, reqAbrir: reqAbrir, reqVolver: reqVolver, reqArchivo: reqArchivo, reqSubir: reqSubir, reqSubido: reqSubido, reqGuardar: reqGuardar, reqEstado: reqEstado, dashCaja: dashCaja, dashCajaMes: dashCajaMes, dashOrd: dashOrd, docAbrir: docAbrir, bcraAl: bcraAl, actualizar: actualizar, ord: ord, ordEstado: ordEstado, ordBuscar: ordBuscar, ordAbrir: ordAbrir, ordProforma: ordProforma, ordAprobar: ordAprobar, ordRechazarPedir: ordRechazarPedir, ordRechazar: ordRechazar, ordEliminar: ordEliminar, ordNueva: ordNueva, ordTot: ordTot, ordArchivo: ordArchivo, ordItemMas: ordItemMas, ordItemQuitar: ordItemQuitar, ordGuardar: ordGuardar, ordCvAbrir: ordCvAbrir, ordCvQuitar: ordCvQuitar, ordCvModo: ordCvModo, ordCvCalc: ordCvCalc, ordCvColor: ordCvColor, ordCvColorQ: ordCvColorQ, ordCvTalle: ordCvTalle, ordCvTalleQ: ordCvTalleQ, ordPdf: ordPdf, ordPdfCompartir: ordPdfCompartir,
+  return { bcraEx: bcraEx, bcraSub: bcraSub, ddjjCargar: ddjjCargar, ddjjAbrir: ddjjAbrir, req: req, reqTab: reqTab, reqAbrir: reqAbrir, reqVolver: reqVolver, reqArchivo: reqArchivo, reqSubir: reqSubir, reqSubido: reqSubido, reqGuardar: reqGuardar, reqEstado: reqEstado, dashCaja: dashCaja, dashCajaMes: dashCajaMes, dashOrd: dashOrd, docAbrir: docAbrir, bcraAl: bcraAl, actualizar: actualizar, ord: ord, ordEstado: ordEstado, ordBuscar: ordBuscar, ordAbrir: ordAbrir, ordProforma: ordProforma, ordAprobar: ordAprobar, ordRechazarPedir: ordRechazarPedir, ordRechazar: ordRechazar, ordEliminar: ordEliminar, ordNueva: ordNueva, ordTot: ordTot, ordArchivo: ordArchivo, ordItemMas: ordItemMas, ordItemQuitar: ordItemQuitar, ordGuardar: ordGuardar, ordCvAbrir: ordCvAbrir, ordCvQuitar: ordCvQuitar, ordCvModo: ordCvModo, ordCvCalc: ordCvCalc, ordCvColor: ordCvColor, ordCvColorQ: ordCvColorQ, ordCvTalle: ordCvTalle, ordCvTalleQ: ordCvTalleQ, ordPdf: ordPdf, ordPdfCompartir: ordPdfCompartir,
            esAdmin: esAdmin, accesosLista: accesosLista, accesoAsignar: accesoAsignar, accesoQuitar: accesoQuitar, token: function () { return Promise.resolve(pendiente).then(acceso); }, uid: function () { return ses && ses.uid; },
            factOk: factOk, aut: aut, prov: prov, provBuscar: provBuscar, provEst: provEst, provGrupo: provGrupo, pfInput: pfInput, pfActualizar: pfActualizar, archSubir: archSubir, pext: pext, provOrdAbrir: provOrdAbrir, provVista: provVista, provOrdBuscar: provOrdBuscar, provNueva: provNueva, provNuevaOp: provNuevaOp, provNuevaElegir: provNuevaElegir, provNuevaGuardar: provNuevaGuardar, pextBuscar: pextBuscar, pextEditar: pextEditar, pextCompartir: pextCompartir, pextGuardar: pextGuardar, pextPintar: pextPintar, provSel: provSel, provPago: provPago, provFecha: provFecha, provAnular: provAnular, provPintar: provPintar, provLimpiar: provLimpiar, provConfirmar: provConfirmar, provOrdenPdf: provOrdenPdf, provPdfMandar: provPdfMandar, calc: calc, calcTecla: calcTecla, calcCot: calcCot, calcCV: calcCV, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacVer: nacVer, afMail: afMail, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
