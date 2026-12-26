@@ -852,7 +852,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-26 · 1';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-26 · 2';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -2735,7 +2735,25 @@ function pintarPg(m) {
 function clientesPg(m) {
   var h = PG[m].datos && PG[m].datos.html;
   var x = h && h.match(/id='lista-clientes'>([\s\S]*?)<\/script>/);
-  try { return x ? JSON.parse(x[1]) : []; } catch (e) { return []; }
+  try { if (x) return JSON.parse(x[1]); } catch (e) { /* sigue abajo */ }
+  // Tablero traído antes del 26/12 (sin la lista adentro): los nombres salen de la tabla "Por cliente".
+  // El robot busca el cliente sin importar mayúsculas, así que el nombre tal como se ve alcanza.
+  if (!h) return [];
+  try {
+    var doc = new DOMParser().parseFromString(h, 'text/html'), out = [];
+    [].forEach.call(doc.querySelectorAll('h2'), function (t) {
+      if (!/por cliente/i.test(t.textContent) || /d[ií]a/i.test(t.textContent)) return;
+      var tabla = t.nextElementSibling && t.nextElementSibling.querySelector('table');
+      if (!tabla) return;
+      [].forEach.call(tabla.querySelectorAll('tbody tr'), function (tr) {
+        if (tr.classList.contains('tot') || tr.classList.contains('sec')) return;
+        var td = tr.querySelector('td');
+        var n = td && td.textContent.trim();
+        if (n && out.indexOf(n) < 0) out.push(n);
+      });
+    });
+    return out.sort(function (a, b) { return a.localeCompare(b, 'es'); });
+  } catch (e) { return []; }
 }
 function lindoPg(t) {
   return String(t).toLowerCase().replace(/(^|\s)(\S)/g, function (a, b, c) { return b + c.toUpperCase(); });
