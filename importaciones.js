@@ -775,8 +775,8 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
         return '<div' + (tot ? '' : ' onclick="IMP.dashIr(' + ix + ')"') + ' style="' + (tot ? 'grid-column:1/-1;background:var(--card-2,#f3f8ff);' : 'cursor:pointer;background:var(--card,#fff);') + 'border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;min-width:0">' +
           '<div style="font-size:12px;font-weight:700;color:#5b7fa8;overflow-wrap:anywhere">' + esc(nom) + '</div>' +
           '<div style="font-size:26px;font-weight:800;line-height:1.1;margin:2px 0 6px">' + n + '<span class="ped-sub" style="margin:0 0 0 6px;font-size:12px;font-weight:400">' + (n === 1 ? 'operación' : 'operaciones') + '</span></div>' +
-          (din ? '<div style="display:flex;justify-content:space-between;gap:6px;font-size:12px"><span class="ped-sub" style="margin:0">Proveedor</span><b style="color:' + col(pv) + '">' + fmt(pv) + '</b></div>' +
-            '<div style="display:flex;justify-content:space-between;gap:6px;font-size:12px"><span class="ped-sub" style="margin:0">Impuestos</span><b style="color:' + col(im) + '">' + fmt(im) + '</b></div>' : '') + '</div>';
+          (din ? '<div style="display:flex;gap:8px;align-items:baseline;font-size:12px"><span class="ped-sub" style="margin:0;min-width:70px">Proveedor</span><b style="color:' + col(pv) + '">' + fmt(pv) + '</b></div>' +
+            '<div style="display:flex;gap:8px;align-items:baseline;font-size:12px"><span class="ped-sub" style="margin:0;min-width:70px">Impuestos</span><b style="color:' + col(im) + '">' + fmt(im) + '</b></div>' : '') + '</div>';
       };
       var pzL = Object.keys(E.pz || {}).map(function (k) { return E.pz[k]; }).sort(function (a, b) { return a.dias_restantes - b.dias_restantes; });
       var sinArr = E.ops.filter(function (o) { return o.estado && o.estado.orden === 60 && !(E.pz || {})[o.id]; });
