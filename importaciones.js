@@ -508,6 +508,46 @@ var IMP = (function () {
     });
     return h + '<div class="ped-sub" style="margin:0 2px 8px">El saldo final de cada trade o proveedor es el saldo inicial al último corte cargado, más las altas (FOB imponible de cada operación desde que sale de origen), más los ajustes, menos las bajas (transferencias que ingresan al MULC). Se calcula en la base para cualquier fecha; las contrapartes sin saldo ni movimientos no se listan.</div>';
   }
+  // ---- DDJJ al BCRA: archivos de la carpeta "Transferencias" de Drive (se abren dentro de la app)
+  var DJ = { arch: null, cargando: false };
+  function ddjjLlamar(cuerpo) {
+    return acceso().then(function (tok) {
+      return fetch(CONFIG.supabase_url + '/functions/v1/ddjj-bcra', { method: 'POST', headers: { apikey: CONFIG.supabase_key, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
+    });
+  }
+  function ddjjHtml() {
+    return '<details style="' + 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:10px 0" ontoggle="if(this.open)IMP.ddjjCargar()">' +
+      '<summary style="cursor:pointer;font-weight:800;font-size:14px">📂 DDJJ presentadas al BCRA<span class="ped-sub" style="margin:0 0 0 8px;font-weight:400">carpeta Transferencias</span></summary>' +
+      '<div id="ddjjLista" style="margin-top:8px"><div class="ped-sub">Cargando…</div></div></details>';
+  }
+  function ddjjPintar() {
+    var d = $('ddjjLista'); if (!d) return;
+    var l = DJ.arch || [];
+    if (!l.length) { d.innerHTML = '<div class="ped-sub">La carpeta no tiene archivos.</div>'; return; }
+    d.innerHTML = '<div class="ped-sub" style="margin:0 0 4px">Más nuevos primero. Tocá un archivo para verlo.</div>' + l.map(function (a, i) {
+      var pdf = /\.pdf$/i.test(a.nombre), dj = /^DetalleDeValidaci/i.test(a.nombre);
+      return '<a href="#" onclick="IMP.ddjjAbrir(' + i + ');return false" style="display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line,#d5deea);color:inherit;text-decoration:none"><span style="flex:1;min-width:0;overflow-wrap:anywhere">' +
+        esc(a.nombre) + '<div class="ped-sub" style="margin:0">' + esc(fecha(String(a.fecha).slice(0, 10))) + (dj ? ' · DDJJ' : '') + '</div></span><span style="color:var(--accent,#3f5a80)">' + (pdf ? 'Ver ›' : 'Bajar ›') + '</span></a>';
+    }).join('');
+  }
+  function ddjjCargar() {
+    if (DJ.arch || DJ.cargando) return;
+    DJ.cargando = true;
+    ddjjLlamar({ accion: 'listar' }).then(function (r) {
+      return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'No pude leer la carpeta'); return j; });
+    }).then(function (j) {
+      DJ.arch = (j.archivos || []).sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); }); DJ.cargando = false; ddjjPintar();
+    }).catch(function (e) { DJ.cargando = false; var d = $('ddjjLista'); if (d) d.innerHTML = '<div class="ped-sub" style="color:#8E3B46">' + esc(e.message || e) + '</div>'; });
+  }
+  function ddjjAbrir(i) {
+    var a = DJ.arch && DJ.arch[i]; if (!a) return;
+    toast('Abriendo…');
+    ddjjLlamar({ accion: 'descargar', file_id: a.id }).then(function (r) {
+      if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.error || 'No pude abrir el archivo'); });
+      var nom = decodeURIComponent(r.headers.get('X-Nombre') || a.nombre), mime = r.headers.get('X-Mime') || a.mime || '';
+      return r.blob().then(function (b) { docVisor(new Blob([b], { type: mime || b.type }), nom, mime || b.type); });
+    }).catch(function (e) { toast(e.message || e); });
+  }
   function dashBcra() {
     E.sol = 'dash';
     var din = !!E.perm.dinero;
@@ -537,7 +577,7 @@ var IMP = (function () {
         return '<div style="flex:1;min-width:0"><div class="ped-sub" style="margin:0">' + rot + '</div><div style="font-size:24px;font-weight:800;line-height:1.1;color:' + (mal && d.n ? '#8E3B46' : 'inherit') + '">' + d.n + '<span class="ped-sub" style="margin:0 0 0 5px;font-size:12px;font-weight:400">' + (d.n === 1 ? 'operación' : 'operaciones') + '</span></div>' +
           (din ? '<div style="font-size:13px;font-weight:700;margin-top:2px">USD ' + fmt(d.v) + '</div>' : '') + '</div>';
       };
-      var h = cab + (saldosR ? bcraSaldosHtml(saldosR, items) : '') + '<div style="' + tit + ';margin:14px 0 6px">Declaración al BCRA · total</div>' +
+      var h = cab + (din ? ddjjHtml() : '') + (saldosR ? bcraSaldosHtml(saldosR, items) : '') + '<div style="' + tit + ';margin:14px 0 6px">Declaración al BCRA · total</div>' +
         '<div style="' + rec + ';display:flex;gap:12px">' + bloque('Informadas', T.si, false) + '<div style="width:1px;background:var(--line,#d5deea)"></div>' + bloque('Sin informar', T.no, true) + '</div>' +
         '<div style="' + tit + ';margin:14px 0 6px">Por empresa</div><div style="display:grid;grid-template-columns:minmax(0,1fr);gap:8px">' +
         orden.map(function (k) { var e = emp[k]; return '<div style="' + rec + '"><div style="font-weight:800;font-size:15px;margin-bottom:6px">' + esc(e.n) + '</div><div style="display:flex;gap:12px">' + bloque('Informadas', e.si, false) + '<div style="width:1px;background:var(--line,#d5deea)"></div>' + bloque('Sin informar', e.no, true) + '</div></div>'; }).join('') + '</div>';
@@ -4006,7 +4046,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     toast('Este dispositivo no permite compartir: usá "Abrir / imprimir"');
   }
 
-  return { req: req, reqTab: reqTab, reqAbrir: reqAbrir, reqVolver: reqVolver, reqArchivo: reqArchivo, reqSubir: reqSubir, reqSubido: reqSubido, reqGuardar: reqGuardar, reqEstado: reqEstado, dashCaja: dashCaja, dashCajaMes: dashCajaMes, dashOrd: dashOrd, docAbrir: docAbrir, bcraAl: bcraAl, actualizar: actualizar, ord: ord, ordEstado: ordEstado, ordBuscar: ordBuscar, ordAbrir: ordAbrir, ordProforma: ordProforma, ordAprobar: ordAprobar, ordRechazarPedir: ordRechazarPedir, ordRechazar: ordRechazar, ordEliminar: ordEliminar, ordNueva: ordNueva, ordTot: ordTot, ordArchivo: ordArchivo, ordItemMas: ordItemMas, ordItemQuitar: ordItemQuitar, ordGuardar: ordGuardar, ordCvAbrir: ordCvAbrir, ordCvQuitar: ordCvQuitar, ordCvModo: ordCvModo, ordCvCalc: ordCvCalc, ordCvColor: ordCvColor, ordCvColorQ: ordCvColorQ, ordCvTalle: ordCvTalle, ordCvTalleQ: ordCvTalleQ, ordPdf: ordPdf, ordPdfCompartir: ordPdfCompartir,
+  return { ddjjCargar: ddjjCargar, ddjjAbrir: ddjjAbrir, req: req, reqTab: reqTab, reqAbrir: reqAbrir, reqVolver: reqVolver, reqArchivo: reqArchivo, reqSubir: reqSubir, reqSubido: reqSubido, reqGuardar: reqGuardar, reqEstado: reqEstado, dashCaja: dashCaja, dashCajaMes: dashCajaMes, dashOrd: dashOrd, docAbrir: docAbrir, bcraAl: bcraAl, actualizar: actualizar, ord: ord, ordEstado: ordEstado, ordBuscar: ordBuscar, ordAbrir: ordAbrir, ordProforma: ordProforma, ordAprobar: ordAprobar, ordRechazarPedir: ordRechazarPedir, ordRechazar: ordRechazar, ordEliminar: ordEliminar, ordNueva: ordNueva, ordTot: ordTot, ordArchivo: ordArchivo, ordItemMas: ordItemMas, ordItemQuitar: ordItemQuitar, ordGuardar: ordGuardar, ordCvAbrir: ordCvAbrir, ordCvQuitar: ordCvQuitar, ordCvModo: ordCvModo, ordCvCalc: ordCvCalc, ordCvColor: ordCvColor, ordCvColorQ: ordCvColorQ, ordCvTalle: ordCvTalle, ordCvTalleQ: ordCvTalleQ, ordPdf: ordPdf, ordPdfCompartir: ordPdfCompartir,
            esAdmin: esAdmin, accesosLista: accesosLista, accesoAsignar: accesoAsignar, accesoQuitar: accesoQuitar, token: function () { return Promise.resolve(pendiente).then(acceso); }, uid: function () { return ses && ses.uid; },
            factOk: factOk, aut: aut, prov: prov, provBuscar: provBuscar, provEst: provEst, provGrupo: provGrupo, pfInput: pfInput, pfActualizar: pfActualizar, archSubir: archSubir, pext: pext, provOrdAbrir: provOrdAbrir, provVista: provVista, provOrdBuscar: provOrdBuscar, provNueva: provNueva, provNuevaOp: provNuevaOp, provNuevaElegir: provNuevaElegir, provNuevaGuardar: provNuevaGuardar, pextBuscar: pextBuscar, pextEditar: pextEditar, pextCompartir: pextCompartir, pextGuardar: pextGuardar, pextPintar: pextPintar, provSel: provSel, provPago: provPago, provFecha: provFecha, provAnular: provAnular, provPintar: provPintar, provLimpiar: provLimpiar, provConfirmar: provConfirmar, provOrdenPdf: provOrdenPdf, provPdfMandar: provPdfMandar, calc: calc, calcTecla: calcTecla, calcCot: calcCot, calcCV: calcCV, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacVer: nacVer, afMail: afMail, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
