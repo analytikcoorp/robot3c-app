@@ -607,18 +607,18 @@ var IMP = (function () {
         return '<div style="' + lin + ';margin-top:8px;padding:8px 0 2px;cursor:pointer;display:flex;justify-content:space-between;font-weight:700;color:' + (mal && g.n ? '#8E3B46' : 'inherit') + '" onclick="IMP.bcraSub(this)"><span>' + rot + ' · ' + g.n + '</span><span class="bcraFl" style="font-size:12px">▾</span></div>' +
           '<div style="display:none">' + (g.l.length ? g.l.map(fila).join('') : '<div class="ped-sub">Sin operaciones</div>') + '</div>';
       };
-      var listaGr = function (rot, g) {
+      var listaGr = function (rot, g, mal) {
         var G = {}, ord = [];
         g.l.forEach(function (x) { var k = (x.cp.t ? 't|' : 'p|') + (x.cp.n || 'Sin proveedor'); if (!G[k]) { G[k] = { n: x.cp.n || 'Sin proveedor', t: x.cp.t, l: [], v: 0, c: 0 }; ord.push(k); } G[k].l.push(x); G[k].v += x.v; G[k].c += (x.b ? x.b.canc : 0); });
         ord.sort(function (a, b) { return G[b].v - G[a].v; });
-        return '<div style="' + lin + ';margin-top:8px;padding:8px 0 2px;cursor:pointer;display:flex;justify-content:space-between;font-weight:700" onclick="IMP.bcraSub(this)"><span>' + rot + ' · ' + g.n + '</span><span class="bcraFl" style="font-size:12px">▾</span></div>' +
+        return '<div style="' + lin + ';margin-top:8px;padding:8px 0 2px;cursor:pointer;display:flex;justify-content:space-between;font-weight:700" onclick="IMP.bcraSub(this)"><span style="color:' + (mal && g.n ? '#8E3B46' : 'inherit') + '">' + rot + ' · ' + g.n + '</span><span class="bcraFl" style="font-size:12px">▾</span></div>' +
           '<div style="display:none">' + (ord.length ? ord.map(function (k) {
             var q = G[k], rs = q.v - q.c, est = q.c <= 0.005 ? 'sin cancelaciones' : (rs <= 0.01 ? 'canceladas por completo' : 'canceladas USD ' + fmt(q.c) + ' · resta USD ' + fmt(rs));
             q.l.sort(porOp);
             return '<div style="' + lin + ';padding:8px 0 2px;cursor:pointer" onclick="IMP.bcraSub(this)"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b style="overflow-wrap:anywhere">' + esc(q.n) + (q.t ? ' <span class="ped-sub" style="margin:0;font-weight:400">(trade)</span>' : '') + ' <span class="bcraFl" style="font-size:11px">▾</span></b>' + (din ? '<b style="white-space:nowrap">USD ' + fmt(q.v) + '</b>' : '') + '</div>' +
               '<div class="ped-sub" style="margin:1px 0 0">' + q.l.length + ' op.' + (din ? ' · ' + est : '') + '</div></div>' +
               '<div style="display:none;margin:4px 0 4px 8px;padding-left:10px;border-left:2px solid var(--line,#d5deea)">' + q.l.map(function (x) { return fila(x, true); }).join('') + '</div>';
-          }).join('') + (din ? '<div style="' + lin + ';margin-top:6px;padding-top:6px;display:flex;justify-content:space-between;font-weight:700"><span>Total informadas</span><span>USD ' + fmt(g.v) + '</span></div>' : '') : '<div class="ped-sub">Sin operaciones</div>') + '</div>';
+          }).join('') + (din ? '<div style="' + lin + ';margin-top:6px;padding-top:6px;display:flex;justify-content:space-between;font-weight:700"><span>Total ' + rot.toLowerCase() + '</span><span>USD ' + fmt(g.v) + '</span></div>' : '') : '<div class="ped-sub">Sin operaciones</div>') + '</div>';
       };
       var hTot = '<div style="' + tit + ';margin:14px 0 6px">Declaración al BCRA · total de operaciones</div>' +
         '<div style="' + rec + ';cursor:pointer" onclick="IMP.bcraEx(this)"><div style="display:flex;gap:12px">' + bloque('Informadas', T.si, false) + '<div style="width:1px;background:var(--line,#d5deea)"></div>' + bloque('Sin informar', T.no, true) + '</div>' +
@@ -628,7 +628,7 @@ var IMP = (function () {
         return '<div style="' + rec + ';margin-bottom:8px"><div style="cursor:pointer" onclick="IMP.bcraEx(this)"><div style="font-weight:800;font-size:15px;margin-bottom:6px">' + esc(e.n) + '</div><div style="display:flex;gap:12px">' +
           bloque('Informadas', e.si, false, true) + '<div style="width:1px;background:var(--line,#d5deea)"></div>' + bloque('Sin informar', e.no, true, true) + '</div>' +
           totalFila('Total', e.si.n, e.no.n, e.si.v, e.no.v) + aclar(e.si.f, e.no.f, din ? 'Cancelada, parcial o sin cancelaciones según las transferencias que ingresaron al MULC. ' : '') + '</div>' +
-          listaGr('Informadas', e.si) + lista('Sin informar', e.no, true) + '</div>';
+          listaGr('Informadas', e.si, false) + listaGr('Sin informar', e.no, true) + '</div>';
       }).join('');
       var hSal = saldosR ? bcraSaldosHtml(saldosR, items) : '';
       var h = cab + hTot + hEmp + hSal + (din ? ddjjHtml() : '');
