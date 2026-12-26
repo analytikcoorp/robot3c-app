@@ -852,7 +852,7 @@
 var SESION = null;
 var DATA = { informes: [], pedidos: [], robot: {}, usuario: {} };
 var CLIENTES = null, ACTUAL = null, ELEGIDOS = [], timer = null, confirmando = false;
-var VERSION_APP = '2026-12-25 · 1';   // se muestra en la pantalla de la cuenta
+var VERSION_APP = '2026-12-26 · 1';   // se muestra en la pantalla de la cuenta
 // Cuándo publicó el servidor este archivo. Lo pone GitHub, no lo escribe nadie a mano, así
 // que no se puede repetir aunque dos sesiones numeren igual la versión. Es lo que de verdad
 // identifica el build que está corriendo en el teléfono.
@@ -2718,6 +2718,7 @@ function pintarPg(m) {
     '<span class="chip" onclick="rangoPg(\'mesant\')">Mes anterior</span></div>' +
     '<button class="btn" id="bPagos" onclick="pedirPg(\'' + m + '\')"' + (g.esp ? ' disabled' : '') + '>' +
     (g.esp && !g.esp.pdf ? 'Armando…' : c.boton) + '</button>' +
+    (c.botonPdf ? selClientePg(m) : '') +
     (c.botonPdf ? '<button class="btn sec" id="bPagosPdf" onclick="pedirPg(\'' + m + '\',true)"' +
                   (g.esp ? ' disabled' : '') + '>' + (g.esp && g.esp.pdf ? 'Armando el PDF…' : c.botonPdf) + '</button>' : '') +
     (g.pdf ? '<button class="btn" onclick="compartirPdf(\'' + m + '\')">📤 Compartir ' + esc(g.pdf.nombre) +
@@ -2727,6 +2728,28 @@ function pintarPg(m) {
                                     esc(c.titulo) + '"></iframe>';
   $('vTablero').innerHTML = h;
   if (g.datos && g.datos.html) meterTablero(c.iframe, g.datos.html);
+}
+
+/** PDF de un solo cliente (Ana, 26/12/2026): para mandarle a cada mayorista lo suyo. La lista sale
+ *  del último tablero de Tarjetas MP que trajo el robot (viene adentro del HTML). */
+function clientesPg(m) {
+  var h = PG[m].datos && PG[m].datos.html;
+  var x = h && h.match(/id='lista-clientes'>([\s\S]*?)<\/script>/);
+  try { return x ? JSON.parse(x[1]) : []; } catch (e) { return []; }
+}
+function lindoPg(t) {
+  return String(t).toLowerCase().replace(/(^|\s)(\S)/g, function (a, b, c) { return b + c.toUpperCase(); });
+}
+function selClientePg(m) {
+  var lista = clientesPg(m), elegido = PG[m].form.cliente || '';
+  if (lista.indexOf(elegido) < 0) elegido = '';
+  return '<label>Cliente para el PDF</label>' +
+    '<select id="pCliente" class="bq-sel" onchange="PG[\'' + m + '\'].form.cliente=this.value">' +
+    '<option value="">Todos los clientes</option>' +
+    lista.map(function (c) {
+      return '<option value="' + esc(c) + '"' + (c === elegido ? ' selected' : '') + '>' + esc(lindoPg(c)) + '</option>';
+    }).join('') + '</select>' +
+    (lista.length ? '' : '<div class="ped-sub">Tocá «Ver tarjetas de mayoristas» para cargar la lista de clientes.</div>');
 }
 
 function rangoPg(q) {
@@ -2752,12 +2775,14 @@ function pedirPg(m, pdf) {
   var a = $('pDesde').value, b = $('pHasta').value;
   if (!a || !b) { toast('Elegí las dos fechas.'); return; }
   if (a > b) { var t = a; a = b; b = t; }
-  g.form = { desde: a, hasta: b };
+  var cli = pdf && $('pCliente') ? $('pCliente').value : '';
+  g.form = { desde: a, hasta: b, cliente: cli || (g.form.cliente || '') };
   var f = function (x) { var p = x.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; };
-  var datos = f(a) + ' ' + f(b) + PG_CFG[m].extra + (pdf ? ' pdf' : '');
+  // el cliente va al final: el robot toma todo lo que sigue a "cliente:" como el nombre
+  var datos = f(a) + ' ' + f(b) + PG_CFG[m].extra + (pdf ? ' pdf' : '') + (cli ? ' cliente: ' + cli : '');
   // sin "·" ni tildes raras: el Apps Script (limpiarDatos_) los rechaza
   var detalle = 'del ' + f(a) + ' al ' + f(b) + (PG_CFG[m].extra ? ' - solo mayoristas' : '') +
-                (pdf ? ' - PDF por dia' : '');
+                (pdf ? ' - PDF por dia' : '') + (cli ? ' - ' + cli : '');
   g.esp = { desde: Date.now(), rango: f(a) + ' ' + f(b), detalle: detalle, id: null, pdf: !!pdf };
   avisoPg(m);
   api('pedir', { clave: 'pagos_clientes', datos: datos, detalle: detalle }).then(function (d) {
