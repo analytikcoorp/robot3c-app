@@ -10,6 +10,7 @@ var CC = (function () {
   var IC = {
     abajo: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
     arriba: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
+    calendario: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M16 3v4M8 3v4M4 11h16"/></svg>',
     lapiz: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 6.5l3 3"/></svg>' };
   var LOCALES = ['Olmos', 'Jockey', 'Nuevo', 'Urban', 'Urban 2', '9 de julio'];
   var TACHO_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>';
@@ -234,9 +235,9 @@ var CC = (function () {
       return fila('', esc(m.detalle), Number(m.debe), Number(m.haber), run, 'CC.movVer(\'' + m.id + '\')', chip, lapiz);
     }).join('');
     s.innerHTML = solapas() +
-      '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button class="chip" onclick="CC.volver()">◀ Mes</button>' +
-      '<div style="flex:1;text-align:center;font-weight:700">' + esc(dsem(f)) + ' ' + deIso(f) + '</div></div>' +
-      '<div class="ped-sub" style="text-align:center;margin:0 0 8px">Rendición de las ventas del ' + deIso(sumaDias(f, -1)) + '</div>' +
+      '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><span style="width:44px;flex:none"></span>' +
+      '<div style="flex:1;min-width:0;text-align:center"><div style="font-size:16px;font-weight:600;line-height:1.2">Caja chica</div><div class="ped-sub" style="margin:0">' + esc(dsem(f)) + ' ' + deIso(f) + '</div></div>' +
+      '<button type="button" onclick="CC.volver()" aria-label="Volver al mes" title="Volver al mes" style="flex:none;width:44px;height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:12px">' + IC.calendario + '</button></div>' +
       '<div class="pedido" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr class="ped-sub"><th style="text-align:left">Detalle</th><th style="text-align:right">Debe</th><th style="text-align:right">Haber</th><th style="text-align:right">Saldo</th><th></th></tr></thead><tbody>' + cuerpo +
       '<tr style="font-weight:800;border-top:2px solid var(--line-fuerte)"><td style="padding:8px 4px">Saldo final</td><td style="text-align:right">' + fmt0(cajas + debe) + '</td><td style="text-align:right">' + fmt0(haber) + '</td><td style="text-align:right;' + (fin < 0 ? 'color:#e5484d' : '') + '">' + fmt0(fin) + '</td><td></td></tr></tbody></table></div>' +
       (C.perm.cargar ? '<div class="pedido" style="border:1px solid var(--accent,#2f81f7)"><div class="ped-sub" style="margin:0 0 6px">Cargar movimiento: Enter pasa de celda y Enter en el importe guarda</div>' +
@@ -256,6 +257,7 @@ var CC = (function () {
     var edit = C.perm.cargar, todas = LOCALES.every(function (l) { var r = rend.filter(function (x) { return x.local === l; })[0]; return !r || !Number(r.efectivo) || r.aceptado; }) && rend.some(function (r) { return Number(r.efectivo) > 0; });
     var inp = function (i, k, v, w) { return edit ? '<input data-l="' + i + '" data-k="' + k + '" value="' + (v ? fmt0(v) : '') + '" inputmode="numeric" aria-label="' + k + ' ' + LOCALES[i] + '" onchange="CC.rendCambio(this)" onfocus="this.select()" style="width:' + w + 'px;flex:none;height:30px;padding:0 4px;text-align:right;font-size:12px;min-width:0">' : '<span style="width:' + w + 'px;text-align:right;font-size:12px">' + fmt0(v) + '</span>'; };
     var h = '<div style="background:var(--surface-1,rgba(127,127,127,.08));border-radius:8px;padding:6px">' +
+      '<div class="ped-sub" style="margin:0 0 6px">Rendición de las ventas del ' + deIso(sumaDias(C.dia, -1)) + '</div>' +
       '<div style="display:flex;align-items:center;justify-content:space-between;margin:0 0 4px"><span class="ped-sub" style="margin:0">El efectivo suma al saldo solo si está con tilde</span>' + (edit ? '<button type="button" class="chip" style="text-transform:none" onclick="event.stopPropagation();CC.aceptarTodas()">' + (todas ? 'Quitar todas' : 'Aceptar todas') + '</button>' : '') + '</div>' +
       '<div class="ped-sub" style="display:flex;gap:4px;margin:0;padding:0 0 2px"><span style="width:22px"></span><span style="flex:1">Local</span><span style="width:74px;text-align:right">Efectivo</span><span style="width:74px;text-align:right">Tarjeta</span><span style="width:78px;text-align:right">Ventas</span></div>';
     var te = 0, tt = 0, tv = 0;
