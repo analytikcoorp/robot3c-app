@@ -5,7 +5,7 @@
  * Los permisos los decide la base (tabla cc_permisos + RLS): en el navegador solo va la clave publicable.
  */
 var CC = (function () {
-  var C = { ok: false, perm: {}, sol: 'caja', vista: 'dias', mes: null, dia: null, conceptos: [], destinos: [], personas: [], memP: {},
+  var C = { ok: false, perm: {}, sol: 'caja', vista: 'dias', mes: null, dia: null, conceptos: [], destinos: [], personas: [], memP: {}, abMov: {},
             movs: [], rend: [], saldos: [], base: 0, cheques: [], cuentas: [], opers: [], sel: {}, filtro: 'cartera', q: '', abiertos: {} };
   var LOCALES = ['Olmos', 'Jockey', 'Nuevo', 'Urban', 'Urban 2', '9 de julio'];
   var TACHO_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>';
@@ -210,28 +210,31 @@ var CC = (function () {
     var fin = ini + cajas + debe - haber, run = ini + cajas;
     var TD = 'padding:6px 4px;';
     var fila = function (cod, det, d, h, saldo, click, sub) {
-      return '<tr' + (click ? ' style="cursor:pointer" onclick="' + click + '"' : '') + '><td style="' + TD + 'color:var(--muted);vertical-align:top">' + esc(cod) + '</td><td style="' + TD + '">' + det + (sub || '') + '</td>' +
+      return '<tr' + (click ? ' style="cursor:pointer" onclick="' + click + '"' : '') + '><td style="' + TD + '">' + det + (sub || '') + '</td>' +
         '<td style="' + TD + 'text-align:right;color:var(--ok)">' + (d ? fmt0(d) : '') + '</td><td style="' + TD + 'text-align:right;color:#e5484d">' + (h ? fmt0(h) : '') + '</td>' +
         '<td style="' + TD + 'text-align:right;font-weight:600;' + (saldo != null && saldo < 0 ? 'color:#e5484d' : '') + '">' + (saldo == null ? '' : fmt0(saldo)) + '</td></tr>'; };
-    var ab = C.cajasAb !== false, nAc = rend.filter(function (r) { return r.aceptado; }).length;
+    var ab = C.cajasAb === true, nAc = rend.filter(function (r) { return r.aceptado; }).length;
     var estado = pend ? '<div class="ped-sub" style="margin:2px 0 0"><span style="background:rgba(217,138,0,.18);color:#d98a00;border-radius:99px;padding:1px 8px;font-size:11px">' + pend + ' sin aceptar</span></div>' : '';
     var cuerpo = fila('', 'Saldo inicial<div class="ped-sub" style="margin:2px 0 0">cierre del ' + deIso(sumaDias(f, -1)) + ', automático</div>', ini, 0, ini) +
-      fila('', '<span>' + (ab ? '▾' : '▸') + ' Cajas (efectivo locales)</span>', cajas, 0, ini + cajas, 'CC.cajasVer()', estado + (ab ? '' : '<div class="ped-sub" style="margin:2px 0 0">tocá para ver los locales</div>'));
-    if (ab) cuerpo += '<tr><td colspan="5" style="padding:0 0 6px">' + detalleCajas(rend) + '</td></tr>';
+      fila('', '<span>' + (ab ? '▾' : '▸') + ' Cajas</span>', cajas, 0, ini + cajas, 'CC.cajasVer()', estado);
+    if (ab) cuerpo += '<tr><td colspan="4" style="padding:0 0 6px">' + detalleCajas(rend) + '</td></tr>';
     cuerpo += movs.map(function (m) {
       run += Number(m.debe) - Number(m.haber);
       var nom = m.concepto == null ? '' : nombreConcepto(m.concepto);
       var per = m.persona_id ? nomPersona(m.persona_id) : '';
-      var chip = C.perm.cargar ? '<div class="ped-sub" style="margin:3px 0 0"><button type="button" class="chip" style="text-transform:none;font-size:11px;padding:1px 9px;' + (m.concepto == null ? 'background:rgba(217,138,0,.18);color:#d98a00' : '') + '" onclick="event.stopPropagation();CC.concepto(\'' + m.id + '\')">' + esc(m.concepto == null ? 'Sin concepto' : (nom || 'Concepto ' + m.concepto)) + '</button> ' +
-        '<button type="button" class="chip" style="text-transform:none;font-size:11px;padding:1px 9px;' + (per ? '' : 'opacity:.6') + '" onclick="event.stopPropagation();CC.persona(\'' + m.id + '\')">' + esc(per || '＋ persona') + '</button></div>' : (per ? '<div class="ped-sub" style="margin:3px 0 0">' + esc(per) + '</div>' : '');
-      return fila(m.concepto == null ? '' : m.concepto, esc(m.detalle), Number(m.debe), Number(m.haber), run, C.perm.cargar ? 'CC.mov(\'' + m.id + '\')' : '', chip);
+      var abierto = !!C.abMov[m.id];
+      var chip = !abierto ? '' : (C.perm.cargar ? '<div class="ped-sub" style="margin:3px 0 0"><button type="button" class="chip" style="text-transform:none;font-size:11px;padding:1px 9px;' + (m.concepto == null ? 'background:rgba(217,138,0,.18);color:#d98a00' : '') + '" onclick="event.stopPropagation();CC.concepto(\'' + m.id + '\')">' + esc(m.concepto == null ? 'Sin concepto' : (nom || 'Concepto ' + m.concepto)) + '</button> ' +
+        '<button type="button" class="chip" style="text-transform:none;font-size:11px;padding:1px 9px;' + (per ? '' : 'opacity:.6') + '" onclick="event.stopPropagation();CC.persona(\'' + m.id + '\')">' + esc(per || '＋ persona') + '</button></div>' :
+        '<div class="ped-sub" style="margin:3px 0 0">' + esc((nom || 'Sin concepto') + (per ? ' · ' + per : '')) + '</div>');
+      var lapiz = C.perm.cargar ? ' <button type="button" class="chip" style="padding:0 8px;font-size:14px;text-transform:none" aria-label="Editar movimiento" title="Editar" onclick="event.stopPropagation();CC.mov(\'' + m.id + '\')">✎</button>' : '';
+      return fila('', esc(m.detalle) + lapiz, Number(m.debe), Number(m.haber), run, 'CC.movVer(\'' + m.id + '\')', chip);
     }).join('');
     s.innerHTML = solapas() +
       '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button class="chip" onclick="CC.volver()">◀ Mes</button>' +
       '<div style="flex:1;text-align:center;font-weight:700">' + esc(dsem(f)) + ' ' + deIso(f) + '</div></div>' +
       '<div class="ped-sub" style="text-align:center;margin:0 0 8px">Rendición de las ventas del ' + deIso(sumaDias(f, -1)) + '</div>' +
-      '<div class="pedido" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr class="ped-sub"><th style="text-align:left">Cód</th><th style="text-align:left">Detalle</th><th style="text-align:right">Debe</th><th style="text-align:right">Haber</th><th style="text-align:right">Saldo</th></tr></thead><tbody>' + cuerpo +
-      '<tr style="font-weight:800;border-top:2px solid var(--line-fuerte)"><td></td><td style="padding:8px 4px">Saldo final</td><td style="text-align:right">' + fmt0(cajas + debe) + '</td><td style="text-align:right">' + fmt0(haber) + '</td><td style="text-align:right;' + (fin < 0 ? 'color:#e5484d' : '') + '">' + fmt0(fin) + '</td></tr></tbody></table></div>' +
+      '<div class="pedido" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr class="ped-sub"><th style="text-align:left">Detalle</th><th style="text-align:right">Debe</th><th style="text-align:right">Haber</th><th style="text-align:right">Saldo</th></tr></thead><tbody>' + cuerpo +
+      '<tr style="font-weight:800;border-top:2px solid var(--line-fuerte)"><td style="padding:8px 4px">Saldo final</td><td style="text-align:right">' + fmt0(cajas + debe) + '</td><td style="text-align:right">' + fmt0(haber) + '</td><td style="text-align:right;' + (fin < 0 ? 'color:#e5484d' : '') + '">' + fmt0(fin) + '</td></tr></tbody></table></div>' +
       (C.perm.cargar ? '<div class="pedido" style="border:1px solid var(--accent,#2f81f7)"><div class="ped-sub" style="margin:0 0 6px">Cargar movimiento: Enter pasa de celda y Enter en el importe guarda</div>' +
         '<div style="display:flex;gap:4px;align-items:center;margin:0 0 4px"><button type="button" id="ccS" data-s="haber" class="chip" style="flex:none;width:36px;height:36px;padding:0;text-transform:none;font-size:18px" aria-label="Egreso" title="Egreso o ingreso" onclick="CC.signo()">−</button>' +
         '<input id="ccC" list="ccLC" autocomplete="off" placeholder="Concepto (elegir o escribir)" aria-label="Concepto" style="flex:1;min-width:0" onchange="CC.concCambio()" oninput="CC.hint()" onkeydown="CC.tecla(event,\'c\')"></div>' +
@@ -260,7 +263,8 @@ var CC = (function () {
     });
     return h + '<div style="display:flex;gap:4px;border-top:1px solid var(--line-fuerte,rgba(127,127,127,.4));padding:5px 0 0;font-size:12px;font-weight:700"><span style="width:22px"></span><span style="flex:1">Total</span><span style="width:74px;text-align:right">' + fmt0(te) + '</span><span style="width:74px;text-align:right">' + fmt0(tt) + '</span><span style="width:78px;text-align:right">' + fmt0(tv) + '</span></div></div>';
   }
-  function cajasVer() { C.cajasAb = C.cajasAb === false; pintarDia(); }
+  function cajasVer() { C.cajasAb = !C.cajasAb; pintarDia(); }
+  function movVer(id) { C.abMov[id] = !C.abMov[id]; pintarDia(); }
   function guardarLocal(local, campos) {
     var r = C.rend.filter(function (x) { return x.fecha === C.dia && x.local === local; })[0];
     if (r) Object.assign(r, campos);
@@ -1010,7 +1014,7 @@ var CC = (function () {
            mov: mov, guardarMov: guardarMov, borrarMov: borrarMov, rendicion: rendicion, guardarRend: guardarRend,
            filtroCheq: filtroCheq, buscarCheq: buscarCheq, abrirFirm: abrirFirm, cheque: cheque, guardarCheque: guardarCheque, borrarCheque: borrarCheque,
            elegir: elegir, elegirTodos: elegirTodos, asignar: asignar, tipoOp: tipoOp, guardarOper: guardarOper, anularOper: anularOper, verOper: verOper,
-           cajasVer: cajasVer, rendCambio: rendCambio, aceptar: aceptar, aceptarTodas: aceptarTodas, concepto: concepto, setConcepto: setConcepto, signo: signo, concCambio: concCambio, hint: hint, tecla: tecla, guardarFila: guardarFila, persona: persona, setPersona: setPersona, pegarMovs: pegarMovs, pegarVer: pegarVer, pegarCargar: pegarCargar,
+           cajasVer: cajasVer, movVer: movVer, rendCambio: rendCambio, aceptar: aceptar, aceptarTodas: aceptarTodas, concepto: concepto, setConcepto: setConcepto, signo: signo, concCambio: concCambio, hint: hint, tecla: tecla, guardarFila: guardarFila, persona: persona, setPersona: setPersona, pegarMovs: pegarMovs, pegarVer: pegarVer, pegarCargar: pegarCargar,
            crAbrir: crAbrir, crGlobal: crGlobal, crIn: crIn, crCambio: crCambio, crTecla: crTecla, crMas: crMas, crQuitar: crQuitar, crPeg: crPeg, crPegar: crPegar, crArchivos: crArchivos, crGuardar: crGuardar, verArchivo: verArchivo,
            cuentas: cuentas, cuenta: cuenta, guardarCuenta: guardarCuenta, pdfOper: pdfOper, mandarPdf: mandarPdf };
 })();
