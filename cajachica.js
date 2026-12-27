@@ -241,9 +241,10 @@ var CC = (function () {
       '<div class="pedido" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="background:var(--surface-1,rgba(127,127,127,.1))"><th style="text-align:left;font-size:15px;font-weight:600;color:var(--text,inherit);padding:7px 2px 7px 4px;border-radius:8px 0 0 8px">Detalle</th><th style="font-size:15px;font-weight:600;color:var(--text,inherit);padding:7px 2px;text-align:center">Debe</th><th style="font-size:15px;font-weight:600;color:var(--text,inherit);padding:7px 2px;text-align:center">Haber</th><th style="font-size:15px;font-weight:600;color:var(--text,inherit);padding:7px 2px;text-align:center">Saldo</th><th style="border-radius:0 8px 8px 0"></th></tr></thead><tbody>' + cuerpo +
       '<tr style="font-weight:800;border-top:2px solid var(--line-fuerte)"><td style="padding:8px 4px">Saldo final</td><td style="text-align:right">' + fmt0(cajas + debe) + '</td><td style="text-align:right">' + fmt0(haber) + '</td><td style="text-align:right;' + (fin < 0 ? 'color:#e5484d' : '') + '">' + fmt0(fin) + '</td><td></td></tr></tbody></table></div>' +
       (C.perm.cargar ? '<div class="pedido" style="border:1px solid var(--accent,#2f81f7);padding:8px">' +
-        '<div style="display:flex;gap:4px;align-items:center;margin:0 0 4px"><button type="button" id="ccS" data-s="haber" class="chip" style="flex:none;width:36px;height:36px;padding:0;text-transform:none;font-size:18px" aria-label="Egreso" title="Egreso o ingreso" onclick="CC.signo()">−</button>' +
+        '<div style="display:flex;gap:4px;align-items:center;margin:0 0 4px">' +
         '<input id="ccC" list="ccLC" autocomplete="off" placeholder="Concepto" aria-label="Concepto" style="flex:3;min-width:0;height:36px;box-sizing:border-box" onchange="CC.concCambio()" oninput="CC.hint()" onkeydown="CC.tecla(event,\'c\')">' +
-        '<input id="ccP" list="ccLP" autocomplete="off" placeholder="Persona" aria-label="Persona (opcional)" style="flex:2;min-width:0;height:36px;box-sizing:border-box" oninput="CC.hint()" onkeydown="CC.tecla(event,\'p\')"></div>' +
+        '<input id="ccP" list="ccLP" autocomplete="off" placeholder="Persona" aria-label="Persona (opcional)" style="flex:2;min-width:0;height:36px;box-sizing:border-box" oninput="CC.hint()" onkeydown="CC.tecla(event,\'p\')">' +
+        '<button type="button" id="ccS" data-s="haber" class="btn" style="flex:none;width:40px;height:36px;padding:0;font-size:20px;line-height:1;display:inline-flex;align-items:center;justify-content:center" aria-label="Egreso" title="Egreso o ingreso" onclick="CC.signo()">−</button></div>' +
         '<div style="display:flex;gap:4px;align-items:center"><input id="ccD" autocomplete="off" placeholder="Detalle (opcional)" aria-label="Detalle" style="flex:1;min-width:0;height:36px;box-sizing:border-box" onkeydown="CC.tecla(event,\'i\')">' +
         '<input id="ccI" inputmode="decimal" autocomplete="off" placeholder="Importe" aria-label="Importe" style="flex:none;width:108px;height:36px;box-sizing:border-box;text-align:right" onkeydown="CC.tecla(event,\'i\')">' +
         '<button type="button" class="btn" style="flex:none;width:40px;height:36px;padding:0;display:inline-flex;align-items:center;justify-content:center" aria-label="Guardar" title="Guardar" onclick="CC.guardarFila()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>' +
@@ -326,7 +327,7 @@ var CC = (function () {
     var b = $('ccS'); if (!b) return;
     var sg = typeof v === 'string' ? v : (b.dataset.s === 'haber' ? 'debe' : 'haber');
     b.dataset.s = sg; b.textContent = sg === 'debe' ? '+' : '−'; b.setAttribute('aria-label', sg === 'debe' ? 'Ingreso' : 'Egreso');
-    b.style.background = sg === 'debe' ? 'rgba(48,164,108,.25)' : '';
+    b.style.background = sg === 'debe' ? 'var(--ok,#30a46c)' : '';
   }
   function concCambio() {
     var c = buscarCon($('ccC').value);
