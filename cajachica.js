@@ -64,10 +64,10 @@ var CC = (function () {
     IMP.token().then(function () {
       return Promise.all([rest('cc_permisos?select=rol&user_id=eq.' + IMP.uid()),
         rest('cc_cajas?select=id,codigo,nombre,saldo_inicial,fecha_inicial,recibe_rendiciones&activo=eq.true&order=orden'),
-        rest('cc_caja_permisos?select=caja_id,nivel&user_id=eq.' + IMP.uid())]);
+        rest('cc_caja_permisos?select=caja_id,nivel,puede_eliminar&user_id=eq.' + IMP.uid())]);
     }).then(function (r) {
       var p = r[0] || [];
-      C.cajas = r[1] || []; C.niv = {}; (r[2] || []).forEach(function (x) { C.niv[x.caja_id] = x.nivel; });
+      C.cajas = r[1] || []; C.niv = {}; C.pel = {}; (r[2] || []).forEach(function (x) { C.niv[x.caja_id] = x.nivel; C.pel[x.caja_id] = !!x.puede_eliminar; });
       if (!p.length && !C.cajas.length) throw new Error('sin_permiso');
       C.permG = p.length ? { admin: p[0].rol === 'admin', cargar: p[0].rol !== 'lectura' } : null;
       C.caja = null;
@@ -79,7 +79,7 @@ var CC = (function () {
     var adm = !!(C.permG && C.permG.admin);
     if (C.sol === 'cheq') { C.perm = C.permG || { admin: false, cargar: false }; return; }
     var n = C.caja ? (adm ? 'modificar' : C.niv[C.caja.id]) : null;
-    C.perm = { admin: adm, cargar: n === 'modificar', nivel: n };
+    C.perm = { admin: adm, cargar: n === 'modificar', nivel: n, eliminar: !!C.caja && !C.caja.recibe_rendiciones && (adm || (n === 'modificar' && !!(C.pel && C.pel[C.caja.id]))) };
   }
   function salir() { C.ok = false; C.conceptos = []; C.caja = null; C.cajas = []; C.mem = null; C.permG = null; var b = $('tCaja'); if (b) b.hidden = true; }
 
@@ -163,6 +163,7 @@ var CC = (function () {
       (C.perm.cargar ? '<button class="btn" style="margin-left:auto;padding:6px 12px;font-size:13px" onclick="CC.nuevoDia()">＋ Día</button>' : '') + '</div>';
     if (C.vista === 'loc' && !C.caja.recibe_rendiciones) C.vista = 'dias';
     if (C.vista === 'conc') h += porConcepto(); else if (C.vista === 'loc') h += porLocal(); else h += listaDias(dias);
+    if (C.perm.eliminar) h += '<div style="margin:18px 0 6px;text-align:center"><a href="#" style="color:#e5484d;font-size:13px" onclick="CC.eliminarCaja(\'' + C.caja.id + '\');return false">Eliminar esta caja</a></div>';
     s.innerHTML = h;
   }
   function listaDias(dias) {
@@ -487,9 +488,9 @@ var CC = (function () {
   // ------------------------------------------------------------ cajas y usuarios (solo administración)
   function usuarios() {
     if (!(C.permG && C.permG.admin)) return;
-    Promise.all([rest('rpc/cc_usuarios', { metodo: 'POST', cuerpo: {} }), rest('cc_caja_permisos?select=caja_id,user_id,nivel'),
-      rest('cc_cajas?select=id,codigo,nombre,saldo_inicial,fecha_inicial,recibe_rendiciones&activo=eq.true&order=orden'), rest('cc_permisos?select=user_id,rol')]).then(function (r) {
-      var us = r[0] || [], pm = r[1] || [], admins = {}; (r[3] || []).forEach(function (x) { if (x.rol === 'admin') admins[x.user_id] = 1; });
+    Promise.all([rest('rpc/cc_usuarios', { metodo: 'POST', cuerpo: {} }), rest('cc_caja_permisos?select=caja_id,user_id,nivel,puede_eliminar'),
+      rest('cc_cajas?select=id,codigo,nombre,saldo_inicial,fecha_inicial,recibe_rendiciones&activo=eq.true&order=orden'), rest('cc_permisos?select=user_id,rol'), rest('cc_cajas?select=id,nombre&activo=eq.false&order=nombre')]).then(function (r) {
+      var us = r[0] || [], pm = r[1] || [], admins = {}, elim = r[4] || []; (r[3] || []).forEach(function (x) { if (x.rol === 'admin') admins[x.user_id] = 1; });
       C.cajas = r[2] || C.cajas;
       var h = '<h2 class="vt">Cajas y usuarios' + CRUZ + '</h2><div class="ped-sub" style="margin:0 0 8px">Cada usuario puede no tener acceso, ver la caja o modificarla. Los administradores ven y modifican todo.</div>';
       h += C.cajas.map(function (c) {
@@ -498,11 +499,13 @@ var CC = (function () {
           if (admins[u.user_id]) return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)"><div style="flex:1;min-width:0;font-size:14px">' + nombre + '</div><span class="ped-sub" style="margin:0">Administrador</span></div>';
           var n = (pm.filter(function (x) { return x.caja_id === c.id && x.user_id === u.user_id; })[0] || {}).nivel || '';
           return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)"><div style="flex:1;min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis">' + nombre + '</div>' +
-            '<select aria-label="Acceso de ' + esc(u.email) + '" onchange="CC.nivelCaja(\'' + c.id + '\',\'' + u.user_id + '\',this.value)"><option value=""' + (n === '' ? ' selected' : '') + '>Sin acceso</option><option value="ver"' + (n === 'ver' ? ' selected' : '') + '>Ver</option><option value="modificar"' + (n === 'modificar' ? ' selected' : '') + '>Modificar</option></select></div>';
+            '<select aria-label="Acceso de ' + esc(u.email) + '" onchange="CC.nivelCaja(\'' + c.id + '\',\'' + u.user_id + '\',this.value)"><option value=""' + (n === '' ? ' selected' : '') + '>Sin acceso</option><option value="ver"' + (n === 'ver' ? ' selected' : '') + '>Ver</option><option value="modificar"' + (n === 'modificar' ? ' selected' : '') + '>Modificar</option></select></div>' +
+            (n === 'modificar' && !c.recibe_rendiciones ? '<label style="display:flex;align-items:center;gap:6px;font-size:12px;padding:0 0 6px 0"><input type="checkbox" ' + ((pm.filter(function (x) { return x.caja_id === c.id && x.user_id === u.user_id; })[0] || {}).puede_eliminar ? 'checked ' : '') + 'onchange="CC.puedeElim(\'' + c.id + '\',\'' + u.user_id + '\',this.checked)"> Puede eliminar esta caja</label>' : '');
         }).join('');
         return '<div class="pedido" style="margin:8px 0"><div style="font-weight:700;margin-bottom:6px">' + esc(c.nombre) + '</div>' +
-          '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span class="ped-sub" style="margin:0;flex:1">Saldo inicial</span><input value="' + esc(fmt(c.saldo_inicial)) + '" inputmode="decimal" style="width:140px;text-align:right" onchange="CC.saldoCaja(\'' + c.id + '\',this.value)"></div>' + filas + '</div>';
+          '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span class="ped-sub" style="margin:0;flex:1">Saldo inicial</span><input value="' + esc(fmt(c.saldo_inicial)) + '" inputmode="decimal" style="width:140px;text-align:right" onchange="CC.saldoCaja(\'' + c.id + '\',this.value)"></div>' + filas + (c.recibe_rendiciones ? '<div class="ped-sub" style="margin:8px 0 0">Recibe las rendiciones de los locales: no se puede eliminar.</div>' : '<div style="margin-top:8px"><button class="btn sec" style="color:#e5484d" onclick="CC.eliminarCaja(\'' + c.id + '\')">Eliminar caja</button></div>') + '</div>';
       }).join('');
+      if (elim.length) h += '<div class="sub">Cajas eliminadas</div>' + elim.map(function (c) { return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)"><span style="flex:1">' + esc(c.nombre) + '</span><button class="btn sec" onclick="CC.restaurarCaja(\'' + c.id + '\')">Restaurar</button></div>'; }).join('');
       abrirHoja(h, true);
     }).catch(function (e) { toast(e.message || e); });
   }
@@ -510,6 +513,28 @@ var CC = (function () {
     var q = v === '' ? rest('cc_caja_permisos?caja_id=eq.' + cid + '&user_id=eq.' + uid, { metodo: 'DELETE' })
       : rest('cc_caja_permisos?on_conflict=caja_id,user_id', { metodo: 'POST', cuerpo: { caja_id: cid, user_id: uid, nivel: v }, prefer: 'resolution=merge-duplicates' });
     q.then(function () { toast('Guardado'); }).catch(function (e) { toast(e.message || e); });
+  }
+  function puedeElim(cid, uid, v) {
+    rest('cc_caja_permisos?caja_id=eq.' + cid + '&user_id=eq.' + uid, { metodo: 'PATCH', cuerpo: { puede_eliminar: !!v } })
+      .then(function () { toast('Guardado'); }).catch(function (e) { toast(e.message || e); });
+  }
+  /** "Eliminar" saca la caja de la vista de todos pero conserva sus movimientos; un administrador puede restaurarla. */
+  function eliminarCaja(cid) {
+    var c = C.cajas.filter(function (x) { return x.id === cid; })[0];
+    if (!confirm('¿Eliminar «' + (c ? c.nombre : 'la caja') + '»? Deja de verse para todos. Sus movimientos se conservan y un administrador puede restaurarla.')) return;
+    rest('rpc/cc_eliminar_caja', { metodo: 'POST', cuerpo: { p: cid } }).then(function () {
+      C.cajas = C.cajas.filter(function (x) { return x.id !== cid; });
+      if (C.caja && C.caja.id === cid) { C.caja = null; C.dia = null; C.mem = null; }
+      cerrarHoja(); toast('Caja eliminada');
+      if (C.permG && C.permG.admin && $('vUsuarios') && !$('vUsuarios').hidden) return;
+      if (!C.cajas.length && !C.permG) { salir(); return; }
+      return abrir();
+    }).catch(function (e) { toast(e.message || e); });
+  }
+  function restaurarCaja(cid) {
+    rest('cc_cajas?id=eq.' + cid, { metodo: 'PATCH', cuerpo: { activo: true } }).then(function () {
+      return rest('cc_cajas?select=id,codigo,nombre,saldo_inicial,fecha_inicial,recibe_rendiciones&activo=eq.true&order=orden');
+    }).then(function (r) { C.cajas = r || C.cajas; toast('Caja restaurada'); usuarios(); }).catch(function (e) { toast(e.message || e); });
   }
   function saldoCaja(cid, v) {
     var n = parseImporte(v); if (n == null || isNaN(n)) { toast('Importe no válido'); return; }
@@ -1112,7 +1137,7 @@ var CC = (function () {
     }).catch(function (e) { if (w) w.close(); toast(e.message || e); });
   }
 
-  return { iniciar: iniciar, salir: salir, elegirCaja: elegirCaja, usuarios: usuarios, nivelCaja: nivelCaja, saldoCaja: saldoCaja, abrir: abrir, solapa: solapa, mesIr: mesIr, vistaMes: vistaMes, nuevoDia: nuevoDia, irDia: irDia, verDia: verDia, volver: volver,
+  return { iniciar: iniciar, salir: salir, elegirCaja: elegirCaja, usuarios: usuarios, puedeElim: puedeElim, eliminarCaja: eliminarCaja, restaurarCaja: restaurarCaja, nivelCaja: nivelCaja, saldoCaja: saldoCaja, abrir: abrir, solapa: solapa, mesIr: mesIr, vistaMes: vistaMes, nuevoDia: nuevoDia, irDia: irDia, verDia: verDia, volver: volver,
            mov: mov, guardarMov: guardarMov, borrarMov: borrarMov, rendicion: rendicion, guardarRend: guardarRend,
            filtroCheq: filtroCheq, buscarCheq: buscarCheq, abrirFirm: abrirFirm, cheque: cheque, guardarCheque: guardarCheque, borrarCheque: borrarCheque,
            elegir: elegir, elegirTodos: elegirTodos, asignar: asignar, tipoOp: tipoOp, guardarOper: guardarOper, anularOper: anularOper, verOper: verOper,
