@@ -136,31 +136,41 @@ var CC = (function () {
   }
 
   // ------------------------------------------------------------ caja chica: mes
+  function kpi(t, v, fuerte) { return '<div><div class="ped-sub" style="margin:0">' + t + '</div><div style="font-weight:' + (fuerte ? 800 : 600) + ';font-size:' + (fuerte ? 18 : 15) + 'px' + (Number(v) < 0 ? ';color:#e5484d' : '') + '">$ ' + fmt(v) + '</div></div>'; }
+  function fmtM(n) { var v = Number(n || 0), a = Math.abs(v); return (a >= 1e6 ? (v / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' M' : fmt0(v)); }
   function pintarMes() {
     var s = $('vCaja'), dias = diasConDatos(), ing = 0, egr = 0;
     dias.forEach(function (d) { ing += Number(d.cajas) + Number(d.debe); egr += Number(d.haber); });
     var fin = dias.length ? Number(dias[dias.length - 1].saldo_final) : C.base;
+    var pct = egr > 0 ? Math.max(0, Math.min(100, Math.round(ing / egr * 100))) : 100;
     var h = solapas() +
       '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><button class="chip" onclick="CC.mesIr(-1)">◀</button>' +
       '<div style="flex:1;text-align:center;font-weight:700">' + esc(nombreMes(C.mes)) + '</div><button class="chip" onclick="CC.mesIr(1)">▶</button></div>' +
-      '<div class="pedido"><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;font-size:14px">' +
-      kpi('Saldo inicial', C.base) + kpi('Saldo final', fin, true) + kpi('Ingresos', ing) + kpi('Egresos', egr) + '</div></div>' +
-      '<div style="display:flex;gap:6px;margin:10px 0">' + [['dias', 'Días'], ['conc', 'Por concepto']].concat(C.caja.recibe_rendiciones ? [['loc', 'Por local']] : []).map(function (k) {
-        return '<button class="chip' + (k[0] === C.vista ? ' act' : '') + '" style="text-transform:none" onclick="CC.vistaMes(\'' + k[0] + '\')">' + k[1] + '</button>'; }).join('') + '</div>';
+      '<div class="pedido"><div style="display:flex;justify-content:space-between;align-items:flex-end;gap:8px">' +
+      '<div><div class="ped-sub" style="margin:0">Saldo final</div><div style="font-weight:800;font-size:22px' + (fin < 0 ? ';color:#e5484d' : '') + '">$ ' + fmt0(fin) + '</div></div>' +
+      '<div class="ped-sub" style="margin:0;text-align:right">Inicio $ ' + fmt0(C.base) + '</div></div>' +
+      '<div style="height:6px;border-radius:3px;background:#e5484d;margin:10px 0 6px;overflow:hidden" role="img" aria-label="Ingresos contra egresos del mes"><div style="width:' + pct + '%;height:100%;background:var(--ok,#30a46c)"></div></div>' +
+      '<div style="display:flex;justify-content:space-between;font-size:13px"><span style="color:var(--ok,#30a46c)">Ingresos $ ' + fmtM(ing) + '</span><span style="color:#e5484d">Egresos $ ' + fmtM(egr) + '</span></div></div>' +
+      '<div style="display:flex;gap:6px;align-items:center;margin:10px 0">' + [['dias', 'Días'], ['conc', 'Por concepto']].concat(C.caja.recibe_rendiciones ? [['loc', 'Por local']] : []).map(function (k) {
+        return '<button class="chip' + (k[0] === C.vista ? ' act' : '') + '" style="text-transform:none" onclick="CC.vistaMes(\'' + k[0] + '\')">' + k[1] + '</button>'; }).join('') +
+      (C.perm.cargar ? '<button class="btn" style="margin-left:auto;padding:6px 12px;font-size:13px" onclick="CC.nuevoDia()">＋ Día</button>' : '') + '</div>';
     if (C.vista === 'loc' && !C.caja.recibe_rendiciones) C.vista = 'dias';
     if (C.vista === 'conc') h += porConcepto(); else if (C.vista === 'loc') h += porLocal(); else h += listaDias(dias);
     s.innerHTML = h;
   }
-  function kpi(t, v, fuerte) { return '<div><div class="ped-sub" style="margin:0">' + t + '</div><div style="font-weight:' + (fuerte ? 800 : 600) + ';font-size:' + (fuerte ? 18 : 15) + 'px' + (Number(v) < 0 ? ';color:#e5484d' : '') + '">$ ' + fmt(v) + '</div></div>'; }
   function listaDias(dias) {
-    var h = C.perm.cargar ? '<div class="acciones" style="margin:0 0 10px"><button class="btn" onclick="CC.nuevoDia()">＋ Cargar día</button></div>' : '';
-    if (!dias.length) return h + '<div class="vacio">No hay días cargados en este mes.</div>';
-    return h + dias.slice().reverse().map(function (d) {
+    if (!dias.length) return '<div class="vacio">No hay días cargados en este mes.</div>';
+    var rec = C.caja.recibe_rendiciones, G = 'color:var(--ok,#30a46c)', R = 'color:#e5484d';
+    return '<div class="pedido" style="padding:0">' + dias.slice().reverse().map(function (d, i) {
       var n = C.movs.filter(function (m) { return m.fecha === d.fecha; }).length;
-      return '<div class="pedido" style="cursor:pointer" onclick="CC.verDia(\'' + d.fecha + '\')"><div class="ped-top"><span class="ped-nom">' + esc(dsem(d.fecha)) + ' ' + corto(d.fecha) + '</span>' +
-        '<span style="margin-left:auto;font-weight:700;' + (Number(d.saldo_final) < 0 ? 'color:#e5484d' : '') + '">$ ' + fmt0(d.saldo_final) + '</span></div>' +
-        '<div class="ped-sub">' + (C.caja.recibe_rendiciones ? 'Ventas del ' + corto(sumaDias(d.fecha, -1)) + ' · cajas $ ' + fmt0(d.cajas) + ' · ' : '') + n + ' mov. · egresos $ ' + fmt0(d.haber) + '</div></div>';
-    }).join('');
+      var sin = rec ? C.rend.filter(function (r) { return r.fecha === d.fecha && !r.aceptado && Number(r.efectivo) > 0; }).length : 0;
+      var ing = rec ? Number(d.cajas) : Number(d.debe);
+      return '<div role="button" tabindex="0" style="display:flex;align-items:center;gap:8px;padding:10px 12px;cursor:pointer;' + (i ? 'border-top:0.5px solid var(--line)' : '') + '" onclick="CC.verDia(\'' + d.fecha + '\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();CC.verDia(\'' + d.fecha + '\')}">' +
+        '<div style="width:50px;flex:none"><div style="font-weight:700;font-size:14px">' + corto(d.fecha) + '</div><div class="ped-sub" style="margin:0">' + esc(dsem(d.fecha)) + '</div></div>' +
+        '<div style="flex:1;min-width:0"><div style="font-size:13px">' + (rec ? 'Cajas' : 'Ingresos') + ' <span style="' + G + '">' + fmtM(ing) + '</span> · Egresos <span style="' + R + '">' + fmtM(d.haber) + '</span></div>' +
+        '<div class="ped-sub" style="margin:0">' + n + ' mov.' + (sin ? ' <span style="background:rgba(217,138,0,.18);color:#d98a00;border-radius:99px;padding:1px 8px;font-size:11px">' + sin + ' sin aceptar</span>' : '') + '</div></div>' +
+        '<div style="flex:none;font-weight:700;' + (Number(d.saldo_final) < 0 ? R : '') + '">' + fmt0(d.saldo_final) + '</div></div>';
+    }).join('') + '</div>';
   }
   function porConcepto() {
     var t = {}, sin = 0, ing = 0;
