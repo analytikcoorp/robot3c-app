@@ -209,15 +209,15 @@ var CC = (function () {
     var debe = movs.reduce(function (a, m) { return a + Number(m.debe); }, 0), haber = movs.reduce(function (a, m) { return a + Number(m.haber); }, 0);
     var fin = ini + cajas + debe - haber, run = ini + cajas;
     var TD = 'padding:6px 4px;';
-    var fila = function (cod, det, d, h, saldo, click, sub) {
+    var fila = function (cod, det, d, h, saldo, click, sub, der) {
       return '<tr' + (click ? ' style="cursor:pointer" onclick="' + click + '"' : '') + '><td style="' + TD + '">' + det + (sub || '') + '</td>' +
         '<td style="' + TD + 'text-align:right;color:var(--ok)">' + (d ? fmt0(d) : '') + '</td><td style="' + TD + 'text-align:right;color:#e5484d">' + (h ? fmt0(h) : '') + '</td>' +
-        '<td style="' + TD + 'text-align:right;font-weight:600;' + (saldo != null && saldo < 0 ? 'color:#e5484d' : '') + '">' + (saldo == null ? '' : fmt0(saldo)) + '</td></tr>'; };
+        '<td style="' + TD + 'text-align:right;font-weight:600;' + (saldo != null && saldo < 0 ? 'color:#e5484d' : '') + '">' + (saldo == null ? '' : fmt0(saldo)) + '</td><td style="width:18px;padding:6px 0;text-align:center;color:var(--muted)" aria-hidden="true">' + (der || '') + '</td></tr>'; };
     var ab = C.cajasAb === true, nAc = rend.filter(function (r) { return r.aceptado; }).length;
     var estado = pend ? '<div class="ped-sub" style="margin:2px 0 0"><span style="background:rgba(217,138,0,.18);color:#d98a00;border-radius:99px;padding:1px 8px;font-size:11px">' + pend + ' sin aceptar</span></div>' : '';
     var cuerpo = fila('', 'Saldo inicial<div class="ped-sub" style="margin:2px 0 0">cierre del ' + deIso(sumaDias(f, -1)) + ', automático</div>', ini, 0, ini) +
-      fila('', '<span>' + (ab ? '▾' : '▸') + ' Cajas</span>', cajas, 0, ini + cajas, 'CC.cajasVer()', estado);
-    if (ab) cuerpo += '<tr><td colspan="4" style="padding:0 0 6px">' + detalleCajas(rend) + '</td></tr>';
+      fila('', '<span>Cajas</span>', cajas, 0, ini + cajas, 'CC.cajasVer()', estado, (ab ? '▾' : '▸'));
+    if (ab) cuerpo += '<tr><td colspan="5" style="padding:0 0 6px">' + detalleCajas(rend) + '</td></tr>';
     cuerpo += movs.map(function (m) {
       run += Number(m.debe) - Number(m.haber);
       var nom = m.concepto == null ? '' : nombreConcepto(m.concepto);
@@ -233,8 +233,8 @@ var CC = (function () {
       '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button class="chip" onclick="CC.volver()">◀ Mes</button>' +
       '<div style="flex:1;text-align:center;font-weight:700">' + esc(dsem(f)) + ' ' + deIso(f) + '</div></div>' +
       '<div class="ped-sub" style="text-align:center;margin:0 0 8px">Rendición de las ventas del ' + deIso(sumaDias(f, -1)) + '</div>' +
-      '<div class="pedido" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr class="ped-sub"><th style="text-align:left">Detalle</th><th style="text-align:right">Debe</th><th style="text-align:right">Haber</th><th style="text-align:right">Saldo</th></tr></thead><tbody>' + cuerpo +
-      '<tr style="font-weight:800;border-top:2px solid var(--line-fuerte)"><td style="padding:8px 4px">Saldo final</td><td style="text-align:right">' + fmt0(cajas + debe) + '</td><td style="text-align:right">' + fmt0(haber) + '</td><td style="text-align:right;' + (fin < 0 ? 'color:#e5484d' : '') + '">' + fmt0(fin) + '</td></tr></tbody></table></div>' +
+      '<div class="pedido" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr class="ped-sub"><th style="text-align:left">Detalle</th><th style="text-align:right">Debe</th><th style="text-align:right">Haber</th><th style="text-align:right">Saldo</th><th></th></tr></thead><tbody>' + cuerpo +
+      '<tr style="font-weight:800;border-top:2px solid var(--line-fuerte)"><td style="padding:8px 4px">Saldo final</td><td style="text-align:right">' + fmt0(cajas + debe) + '</td><td style="text-align:right">' + fmt0(haber) + '</td><td style="text-align:right;' + (fin < 0 ? 'color:#e5484d' : '') + '">' + fmt0(fin) + '</td><td></td></tr></tbody></table></div>' +
       (C.perm.cargar ? '<div class="pedido" style="border:1px solid var(--accent,#2f81f7)"><div class="ped-sub" style="margin:0 0 6px">Cargar movimiento: Enter pasa de celda y Enter en el importe guarda</div>' +
         '<div style="display:flex;gap:4px;align-items:center;margin:0 0 4px"><button type="button" id="ccS" data-s="haber" class="chip" style="flex:none;width:36px;height:36px;padding:0;text-transform:none;font-size:18px" aria-label="Egreso" title="Egreso o ingreso" onclick="CC.signo()">−</button>' +
         '<input id="ccC" list="ccLC" autocomplete="off" placeholder="Concepto (elegir o escribir)" aria-label="Concepto" style="flex:1;min-width:0" onchange="CC.concCambio()" oninput="CC.hint()" onkeydown="CC.tecla(event,\'c\')"></div>' +
