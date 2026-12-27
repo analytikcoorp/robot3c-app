@@ -504,6 +504,8 @@ var IMP = (function () {
           tot('Subtotal bajas', '(' + fmt(g.tb) + ')') +
           '<div style="display:flex;justify-content:space-between;margin-top:8px;padding:6px 8px;background:var(--bg,#eef2f8);border-radius:8px"><b>Saldo final al ' + esc(fecha(al)) + '</b><b>' + fmt(g.sf) + '</b></div></div></details>';
       });
+      var bi = BCD.orden.indexOf(nImp[ik]), eb = BCD.emp && BCD.emp[nImp[ik]];
+      if (can('bcra.presentar') && bi >= 0 && eb && eb.no.n) h += '<div style="padding:10px 12px;border-top:1px solid var(--line,#d5deea);display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="chip" style="padding:7px 14px;font-weight:700" onclick="IMP.presAbrir(' + bi + ')">Registrar presentación</button><span class="ped-sub" style="margin:0">' + eb.no.n + ' operaciones sin informar</span></div>';
       h += '</div>';
     });
     return h + '<div class="ped-sub" style="margin:0 2px 8px">El saldo final de cada trade o proveedor es el saldo inicial al último corte cargado, más las altas (FOB imponible de cada operación desde que sale de origen), más los ajustes, menos las bajas (transferencias que ingresan al MULC). Se calcula en la base para cualquier fecha; las contrapartes sin saldo ni movimientos no se listan.</div>';
@@ -736,7 +738,7 @@ var IMP = (function () {
           bloque('Informadas', e.si, false, true) + '<div style="width:1px;background:var(--line,#d5deea)"></div>' + bloque('Sin informar', e.no, true, true) + '</div>' +
           totalFila('Total', e.si.n, e.no.n, e.si.v, e.no.v) + aclar(e.si.f, e.no.f, din ? 'Cancelada, parcial o sin cancelaciones según las transferencias que ingresaron al MULC. ' : '') + '</div>' +
           listaGr('Informadas', e.si, false) + listaGr('Sin informar', e.no, true) +
-          (din && can('bcra.presentar') && e.no.n ? '<button class="chip" style="margin-top:10px;padding:7px 14px;font-weight:700" onclick="IMP.presAbrir(' + orden.indexOf(k) + ')">Registrar presentación</button>' : '') + '</div>';
+          '</div>';
       }).join('');
       BCD.emp = emp; BCD.orden = orden;
       var hSal = saldosR ? bcraSaldosHtml(saldosR, items) : '';
