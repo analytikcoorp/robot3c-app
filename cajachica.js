@@ -5,7 +5,7 @@
  * Los permisos los decide la base (tabla cc_permisos + RLS): en el navegador solo va la clave publicable.
  */
 var CC = (function () {
-  var C = { ok: false, perm: {}, sol: 'caja', vista: 'dias', mes: null, dia: null, conceptos: [], destinos: [],
+  var C = { ok: false, perm: {}, sol: 'caja', vista: 'dias', mes: null, dia: null, conceptos: [], destinos: [], personas: [], memP: {},
             movs: [], rend: [], saldos: [], base: 0, cheques: [], cuentas: [], opers: [], sel: {}, filtro: 'cartera', q: '', abiertos: {} };
   var LOCALES = ['Olmos', 'Jockey', 'Nuevo', 'Urban', 'Urban 2', '9 de julio'];
   var TACHO_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>';
@@ -71,8 +71,9 @@ var CC = (function () {
     if (!C.mes) C.mes = hoyIso().slice(0, 7);
     var s = $('vCaja'); s.innerHTML = '<div class="vacio">Cargando…</div>';
     var carga = C.conceptos.length ? Promise.resolve() : Promise.all([
-      rest('cc_conceptos?select=codigo,nombre,activo&order=codigo'), rest('cc_destinos?select=codigo,nombre,es_banco&order=codigo')
-    ]).then(function (r) { C.conceptos = r[0]; C.destinos = r[1]; });
+      rest('cc_conceptos?select=codigo,nombre,activo,grupo,tipo&order=codigo'), rest('cc_destinos?select=codigo,nombre,es_banco&order=codigo'),
+      rest('cc_personas?select=id,nombre,tipo&activo=eq.true&order=nombre')
+    ]).then(function (r) { C.conceptos = r[0]; C.destinos = r[1]; C.personas = r[2]; });
     carga.then(function () { return C.sol === 'cheq' ? cargarCheques() : cargarMes(); }).then(pintar)
       .catch(function (e) { s.innerHTML = '<div class="vacio">' + esc(e.message === 'sin_sesion' ? 'Cerrá sesión y volvé a entrar para conectar la caja.' : e.message) + '</div>'; });
   }
@@ -88,7 +89,7 @@ var CC = (function () {
   function cargarMes() {
     var l = limitesMes(C.mes), f = 'fecha=gte.' + l[0] + '&fecha=lte.' + l[1];
     return Promise.all([
-      rest('cc_movimientos?select=id,fecha,orden,concepto,detalle,debe,haber&' + f + '&order=fecha,orden'),
+      rest('cc_movimientos?select=id,fecha,orden,concepto,persona_id,detalle,debe,haber&' + f + '&order=fecha,orden'),
       rest('cc_rendiciones?select=id,fecha,local,efectivo,tarjeta,dolares,cheque_regalo,ventas,aceptado&' + f + '&order=fecha'),
       rest('cc_saldos_diarios?select=fecha,cajas,debe,haber,saldo_inicial,saldo_final&' + f + '&order=fecha'),
       rest('cc_saldos_diarios?select=saldo_final&fecha=lt.' + l[0] + '&order=fecha.desc&limit=1'),
@@ -188,7 +189,10 @@ var CC = (function () {
         if (!m[k]) m[k] = v; if (p && !m['1:' + p]) m['1:' + p] = v;
       });
       C.mem = m;
-    }).catch(function () { C.mem = {}; });
+      return rest('cc_movimientos?select=concepto,persona_id&persona_id=not.is.null&order=fecha.desc,orden.desc&limit=2000');
+    }).then(function (r) {
+      C.memP = {}; (r || []).forEach(function (x) { if (x.concepto != null && !C.memP[x.concepto]) C.memP[x.concepto] = x.persona_id; });
+    }).catch(function () { C.mem = C.mem || {}; });
   }
   function recordar(nombre) { var k = normNombre(nombre); return C.mem && (C.mem[k] || C.mem['1:' + k.split(' ')[0]]) || null; }
   function nombreConcepto(cod) { var c = C.conceptos.filter(function (x) { return x.codigo === cod; })[0]; return c ? c.nombre : ''; }
@@ -217,7 +221,9 @@ var CC = (function () {
     cuerpo += movs.map(function (m) {
       run += Number(m.debe) - Number(m.haber);
       var nom = m.concepto == null ? '' : nombreConcepto(m.concepto);
-      var chip = C.perm.cargar ? '<div class="ped-sub" style="margin:3px 0 0"><button type="button" class="chip" style="text-transform:none;font-size:11px;padding:1px 9px;' + (m.concepto == null ? 'background:rgba(217,138,0,.18);color:#d98a00' : '') + '" onclick="event.stopPropagation();CC.concepto(\'' + m.id + '\')">' + esc(m.concepto == null ? 'Sin concepto' : (nom || 'Concepto ' + m.concepto)) + '</button></div>' : '';
+      var per = m.persona_id ? nomPersona(m.persona_id) : '';
+      var chip = C.perm.cargar ? '<div class="ped-sub" style="margin:3px 0 0"><button type="button" class="chip" style="text-transform:none;font-size:11px;padding:1px 9px;' + (m.concepto == null ? 'background:rgba(217,138,0,.18);color:#d98a00' : '') + '" onclick="event.stopPropagation();CC.concepto(\'' + m.id + '\')">' + esc(m.concepto == null ? 'Sin concepto' : (nom || 'Concepto ' + m.concepto)) + '</button> ' +
+        '<button type="button" class="chip" style="text-transform:none;font-size:11px;padding:1px 9px;' + (per ? '' : 'opacity:.6') + '" onclick="event.stopPropagation();CC.persona(\'' + m.id + '\')">' + esc(per || '＋ persona') + '</button></div>' : (per ? '<div class="ped-sub" style="margin:3px 0 0">' + esc(per) + '</div>' : '');
       return fila(m.concepto == null ? '' : m.concepto, esc(m.detalle), Number(m.debe), Number(m.haber), run, C.perm.cargar ? 'CC.mov(\'' + m.id + '\')' : '', chip);
     }).join('');
     s.innerHTML = solapas() +
@@ -226,11 +232,17 @@ var CC = (function () {
       '<div class="ped-sub" style="text-align:center;margin:0 0 8px">Rendición de las ventas del ' + deIso(sumaDias(f, -1)) + '</div>' +
       '<div class="pedido" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr class="ped-sub"><th style="text-align:left">Cód</th><th style="text-align:left">Detalle</th><th style="text-align:right">Debe</th><th style="text-align:right">Haber</th><th style="text-align:right">Saldo</th></tr></thead><tbody>' + cuerpo +
       '<tr style="font-weight:800;border-top:2px solid var(--line-fuerte)"><td></td><td style="padding:8px 4px">Saldo final</td><td style="text-align:right">' + fmt0(cajas + debe) + '</td><td style="text-align:right">' + fmt0(haber) + '</td><td style="text-align:right;' + (fin < 0 ? 'color:#e5484d' : '') + '">' + fmt0(fin) + '</td></tr></tbody></table></div>' +
-      (C.perm.cargar ? '<div class="pedido" style="border:1px solid var(--accent,#2f81f7)"><label for="ccQ" class="ped-sub" style="display:block;margin:0 0 6px">Carga rápida: nombre e importe y Enter (con + es ingreso)</label>' +
-        '<input id="ccQ" autocomplete="off" enterkeyhint="done" placeholder="sosa 95000  ·  limpieza 42000  ·  +safa 1000000" style="width:100%" onkeydown="if(event.key===\'Enter\'){event.preventDefault();CC.rapida()}">' +
-        '<div id="ccQa" class="ped-sub" aria-live="polite" style="margin:6px 0 0;min-height:16px"></div>' +
-        '<div class="acciones" style="margin-top:8px"><button class="btn sec" onclick="CC.pegarMovs()">Pegar de Excel</button><button class="btn sec" onclick="CC.mov()">＋ Movimiento</button><button class="btn sec" onclick="CC.rendicion()">Dólares y cheque regalo</button></div></div>' : '');
-    if (C.foco) { C.foco = false; var q = $('ccQ'); if (q) q.focus(); }
+      (C.perm.cargar ? '<div class="pedido" style="border:1px solid var(--accent,#2f81f7)"><div class="ped-sub" style="margin:0 0 6px">Cargar movimiento: Enter pasa de celda y Enter en el importe guarda</div>' +
+        '<div style="display:flex;gap:4px;align-items:center;margin:0 0 4px"><button type="button" id="ccS" data-s="haber" class="chip" style="flex:none;width:36px;height:36px;padding:0;text-transform:none;font-size:18px" aria-label="Egreso" title="Egreso o ingreso" onclick="CC.signo()">−</button>' +
+        '<input id="ccC" list="ccLC" autocomplete="off" placeholder="Concepto (elegir o escribir)" aria-label="Concepto" style="flex:1;min-width:0" onchange="CC.concCambio()" oninput="CC.hint()" onkeydown="CC.tecla(event,\'c\')"></div>' +
+        '<div style="display:flex;gap:4px;margin:0 0 4px"><input id="ccP" list="ccLP" autocomplete="off" placeholder="Persona (opcional)" aria-label="Persona" style="flex:3;min-width:0" oninput="CC.hint()" onkeydown="CC.tecla(event,\'p\')">' +
+        '<input id="ccI" inputmode="decimal" autocomplete="off" placeholder="Importe" aria-label="Importe" style="flex:2;min-width:0;text-align:right" onkeydown="CC.tecla(event,\'i\')"></div>' +
+        '<input id="ccD" autocomplete="off" placeholder="Detalle (opcional)" aria-label="Detalle" style="width:100%;box-sizing:border-box" onkeydown="CC.tecla(event,\'i\')">' +
+        '<datalist id="ccLC">' + C.conceptos.filter(function (c) { return c.activo !== false; }).map(function (c) { return '<option value="' + esc(c.nombre) + '" label="' + esc(c.grupo || '') + '"></option>'; }).join('') + '</datalist>' +
+        '<datalist id="ccLP">' + C.personas.map(function (x) { return '<option value="' + esc(x.nombre) + '"' + (x.tipo ? ' label="' + esc(x.tipo) + '"' : '') + '></option>'; }).join('') + '</datalist>' +
+        '<div id="ccH" class="ped-sub" aria-live="polite" style="margin:6px 0 0;min-height:16px"></div>' +
+        '<div class="acciones" style="margin-top:6px"><button class="btn" onclick="CC.guardarFila()">Guardar</button><button class="btn sec" onclick="CC.pegarMovs()">Pegar de Excel</button><button class="btn sec" onclick="CC.rendicion()">Dólares y cheque regalo</button></div></div>' : '');
+    if (C.foco) { C.foco = false; var q = $('ccC'); if (q) q.focus(); }
   }
   // Opción B: tabla con tilde, local, efectivo, tarjeta y ventas. El efectivo solo suma al saldo si está aceptado.
   function detalleCajas(rend) {
@@ -275,8 +287,13 @@ var CC = (function () {
   function concepto(id) {
     var m = C.movs.filter(function (x) { return x.id === id; })[0]; if (!m) return;
     abrirHoja('<h2 class="vt">Concepto de «' + esc(m.detalle) + '»' + CRUZ + '</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
-      C.conceptos.map(function (c) { return '<button class="btn sec" style="text-align:left;' + (c.codigo === m.concepto ? 'outline:2px solid var(--accent,#2f81f7)' : '') + '" onclick="CC.setConcepto(\'' + id + '\',' + c.codigo + ')">' + c.codigo + ' · ' + esc(c.nombre) + '</button>'; }).join('') +
+      gruposConcepto().map(function (g) { return '<div class="ped-sub" style="grid-column:1/-1;margin:6px 0 0">' + esc(g[0]) + '</div>' + g[1].map(function (c) { return '<button class="btn sec" style="text-align:left;' + (c.codigo === m.concepto ? 'outline:2px solid var(--accent,#2f81f7)' : '') + '" onclick="CC.setConcepto(\'' + id + '\',' + c.codigo + ')">' + esc(c.nombre) + '</button>'; }).join(''); }).join('') +
       '</div><div class="acciones" style="margin-top:10px"><button class="btn sec" onclick="CC.setConcepto(\'' + id + '\',null)">Sin concepto</button></div>');
+  }
+  function gruposConcepto() {
+    var g = {}, orden = [];
+    C.conceptos.filter(function (c) { return c.activo !== false; }).forEach(function (c) { var k = c.grupo || 'Sin grupo'; if (!g[k]) { g[k] = []; orden.push(k); } g[k].push(c); });
+    return orden.map(function (k) { return [k, g[k]]; });
   }
   function setConcepto(id, cod) {
     rest('cc_movimientos?id=eq.' + id, { metodo: 'PATCH', cuerpo: { concepto: cod, modificado: new Date().toISOString() } })
@@ -286,19 +303,87 @@ var CC = (function () {
         cerrarHoja(); return refrescarDia();
       }).catch(function (e) { toast(e.message || e); });
   }
-  // --- carga rápida: «nombre importe» + Enter
-  function rapida() {
-    var q = $('ccQ'), a = $('ccQa'), t = q.value.trim();
-    var m = t.match(/^([+-]?)\s*(.*?)\s+([\d.,]+)$/), imp = m ? parseImporte(m[3]) : null;
-    if (!m || !m[2] || !(imp > 0)) { a.style.color = '#e5484d'; a.textContent = 'Escribí un nombre y el importe, por ejemplo: sosa 95000'; return; }
-    a.style.color = '';
-    var rec = recordar(m[2]), ing = m[1] === '+' ? true : m[1] === '-' ? false : (rec ? rec.t === 'debe' : false);
-    var primero = normNombre(m[2]).indexOf(' ') < 0, det = rec && primero && rec.d ? rec.d : m[2];
-    var orden = C.movs.filter(function (x) { return x.fecha === C.dia; }).reduce(function (x, y) { return Math.max(x, y.orden); }, 0) + 1;
-    rest('cc_movimientos', { metodo: 'POST', cuerpo: { fecha: C.dia, orden: orden, concepto: rec ? rec.c : null, detalle: det, debe: ing ? imp : 0, haber: ing ? 0 : imp } })
-      .then(function () { C.foco = true; return refrescarDia(); })
-      .then(function () { var a2 = $('ccQa'); if (a2) a2.textContent = rec ? 'Listo: ' + det + (rec.c != null ? ' · ' + (nombreConcepto(rec.c) || rec.c) : '') + (ing ? ' (ingreso)' : ' (egreso)') + '. Para cambiar algo, tocá la etiqueta del concepto.' : 'Nombre nuevo: lo guardé como ' + (ing ? 'ingreso' : 'egreso') + ' sin concepto. Tocá la etiqueta amarilla para clasificarlo; la próxima vez ya lo recuerda.'; })
-      .catch(function (e) { toast(e.message || e); });
+  // --- planilla de carga: concepto, persona (opcional), importe; atajo «limpieza @sosa 42000»
+  function nomPersona(id) { var p = C.personas.filter(function (x) { return x.id === id; })[0]; return p ? p.nombre : ''; }
+  function buscarCon(t) { var k = normNombre(t); return k ? C.conceptos.filter(function (c) { return normNombre(c.nombre) === k; })[0] || null : null; }
+  function buscarPer(t) { var k = normNombre(t); return k ? C.personas.filter(function (x) { return normNombre(x.nombre) === k; })[0] || null : null; }
+  function atajo(t) {
+    var m = String(t).match(/^([+-]?)\s*([^@]+?)\s*(?:@\s*(.+?))?\s+([\d.,]+)$/), imp = m ? parseImporte(m[4]) : null;
+    return m && imp > 0 ? { sg: m[1], con: m[2].trim(), per: (m[3] || '').trim(), imp: imp } : null;
+  }
+  function signo(v) {
+    var b = $('ccS'); if (!b) return;
+    var sg = typeof v === 'string' ? v : (b.dataset.s === 'haber' ? 'debe' : 'haber');
+    b.dataset.s = sg; b.textContent = sg === 'debe' ? '+' : '−'; b.setAttribute('aria-label', sg === 'debe' ? 'Ingreso' : 'Egreso');
+    b.style.background = sg === 'debe' ? 'rgba(48,164,108,.25)' : '';
+  }
+  function concCambio() {
+    var c = buscarCon($('ccC').value);
+    if (c) {
+      signo(c.tipo === 'ingreso' ? 'debe' : 'haber');
+      var pid = C.memP && C.memP[c.codigo], pe = $('ccP');
+      if (pid && pe && !pe.value.trim()) pe.value = nomPersona(pid);
+    }
+    hint();
+  }
+  function hint() {
+    var h = $('ccH'); if (!h) return;
+    var t = $('ccC').value.trim(), p = $('ccP').value.trim(), m = [];
+    if (t && !atajo(t) && !buscarCon(t)) m.push('Concepto nuevo: «' + t + '» se crea al guardar');
+    if (p && !buscarPer(p)) m.push('Persona nueva: «' + p + '» se crea al guardar');
+    h.textContent = m.join(' · ');
+  }
+  function tecla(e, campo) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (campo === 'c') {
+      var a = atajo($('ccC').value.trim());
+      if (a) { $('ccC').value = a.con; if (a.per) $('ccP').value = a.per; $('ccI').value = String(a.imp).replace('.', ','); concCambio(); if (a.sg) signo(a.sg === '+' ? 'debe' : 'haber'); guardarFila(); return; }
+      concCambio(); $('ccP').focus();
+    } else if (campo === 'p') $('ccI').focus();
+    else guardarFila();
+  }
+  function altaCon(texto, ing) {
+    var c = buscarCon(texto); if (c) return Promise.resolve(c);
+    return rest('cc_conceptos', { metodo: 'POST', prefer: 'return=representation', cuerpo: { nombre: texto, tipo: ing ? 'ingreso' : 'egreso' } })
+      .then(function (r) { var n = r && r[0]; C.conceptos.push(n); return n; })
+      .catch(function () { return rest('cc_conceptos?select=codigo,nombre,activo,grupo,tipo&order=codigo').then(function (r) { C.conceptos = r; var n = buscarCon(texto); if (!n) throw new Error('No pude crear el concepto'); return n; }); });
+  }
+  function altaPer(texto) {
+    texto = (texto || '').trim(); if (!texto) return Promise.resolve(null);
+    var p = buscarPer(texto); if (p) return Promise.resolve(p);
+    return rest('cc_personas', { metodo: 'POST', prefer: 'return=representation', cuerpo: { nombre: texto } })
+      .then(function (r) { var n = r && r[0]; C.personas.push(n); return n; })
+      .catch(function () { return rest('cc_personas?select=id,nombre,tipo&activo=eq.true&order=nombre').then(function (r) { C.personas = r; var n = buscarPer(texto); if (!n) throw new Error('No pude crear la persona'); return n; }); });
+  }
+  function guardarFila() {
+    if (C.guardando) return;
+    var tc = $('ccC').value.trim(), tp = $('ccP').value.trim(), nota = $('ccD').value.trim(), imp = parseImporte($('ccI').value);
+    if (!tc) { toast('Elegí o escribí el concepto'); $('ccC').focus(); return; }
+    if (!(imp > 0)) { toast('Poné el importe'); $('ccI').focus(); return; }
+    var ing = $('ccS').dataset.s === 'debe'; C.guardando = true;
+    altaCon(tc, ing).then(function (c) {
+      return altaPer(tp).then(function (p) {
+        var orden = C.movs.filter(function (x) { return x.fecha === C.dia; }).reduce(function (x, y) { return Math.max(x, y.orden); }, 0) + 1;
+        return rest('cc_movimientos', { metodo: 'POST', cuerpo: { fecha: C.dia, orden: orden, concepto: c.codigo, persona_id: p ? p.id : null, detalle: nota || (p ? p.nombre : c.nombre), debe: ing ? imp : 0, haber: ing ? 0 : imp } })
+          .then(function () { if (p) C.memP[c.codigo] = p.id; });
+      });
+    }).then(function () { C.foco = true; return refrescarDia(); })
+      .catch(function (e) { toast(e.message || e); })
+      .then(function () { C.guardando = false; });
+  }
+  // persona de un movimiento ya cargado
+  function persona(id) {
+    var m = C.movs.filter(function (x) { return x.id === id; })[0]; if (!m) return;
+    abrirHoja('<h2 class="vt">Persona de «' + esc(m.detalle) + '»' + CRUZ + '</h2>' +
+      '<input id="ccPp" list="ccLP2" autocomplete="off" value="' + esc(m.persona_id ? nomPersona(m.persona_id) : '') + '" placeholder="Elegir o escribir" style="width:100%;box-sizing:border-box">' +
+      '<datalist id="ccLP2">' + C.personas.map(function (x) { return '<option value="' + esc(x.nombre) + '"></option>'; }).join('') + '</datalist>' +
+      '<div class="acciones" style="margin-top:12px"><button class="btn" onclick="CC.setPersona(\'' + id + '\')">Guardar</button><button class="btn sec" onclick="CC.setPersona(\'' + id + '\',1)">Sin persona</button></div>');
+  }
+  function setPersona(id, quitar) {
+    altaPer(quitar ? '' : $('ccPp').value).then(function (p) {
+      return rest('cc_movimientos?id=eq.' + id, { metodo: 'PATCH', cuerpo: { persona_id: p ? p.id : null, modificado: new Date().toISOString() } });
+    }).then(function () { cerrarHoja(); return refrescarDia(); }).catch(function (e) { toast(e.message || e); });
   }
   // --- pegar filas desde el Excel (cód, detalle, debe, haber) o (detalle, importe)
   function pegarMovs() {
@@ -339,6 +424,7 @@ var CC = (function () {
     abrirHoja('<h2 class="vt">' + (nuevo ? 'Nuevo movimiento' : 'Editar movimiento') + CRUZ + '</h2>' +
       '<div class="sub">Tipo</div><select id="ccTipo" style="width:100%"><option value="haber"' + (esIng ? '' : ' selected') + '>Egreso (Haber)</option><option value="debe"' + (esIng ? ' selected' : '') + '>Ingreso (Debe)</option></select>' +
       '<div class="sub">Concepto</div><select id="ccCon" style="width:100%"><option value="">Sin código</option>' + C.conceptos.map(function (c) { return '<option value="' + c.codigo + '"' + (c.codigo === x.concepto ? ' selected' : '') + '>' + c.codigo + ' · ' + esc(c.nombre) + '</option>'; }).join('') + '</select>' +
+      '<div class="sub">Persona (opcional)</div><input id="ccPer" list="ccLP3" autocomplete="off" value="' + esc(x.persona_id ? nomPersona(x.persona_id) : '') + '" placeholder="Elegir o escribir" style="width:100%;box-sizing:border-box"><datalist id="ccLP3">' + C.personas.map(function (q) { return '<option value="' + esc(q.nombre) + '"></option>'; }).join('') + '</datalist>' +
       dato('ccDet', 'Detalle', x.detalle) + dato('ccImp', 'Importe ($)', imp ? imp : '', 'number', ' inputmode="decimal" step="0.01"') +
       '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="CC.guardarMov(\'' + (nuevo ? '' : id) + '\')">Guardar</button><button class="btn sec" onclick="cerrarHoja()">Cancelar</button>' +
       (nuevo ? '' : tachoBtn('CC.borrarMov(\'' + id + '\')', 'Quitar', 'margin-left:auto')) + '</div>');
@@ -347,12 +433,12 @@ var CC = (function () {
     var imp = num('ccImp'); if (!(imp > 0)) { toast('Poné el importe'); return; }
     var ing = vv('ccTipo') === 'debe', con = vv('ccCon');
     var cuerpo = { fecha: C.dia, concepto: con === '' ? null : Number(con), detalle: vv('ccDet'), debe: ing ? imp : 0, haber: ing ? 0 : imp, modificado: new Date().toISOString() };
-    var p;
-    if (id) p = rest('cc_movimientos?id=eq.' + id, { metodo: 'PATCH', cuerpo: cuerpo });
-    else {
+    var p = altaPer(vv('ccPer')).then(function (pe) {
+      cuerpo.persona_id = pe ? pe.id : null;
+      if (id) return rest('cc_movimientos?id=eq.' + id, { metodo: 'PATCH', cuerpo: cuerpo });
       cuerpo.orden = C.movs.filter(function (m) { return m.fecha === C.dia; }).reduce(function (a, m) { return Math.max(a, m.orden); }, 0) + 1;
-      p = rest('cc_movimientos', { metodo: 'POST', cuerpo: cuerpo });
-    }
+      return rest('cc_movimientos', { metodo: 'POST', cuerpo: cuerpo });
+    });
     p.then(function () { cerrarHoja(); toast('Guardado'); return refrescarDia(); }).catch(function (e) { toast(e.message || e); });
   }
   function borrarMov(id) {
@@ -924,7 +1010,7 @@ var CC = (function () {
            mov: mov, guardarMov: guardarMov, borrarMov: borrarMov, rendicion: rendicion, guardarRend: guardarRend,
            filtroCheq: filtroCheq, buscarCheq: buscarCheq, abrirFirm: abrirFirm, cheque: cheque, guardarCheque: guardarCheque, borrarCheque: borrarCheque,
            elegir: elegir, elegirTodos: elegirTodos, asignar: asignar, tipoOp: tipoOp, guardarOper: guardarOper, anularOper: anularOper, verOper: verOper,
-           cajasVer: cajasVer, rendCambio: rendCambio, aceptar: aceptar, aceptarTodas: aceptarTodas, concepto: concepto, setConcepto: setConcepto, rapida: rapida, pegarMovs: pegarMovs, pegarVer: pegarVer, pegarCargar: pegarCargar,
+           cajasVer: cajasVer, rendCambio: rendCambio, aceptar: aceptar, aceptarTodas: aceptarTodas, concepto: concepto, setConcepto: setConcepto, signo: signo, concCambio: concCambio, hint: hint, tecla: tecla, guardarFila: guardarFila, persona: persona, setPersona: setPersona, pegarMovs: pegarMovs, pegarVer: pegarVer, pegarCargar: pegarCargar,
            crAbrir: crAbrir, crGlobal: crGlobal, crIn: crIn, crCambio: crCambio, crTecla: crTecla, crMas: crMas, crQuitar: crQuitar, crPeg: crPeg, crPegar: crPegar, crArchivos: crArchivos, crGuardar: crGuardar, verArchivo: verArchivo,
            cuentas: cuentas, cuenta: cuenta, guardarCuenta: guardarCuenta, pdfOper: pdfOper, mandarPdf: mandarPdf };
 })();
