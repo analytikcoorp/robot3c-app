@@ -99,10 +99,10 @@ var CC = (function () {
       .catch(function (e) { s.innerHTML = '<div class="vacio">' + esc(e.message === 'sin_sesion' ? 'Cerrá sesión y volvé a entrar para conectar la caja.' : e.message) + '</div>'; });
   }
   function solapas() {
-    var enCaja = C.sol !== 'cheq', adm = !!(C.permG && C.permG.admin);
+    var enCaja = C.sol !== 'cheq';
     var ops = (enCaja ? '' : '<option value="" selected disabled>Cajas</option>') + C.cajas.map(function (c) {
       return '<option value="' + esc(c.codigo) + '"' + (enCaja && C.caja && C.caja.codigo === c.codigo ? ' selected' : '') + '>' + esc(c.nombre) + '</option>'; }).join('') +
-      (adm ? '<option value="__usr">Cajas y usuarios…</option>' : '');
+      '';
     var h = '<div style="display:flex;gap:6px;margin:0 0 10px;align-items:center">';
     if (C.cajas.length) h += '<div class="chip' + (enCaja ? ' act' : '') + '" style="position:relative;padding:0;font-size:14px;text-transform:none;flex:1;min-width:0;max-width:240px">' +
       '<select aria-label="Elegir caja" onchange="CC.elegirCaja(this.value)" style="-webkit-appearance:none;appearance:none;width:100%;border:0;background:transparent;color:inherit;font:inherit;font-weight:inherit;padding:8px 32px 8px 16px;height:auto;box-shadow:none;text-overflow:ellipsis">' + ops + '</select>' +
@@ -111,7 +111,6 @@ var CC = (function () {
     return h + '</div>';
   }
   function elegirCaja(cod) {
-    if (cod === '__usr') { pintar(); usuarios(); return; }
     solapa('c:' + cod);
   }
   function solapa(k) {
@@ -516,7 +515,7 @@ var CC = (function () {
     var n = parseImporte(v); if (n == null || isNaN(n)) { toast('Importe no válido'); return; }
     rest('cc_cajas?id=eq.' + cid, { metodo: 'PATCH', cuerpo: { saldo_inicial: n } }).then(function () {
       C.cajas.forEach(function (c) { if (c.id === cid) c.saldo_inicial = n; });
-      toast('Saldo inicial guardado'); if (C.sol === 'caja') return refrescarDia();
+      toast('Saldo inicial guardado'); if (C.sol === 'caja' && C.caja && $('vCaja') && !$('vCaja').hidden) { C.caja = C.cajas.filter(function (c) { return c.id === C.caja.id; })[0] || C.caja; return refrescarDia(); }
     }).catch(function (e) { toast(e.message || e); });
   }
   function volver() { C.dia = null; C.mem = null; cargarMes().then(pintar).catch(function (e) { toast(e.message || e); }); }
