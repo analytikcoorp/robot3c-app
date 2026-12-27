@@ -219,7 +219,7 @@ var CC = (function () {
         '<td style="' + TD + 'text-align:right;font-weight:600;' + (saldo != null && saldo < 0 ? 'color:#e5484d' : '') + '">' + (saldo == null ? '' : fmt0(saldo)) + '</td><td style="width:' + (der && der.indexOf('<') === 0 ? '44' : '18') + 'px;padding:6px 0 6px 4px;text-align:center;color:var(--muted)">' + (der || '') + '</td></tr>'; };
     var ab = C.cajasAb === true, nAc = rend.filter(function (r) { return r.aceptado; }).length;
     var estado = pend ? '<div class="ped-sub" style="margin:2px 0 0"><span style="background:rgba(217,138,0,.18);color:#d98a00;border-radius:99px;padding:1px 8px;font-size:11px">' + pend + ' sin aceptar</span></div>' : '';
-    var cuerpo = fila('', 'Saldo inicial<div class="ped-sub" style="margin:2px 0 0">cierre del ' + deIso(sumaDias(f, -1)) + ', automático</div>', ini, 0, ini) +
+    var cuerpo = fila('', 'Saldo inicial', ini, 0, ini, 'CC.movVer(\'_ini\')', C.abMov._ini ? '<div class="ped-sub" style="margin:2px 0 0">cierre del ' + deIso(sumaDias(f, -1)) + ', automático</div>' : '') +
       fila('', '<span>Cajas</span>', cajas, 0, ini + cajas, 'CC.cajasVer()', estado, '<span style="display:inline-flex;width:36px;height:36px;align-items:center;justify-content:center">' + (ab ? IC.arriba : IC.abajo) + '</span>');
     if (ab) cuerpo += '<tr><td colspan="5" style="padding:0 0 6px">' + detalleCajas(rend) + '</td></tr>';
     cuerpo += movs.map(function (m) {
