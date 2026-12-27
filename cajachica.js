@@ -212,7 +212,7 @@ var CC = (function () {
     var fila = function (cod, det, d, h, saldo, click, sub, der) {
       return '<tr' + (click ? ' style="cursor:pointer" onclick="' + click + '"' : '') + '><td style="' + TD + '">' + det + (sub || '') + '</td>' +
         '<td style="' + TD + 'text-align:right;color:var(--ok)">' + (d ? fmt0(d) : '') + '</td><td style="' + TD + 'text-align:right;color:#e5484d">' + (h ? fmt0(h) : '') + '</td>' +
-        '<td style="' + TD + 'text-align:right;font-weight:600;' + (saldo != null && saldo < 0 ? 'color:#e5484d' : '') + '">' + (saldo == null ? '' : fmt0(saldo)) + '</td><td style="width:18px;padding:6px 0;text-align:center;color:var(--muted)" aria-hidden="true">' + (der || '') + '</td></tr>'; };
+        '<td style="' + TD + 'text-align:right;font-weight:600;' + (saldo != null && saldo < 0 ? 'color:#e5484d' : '') + '">' + (saldo == null ? '' : fmt0(saldo)) + '</td><td style="width:' + (der && der.indexOf('<') === 0 ? '44' : '18') + 'px;padding:6px 0 6px 4px;text-align:center;color:var(--muted)">' + (der || '') + '</td></tr>'; };
     var ab = C.cajasAb === true, nAc = rend.filter(function (r) { return r.aceptado; }).length;
     var estado = pend ? '<div class="ped-sub" style="margin:2px 0 0"><span style="background:rgba(217,138,0,.18);color:#d98a00;border-radius:99px;padding:1px 8px;font-size:11px">' + pend + ' sin aceptar</span></div>' : '';
     var cuerpo = fila('', 'Saldo inicial<div class="ped-sub" style="margin:2px 0 0">cierre del ' + deIso(sumaDias(f, -1)) + ', automático</div>', ini, 0, ini) +
@@ -226,8 +226,8 @@ var CC = (function () {
       var chip = !abierto ? '' : (C.perm.cargar ? '<div class="ped-sub" style="margin:3px 0 0"><button type="button" class="chip" style="text-transform:none;font-size:11px;padding:1px 9px;' + (m.concepto == null ? 'background:rgba(217,138,0,.18);color:#d98a00' : '') + '" onclick="event.stopPropagation();CC.concepto(\'' + m.id + '\')">' + esc(m.concepto == null ? 'Sin concepto' : (nom || 'Concepto ' + m.concepto)) + '</button> ' +
         '<button type="button" class="chip" style="text-transform:none;font-size:11px;padding:1px 9px;' + (per ? '' : 'opacity:.6') + '" onclick="event.stopPropagation();CC.persona(\'' + m.id + '\')">' + esc(per || '＋ persona') + '</button></div>' :
         '<div class="ped-sub" style="margin:3px 0 0">' + esc((nom || 'Sin concepto') + (per ? ' · ' + per : '')) + '</div>');
-      var lapiz = C.perm.cargar ? ' <button type="button" class="chip" style="padding:0 8px;font-size:14px;text-transform:none" aria-label="Editar movimiento" title="Editar" onclick="event.stopPropagation();CC.mov(\'' + m.id + '\')">✎</button>' : '';
-      return fila('', esc(m.detalle) + lapiz, Number(m.debe), Number(m.haber), run, 'CC.movVer(\'' + m.id + '\')', chip);
+      var lapiz = C.perm.cargar ? '<button type="button" class="chip" style="padding:2px 8px;font-size:15px;text-transform:none;line-height:1" aria-label="Editar movimiento" title="Editar" onclick="event.stopPropagation();CC.mov(\'' + m.id + '\')">✎</button>' : '';
+      return fila('', esc(m.detalle), Number(m.debe), Number(m.haber), run, 'CC.movVer(\'' + m.id + '\')', chip, lapiz);
     }).join('');
     s.innerHTML = solapas() +
       '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button class="chip" onclick="CC.volver()">◀ Mes</button>' +
