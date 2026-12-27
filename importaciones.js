@@ -581,10 +581,10 @@ var IMP = (function () {
     var c = presCand();
     $('vImport').innerHTML = cab + '<div style="margin:10px 0"><a href="#" onclick="IMP.dashSub(\'bcra\');return false" style="color:var(--accent,#3f5a80);text-decoration:none">‹ Volver al Dashboard BCRA</a></div>' +
       '<div style="' + tit + ';margin:6px 0">Registrar presentación · ' + esc(PR.nom) + '</div>' +
-      '<div style="' + rec + '"><div class="sub">Período (operaciones con ETD en el período)</div><select id="presPer" style="width:100%" onchange="IMP.presPeriodo(this.value)">' +
+      '<div style="' + rec + '"><div class="sub">Período (operaciones con ETD en el período)</div><select id="presPer" style="width:100%;box-sizing:border-box" onchange="IMP.presPeriodo(this.value)">' +
       PR_PER.map(function (p, i) { return '<option value="' + i + '"' + (i === PR.per ? ' selected' : '') + '>' + esc(p.t) + '</option>'; }).join('') + '</select>' +
-      '<div class="sub" style="margin-top:8px">DDJJ presentada (carpeta Transferencias)</div><select id="presArch" style="width:100%"><option value="">Sin archivo (lo asocio después)</option></select>' +
-      '<div class="sub" style="margin-top:8px">Fecha de presentación</div><input id="presFecha" type="date" value="' + hoy + '" style="width:100%"></div>' +
+      '<div class="sub" style="margin-top:8px">DDJJ presentada (carpeta Transferencias)</div><select id="presArch" style="width:100%;box-sizing:border-box"><option value="">Sin archivo (lo asocio después)</option></select>' +
+      '<div class="sub" style="margin-top:8px">Fecha de presentación</div><input id="presFecha" type="date" value="' + hoy + '" style="width:100%;box-sizing:border-box;max-width:100%"></div>' +
       '<div id="presLista" style="' + rec + '"></div>' +
       '<div style="display:flex;gap:8px"><button id="presOk" class="chip" style="padding:9px 16px;font-weight:700" onclick="IMP.presConfirmar(this)">Confirmar presentación</button>' +
       '<button class="chip" style="padding:9px 16px" onclick="IMP.dashSub(\'bcra\')">Cancelar</button></div>';
@@ -596,8 +596,8 @@ var IMP = (function () {
     if (!c.length) { d.innerHTML = '<div class="ped-sub">No hay operaciones sin informar con ETD en este período.</div>'; presTot(); return; }
     d.innerHTML = '<div style="font-weight:700;margin-bottom:4px">Operaciones del período · ' + c.length + '</div>' + c.map(function (x) {
       var o = x.o, p = o.pedido || {};
-      return '<label style="display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--line,#d5deea)"><input type="checkbox" style="margin-top:3px"' + (PR.sel[o.id] ? ' checked' : '') + ' onchange="IMP.presMarcar(\'' + o.id + '\',this.checked)">' +
-        '<span style="flex:1;min-width:0;overflow-wrap:anywhere"><b>' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno || 'Sin OP')) + '</b>' + (x.cp.n ? ' · ' + esc(x.cp.n) + (x.cp.t ? ' (trade)' : '') : '') +
+      return '<label style="display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--line,#d5deea)"><input type="checkbox" style="width:20px;height:20px;flex:none;margin:1px 0 0;padding:0"' + (PR.sel[o.id] ? ' checked' : '') + ' onchange="IMP.presMarcar(\'' + o.id + '\',this.checked)">' +
+        '<span style="flex:1 1 0;min-width:0;overflow-wrap:break-word"><b>' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno || 'Sin OP')) + '</b>' + (x.cp.n ? ' · ' + esc(x.cp.n) + (x.cp.t ? ' (trade)' : '') : '') +
         '<div class="ped-sub" style="margin:1px 0 0">' + esc(p.producto || '') + (o.etd ? ' · ETD ' + esc(fecha(String(o.etd).slice(0, 10))) : '') + '</div></span>' +
         (din ? '<b style="white-space:nowrap">USD ' + fmt(x.v) + (x.f ? '*' : '') + '</b>' : '') + '</label>';
     }).join('') + '<div id="presTot" style="border-top:1px solid var(--line,#d5deea);margin-top:4px;padding-top:6px;font-weight:700"></div>';
