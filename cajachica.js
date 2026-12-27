@@ -7,6 +7,10 @@
 var CC = (function () {
   var C = { ok: false, perm: {}, sol: 'caja', vista: 'dias', mes: null, dia: null, conceptos: [], destinos: [], personas: [], memP: {}, abMov: {},
             movs: [], rend: [], saldos: [], base: 0, cheques: [], cuentas: [], opers: [], sel: {}, filtro: 'cartera', q: '', abiertos: {} };
+  var IC = {
+    abajo: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
+    arriba: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
+    lapiz: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 6.5l3 3"/></svg>' };
   var LOCALES = ['Olmos', 'Jockey', 'Nuevo', 'Urban', 'Urban 2', '9 de julio'];
   var TACHO_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>';
   function tachoBtn(onclick, titulo, estilo) { return '<button type="button" title="' + titulo + '" aria-label="' + titulo + '" style="background:none;border:0;padding:6px;line-height:0;cursor:pointer;color:#e5484d;' + (estilo || '') + '" onclick="' + onclick + '">' + TACHO_SVG + '</button>'; }
@@ -216,7 +220,7 @@ var CC = (function () {
     var ab = C.cajasAb === true, nAc = rend.filter(function (r) { return r.aceptado; }).length;
     var estado = pend ? '<div class="ped-sub" style="margin:2px 0 0"><span style="background:rgba(217,138,0,.18);color:#d98a00;border-radius:99px;padding:1px 8px;font-size:11px">' + pend + ' sin aceptar</span></div>' : '';
     var cuerpo = fila('', 'Saldo inicial<div class="ped-sub" style="margin:2px 0 0">cierre del ' + deIso(sumaDias(f, -1)) + ', automático</div>', ini, 0, ini) +
-      fila('', '<span>Cajas</span>', cajas, 0, ini + cajas, 'CC.cajasVer()', estado, (ab ? '▾' : '▸'));
+      fila('', '<span>Cajas</span>', cajas, 0, ini + cajas, 'CC.cajasVer()', estado, '<span style="display:inline-flex;width:36px;height:36px;align-items:center;justify-content:center">' + (ab ? IC.arriba : IC.abajo) + '</span>');
     if (ab) cuerpo += '<tr><td colspan="5" style="padding:0 0 6px">' + detalleCajas(rend) + '</td></tr>';
     cuerpo += movs.map(function (m) {
       run += Number(m.debe) - Number(m.haber);
@@ -226,7 +230,7 @@ var CC = (function () {
       var chip = !abierto ? '' : (C.perm.cargar ? '<div class="ped-sub" style="margin:3px 0 0"><button type="button" class="chip" style="text-transform:none;font-size:11px;padding:1px 9px;' + (m.concepto == null ? 'background:rgba(217,138,0,.18);color:#d98a00' : '') + '" onclick="event.stopPropagation();CC.concepto(\'' + m.id + '\')">' + esc(m.concepto == null ? 'Sin concepto' : (nom || 'Concepto ' + m.concepto)) + '</button> ' +
         '<button type="button" class="chip" style="text-transform:none;font-size:11px;padding:1px 9px;' + (per ? '' : 'opacity:.6') + '" onclick="event.stopPropagation();CC.persona(\'' + m.id + '\')">' + esc(per || '＋ persona') + '</button></div>' :
         '<div class="ped-sub" style="margin:3px 0 0">' + esc((nom || 'Sin concepto') + (per ? ' · ' + per : '')) + '</div>');
-      var lapiz = C.perm.cargar ? '<button type="button" class="chip" style="padding:2px 8px;font-size:15px;text-transform:none;line-height:1" aria-label="Editar movimiento" title="Editar" onclick="event.stopPropagation();CC.mov(\'' + m.id + '\')">✎</button>' : '';
+      var lapiz = C.perm.cargar ? '<button type="button" style="background:none;border:0;box-shadow:none;width:36px;height:36px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:inherit;cursor:pointer" aria-label="Editar movimiento" title="Editar" onclick="event.stopPropagation();CC.mov(\'' + m.id + '\')">' + IC.lapiz + '</button>' : '';
       return fila('', esc(m.detalle), Number(m.debe), Number(m.haber), run, 'CC.movVer(\'' + m.id + '\')', chip, lapiz);
     }).join('');
     s.innerHTML = solapas() +
