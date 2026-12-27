@@ -5,7 +5,7 @@
  * Los permisos los decide la base (tabla cc_permisos + RLS): en el navegador solo va la clave publicable.
  */
 var CC = (function () {
-  var C = { ok: false, perm: {}, sol: 'caja', vista: 'dias', mes: null, dia: null, conceptos: [], destinos: [], personas: [], memP: {}, abMov: {},
+  var C = { ok: false, perm: {}, permG: null, cajas: [], caja: null, niv: {}, sol: 'caja', vista: 'dias', mes: null, dia: null, conceptos: [], destinos: [], personas: [], memP: {}, abMov: {},
             movs: [], rend: [], saldos: [], base: 0, cheques: [], cuentas: [], opers: [], sel: {}, filtro: 'cartera', q: '', abiertos: {} };
   var IC = {
     abajo: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
@@ -62,46 +62,68 @@ var CC = (function () {
   function iniciar() {
     if (!activo()) return;
     IMP.token().then(function () {
-      return rest('cc_permisos?select=rol&user_id=eq.' + IMP.uid());
-    }).then(function (p) {
-      if (!p || !p.length) throw new Error('sin_permiso');
-      C.perm = { admin: p[0].rol === 'admin', cargar: p[0].rol !== 'lectura' };
+      return Promise.all([rest('cc_permisos?select=rol&user_id=eq.' + IMP.uid()),
+        rest('cc_cajas?select=id,codigo,nombre,saldo_inicial,fecha_inicial,recibe_rendiciones&activo=eq.true&order=orden'),
+        rest('cc_caja_permisos?select=caja_id,nivel&user_id=eq.' + IMP.uid())]);
+    }).then(function (r) {
+      var p = r[0] || [];
+      C.cajas = r[1] || []; C.niv = {}; (r[2] || []).forEach(function (x) { C.niv[x.caja_id] = x.nivel; });
+      if (!p.length && !C.cajas.length) throw new Error('sin_permiso');
+      C.permG = p.length ? { admin: p[0].rol === 'admin', cargar: p[0].rol !== 'lectura' } : null;
+      C.caja = null;
       C.ok = true; $('tCaja').hidden = false;
     }).catch(function () { C.ok = false; var b = $('tCaja'); if (b) b.hidden = true; });
   }
-  function salir() { C.ok = false; var b = $('tCaja'); if (b) b.hidden = true; }
+  /** Permisos de lo que se está mirando: cada caja tiene los suyos; los cheques usan el rol general. */
+  function aplicarPerm() {
+    var adm = !!(C.permG && C.permG.admin);
+    if (C.sol === 'cheq') { C.perm = C.permG || { admin: false, cargar: false }; return; }
+    var n = C.caja ? (adm ? 'modificar' : C.niv[C.caja.id]) : null;
+    C.perm = { admin: adm, cargar: n === 'modificar', nivel: n };
+  }
+  function salir() { C.ok = false; C.conceptos = []; C.caja = null; C.cajas = []; C.mem = null; C.permG = null; var b = $('tCaja'); if (b) b.hidden = true; }
 
   function abrir(sol) {
     if (sol) C.sol = sol;
+    if (C.sol === 'cheq' && !C.permG) C.sol = 'caja';
+    if (C.sol === 'caja' && !C.cajas.length) C.sol = 'cheq';
+    if (C.sol === 'caja') { if (!C.caja || !C.cajas.some(function (x) { return x.id === C.caja.id; })) C.caja = C.cajas[0]; else C.caja = C.cajas.filter(function (x) { return x.id === C.caja.id; })[0]; }
+    aplicarPerm();
     if (!C.mes) C.mes = hoyIso().slice(0, 7);
     var s = $('vCaja'); s.innerHTML = '<div class="vacio">Cargando…</div>';
     var carga = C.conceptos.length ? Promise.resolve() : Promise.all([
-      rest('cc_conceptos?select=codigo,nombre,activo,grupo,tipo&order=codigo'), rest('cc_destinos?select=codigo,nombre,es_banco&order=codigo'),
+      rest('cc_conceptos?select=codigo,nombre,activo,grupo,tipo,traspaso_desde,traspaso_hasta&order=codigo'), rest('cc_destinos?select=codigo,nombre,es_banco&order=codigo'),
       rest('cc_personas?select=id,nombre,tipo&activo=eq.true&order=nombre')
     ]).then(function (r) { C.conceptos = r[0]; C.destinos = r[1]; C.personas = r[2]; });
     carga.then(function () { return C.sol === 'cheq' ? cargarCheques() : cargarMes(); }).then(pintar)
       .catch(function (e) { s.innerHTML = '<div class="vacio">' + esc(e.message === 'sin_sesion' ? 'Cerrá sesión y volvé a entrar para conectar la caja.' : e.message) + '</div>'; });
   }
   function solapas() {
-    var t = [['caja', 'Caja chica'], ['cheq', 'Cheques de terceros']];
+    var t = C.cajas.map(function (c) { return ['c:' + c.codigo, c.nombre]; });
+    if (C.permG) t.push(['cheq', 'Cheques de terceros']);
+    var act = C.sol === 'cheq' ? 'cheq' : (C.caja ? 'c:' + C.caja.codigo : '');
     return '<div style="display:flex;gap:6px;margin:0 0 10px;overflow-x:auto">' + t.map(function (k) {
-      return '<button class="chip' + (k[0] === C.sol ? ' act' : '') + '" style="padding:6px 14px;font-size:14px;text-transform:none;white-space:nowrap" onclick="CC.solapa(\'' + k[0] + '\')">' + k[1] + '</button>'; }).join('') + '</div>';
+      return '<button class="chip' + (k[0] === act ? ' act' : '') + '" style="padding:6px 14px;font-size:14px;text-transform:none;white-space:nowrap" onclick="CC.solapa(\'' + k[0] + '\')">' + esc(k[1]) + '</button>'; }).join('') +
+      (C.permG && C.permG.admin ? '<button class="chip" style="padding:6px 14px;font-size:14px;text-transform:none;white-space:nowrap;margin-left:auto" onclick="CC.usuarios()">Cajas y usuarios</button>' : '') + '</div>';
   }
-  function solapa(k) { C.sol = k; C.dia = null; abrir(k); }
+  function solapa(k) {
+    if (k.indexOf('c:') === 0) { C.sol = 'caja'; C.caja = C.cajas.filter(function (c) { return 'c:' + c.codigo === k; })[0] || C.caja; }
+    else C.sol = k;
+    C.dia = null; C.mem = null; abrir();
+  }
   function pintar() { if (C.sol === 'cheq') pintarCheques(); else if (C.dia) pintarDia(); else pintarMes(); }
 
   // ------------------------------------------------------------ caja chica: datos
   function cargarMes() {
-    var l = limitesMes(C.mes), f = 'fecha=gte.' + l[0] + '&fecha=lte.' + l[1];
+    var l = limitesMes(C.mes), f = 'fecha=gte.' + l[0] + '&fecha=lte.' + l[1], fc = '&caja_id=eq.' + C.caja.id;
     return Promise.all([
-      rest('cc_movimientos?select=id,fecha,orden,concepto,persona_id,detalle,debe,haber&' + f + '&order=fecha,orden'),
-      rest('cc_rendiciones?select=id,fecha,local,efectivo,tarjeta,dolares,cheque_regalo,ventas,aceptado&' + f + '&order=fecha'),
-      rest('cc_saldos_diarios?select=fecha,cajas,debe,haber,saldo_inicial,saldo_final&' + f + '&order=fecha'),
-      rest('cc_saldos_diarios?select=saldo_final&fecha=lt.' + l[0] + '&order=fecha.desc&limit=1'),
-      rest('cc_config?select=valor&clave=eq.saldo_inicial')
+      rest('cc_movimientos?select=id,fecha,orden,concepto,persona_id,detalle,debe,haber,traspaso_id&' + f + fc + '&order=fecha,orden'),
+      C.caja.recibe_rendiciones ? rest('cc_rendiciones?select=id,fecha,local,efectivo,tarjeta,dolares,cheque_regalo,ventas,aceptado&' + f + '&order=fecha') : Promise.resolve([]),
+      rest('cc_saldos_diarios?select=fecha,cajas,debe,haber,saldo_inicial,saldo_final&' + f + fc + '&order=fecha'),
+      rest('cc_saldos_diarios?select=saldo_final&fecha=lt.' + l[0] + fc + '&order=fecha.desc&limit=1')
     ]).then(function (r) {
       C.movs = r[0]; C.rend = r[1]; C.saldos = r[2];
-      C.base = r[3] && r[3].length ? Number(r[3][0].saldo_final) : Number((r[4][0] || {}).valor || 0);
+      C.base = r[3] && r[3].length ? Number(r[3][0].saldo_final) : Number(C.caja.saldo_inicial || 0);
     });
   }
   function nomConcepto(cod) {
@@ -123,8 +145,9 @@ var CC = (function () {
       '<div style="flex:1;text-align:center;font-weight:700">' + esc(nombreMes(C.mes)) + '</div><button class="chip" onclick="CC.mesIr(1)">▶</button></div>' +
       '<div class="pedido"><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;font-size:14px">' +
       kpi('Saldo inicial', C.base) + kpi('Saldo final', fin, true) + kpi('Ingresos', ing) + kpi('Egresos', egr) + '</div></div>' +
-      '<div style="display:flex;gap:6px;margin:10px 0">' + [['dias', 'Días'], ['conc', 'Por concepto'], ['loc', 'Por local']].map(function (k) {
+      '<div style="display:flex;gap:6px;margin:10px 0">' + [['dias', 'Días'], ['conc', 'Por concepto']].concat(C.caja.recibe_rendiciones ? [['loc', 'Por local']] : []).map(function (k) {
         return '<button class="chip' + (k[0] === C.vista ? ' act' : '') + '" style="text-transform:none" onclick="CC.vistaMes(\'' + k[0] + '\')">' + k[1] + '</button>'; }).join('') + '</div>';
+    if (C.vista === 'loc' && !C.caja.recibe_rendiciones) C.vista = 'dias';
     if (C.vista === 'conc') h += porConcepto(); else if (C.vista === 'loc') h += porLocal(); else h += listaDias(dias);
     s.innerHTML = h;
   }
@@ -136,7 +159,7 @@ var CC = (function () {
       var n = C.movs.filter(function (m) { return m.fecha === d.fecha; }).length;
       return '<div class="pedido" style="cursor:pointer" onclick="CC.verDia(\'' + d.fecha + '\')"><div class="ped-top"><span class="ped-nom">' + esc(dsem(d.fecha)) + ' ' + corto(d.fecha) + '</span>' +
         '<span style="margin-left:auto;font-weight:700;' + (Number(d.saldo_final) < 0 ? 'color:#e5484d' : '') + '">$ ' + fmt0(d.saldo_final) + '</span></div>' +
-        '<div class="ped-sub">Ventas del ' + corto(sumaDias(d.fecha, -1)) + ' · cajas $ ' + fmt0(d.cajas) + ' · ' + n + ' mov. · egresos $ ' + fmt0(d.haber) + '</div></div>';
+        '<div class="ped-sub">' + (C.caja.recibe_rendiciones ? 'Ventas del ' + corto(sumaDias(d.fecha, -1)) + ' · cajas $ ' + fmt0(d.cajas) + ' · ' : '') + n + ' mov. · egresos $ ' + fmt0(d.haber) + '</div></div>';
     }).join('');
   }
   function porConcepto() {
@@ -221,8 +244,8 @@ var CC = (function () {
     var ab = C.cajasAb === true, nAc = rend.filter(function (r) { return r.aceptado; }).length;
     var estado = pend ? '<div class="ped-sub" style="margin:2px 0 0"><span style="background:rgba(217,138,0,.18);color:#d98a00;border-radius:99px;padding:1px 8px;font-size:11px">' + pend + ' sin aceptar</span></div>' : '';
     var cuerpo = fila('', 'Saldo inicial', ini, 0, ini, 'CC.movVer(\'_ini\')', C.abMov._ini ? '<div class="ped-sub" style="margin:2px 0 0">cierre del ' + deIso(sumaDias(f, -1)) + ', automático</div>' : '') +
-      fila('', '<span>Cajas</span>', cajas, 0, ini + cajas, 'CC.cajasVer()', estado, '<span style="display:inline-flex;width:36px;height:36px;align-items:center;justify-content:center">' + (ab ? IC.arriba : IC.abajo) + '</span>');
-    if (ab) cuerpo += '<tr><td colspan="5" style="padding:0 0 6px">' + detalleCajas(rend) + '</td></tr>';
+      (!C.caja.recibe_rendiciones ? '' : fila('', '<span>Cajas</span>', cajas, 0, ini + cajas, 'CC.cajasVer()', estado, '<span style="display:inline-flex;width:36px;height:36px;align-items:center;justify-content:center">' + (ab ? IC.arriba : IC.abajo) + '</span>'));
+    if (ab && C.caja.recibe_rendiciones) cuerpo += '<tr><td colspan="5" style="padding:0 0 6px">' + detalleCajas(rend) + '</td></tr>';
     cuerpo += movs.map(function (m) {
       run += Number(m.debe) - Number(m.haber);
       var nom = m.concepto == null ? '' : nombreConcepto(m.concepto);
@@ -236,7 +259,7 @@ var CC = (function () {
     }).join('');
     s.innerHTML = solapas() +
       '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><span style="width:44px;flex:none"></span>' +
-      '<div style="flex:1;min-width:0;text-align:center"><div style="font-size:16px;font-weight:600;line-height:1.2">Caja chica</div><div class="ped-sub" style="margin:0">' + esc(dsem(f)) + ' ' + deIso(f) + '</div></div>' +
+      '<div style="flex:1;min-width:0;text-align:center"><div style="font-size:16px;font-weight:600;line-height:1.2">' + esc(C.caja.nombre) + '</div><div class="ped-sub" style="margin:0">' + esc(dsem(f)) + ' ' + deIso(f) + '</div></div>' +
       '<button type="button" onclick="CC.volver()" aria-label="Volver al mes" title="Volver al mes" style="flex:none;width:44px;height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:12px">' + IC.calendario + '</button></div>' +
       '<div class="pedido" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="background:var(--surface-1,rgba(127,127,127,.1))"><th style="text-align:left;font-size:15px;font-weight:600;color:var(--text,inherit);padding:7px 2px 7px 4px;border-radius:8px 0 0 8px">Detalle</th><th style="font-size:15px;font-weight:600;color:var(--text,inherit);padding:7px 2px;text-align:center">Debe</th><th style="font-size:15px;font-weight:600;color:var(--text,inherit);padding:7px 2px;text-align:center">Haber</th><th style="font-size:15px;font-weight:600;color:var(--text,inherit);padding:7px 2px;text-align:center">Saldo</th><th style="border-radius:0 8px 8px 0"></th></tr></thead><tbody>' + cuerpo +
       '<tr style="font-weight:800;border-top:2px solid var(--line-fuerte)"><td style="padding:8px 4px">Saldo final</td><td style="text-align:right">' + fmt0(cajas + debe) + '</td><td style="text-align:right">' + fmt0(haber) + '</td><td style="text-align:right;' + (fin < 0 ? 'color:#e5484d' : '') + '">' + fmt0(fin) + '</td><td></td></tr></tbody></table></div>' +
@@ -248,10 +271,10 @@ var CC = (function () {
         '<div style="display:flex;gap:4px;align-items:center"><input id="ccD" autocomplete="off" placeholder="Detalle (opcional)" aria-label="Detalle" style="flex:1;min-width:0;height:36px;box-sizing:border-box" onkeydown="CC.tecla(event,\'i\')">' +
         '<input id="ccI" inputmode="decimal" autocomplete="off" placeholder="Importe" aria-label="Importe" style="flex:none;width:108px;height:36px;box-sizing:border-box;text-align:right" onkeydown="CC.tecla(event,\'i\')">' +
         '<button type="button" class="btn" style="flex:none;width:40px;height:36px;padding:0;display:inline-flex;align-items:center;justify-content:center" aria-label="Guardar" title="Guardar" onclick="CC.guardarFila()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>' +
-        '<datalist id="ccLC">' + C.conceptos.filter(function (c) { return c.activo !== false; }).map(function (c) { return '<option value="' + esc(c.nombre) + '" label="' + esc(c.grupo || '') + '"></option>'; }).join('') + '</datalist>' +
+        '<datalist id="ccLC">' + conceptosCaja(true).map(function (c) { return '<option value="' + esc(c.nombre) + '" label="' + esc(c.grupo || '') + '"></option>'; }).join('') + '</datalist>' +
         '<datalist id="ccLP">' + C.personas.map(function (x) { return '<option value="' + esc(x.nombre) + '"' + (x.tipo ? ' label="' + esc(x.tipo) + '"' : '') + '></option>'; }).join('') + '</datalist>' +
         '<div id="ccH" class="ped-sub" aria-live="polite" style="margin:6px 0 0;min-height:16px"></div>' +
-        '<div style="display:flex;gap:16px;margin-top:6px;font-size:13px"><a href="#" style="color:var(--accent,#2f81f7)" onclick="CC.pegarMovs();return false">Pegar de Excel</a><a href="#" style="color:var(--accent,#2f81f7)" onclick="CC.rendicion();return false">Dólares y cheque regalo</a></div></div>' : '');
+        '<div style="display:flex;gap:16px;margin-top:6px;font-size:13px"><a href="#" style="color:var(--accent,#2f81f7)" onclick="CC.pegarMovs();return false">Pegar de Excel</a>' + (C.caja.recibe_rendiciones ? '<a href="#" style="color:var(--accent,#2f81f7)" onclick="CC.rendicion();return false">Dólares y cheque regalo</a>' : '') + '</div></div>' : '');
     if (C.foco) { C.foco = false; var q = $('ccC'); if (q) q.focus(); }
   }
   // Opción B: tabla con tilde, local, efectivo, tarjeta y ventas. El efectivo solo suma al saldo si está aceptado.
@@ -298,13 +321,23 @@ var CC = (function () {
   // --- clasificar el concepto de un movimiento con un toque
   function concepto(id) {
     var m = C.movs.filter(function (x) { return x.id === id; })[0]; if (!m) return;
+    if (m.traspaso_id) { toast('Es un traspaso entre cajas: no cambia de concepto'); return; }
     abrirHoja('<h2 class="vt">Concepto de «' + esc(m.detalle) + '»' + CRUZ + '</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
       gruposConcepto().map(function (g) { return '<div class="ped-sub" style="grid-column:1/-1;margin:6px 0 0">' + esc(g[0]) + '</div>' + g[1].map(function (c) { return '<button class="btn sec" style="text-align:left;' + (c.codigo === m.concepto ? 'outline:2px solid var(--accent,#2f81f7)' : '') + '" onclick="CC.setConcepto(\'' + id + '\',' + c.codigo + ')">' + esc(c.nombre) + '</button>'; }).join(''); }).join('') +
       '</div><div class="acciones" style="margin-top:10px"><button class="btn sec" onclick="CC.setConcepto(\'' + id + '\',null)">Sin concepto</button></div>');
   }
+  function esTras(c) { return !!(c && c.traspaso_desde); }
+  /** Conceptos que se pueden usar en la caja que se mira; los traspasos solo en las cajas que unen. */
+  function conceptosCaja(conTras) {
+    return C.conceptos.filter(function (c) { return c.activo !== false && (!esTras(c) || (conTras && C.caja && (c.traspaso_desde === C.caja.codigo || c.traspaso_hasta === C.caja.codigo))); });
+  }
+  function otraCaja(c) {
+    var cod = c.traspaso_desde === C.caja.codigo ? c.traspaso_hasta : c.traspaso_desde, x = C.cajas.filter(function (k) { return k.codigo === cod; })[0];
+    return x ? x.nombre : cod;
+  }
   function gruposConcepto() {
     var g = {}, orden = [];
-    C.conceptos.filter(function (c) { return c.activo !== false; }).forEach(function (c) { var k = c.grupo || 'Sin grupo'; if (!g[k]) { g[k] = []; orden.push(k); } g[k].push(c); });
+    conceptosCaja(false).forEach(function (c) { var k = c.grupo || 'Sin grupo'; if (!g[k]) { g[k] = []; orden.push(k); } g[k].push(c); });
     return orden.map(function (k) { return [k, g[k]]; });
   }
   function setConcepto(id, cod) {
@@ -332,7 +365,7 @@ var CC = (function () {
   function concCambio() {
     var c = buscarCon($('ccC').value);
     if (c) {
-      signo(c.tipo === 'ingreso' ? 'debe' : 'haber');
+      signo(esTras(c) ? (c.traspaso_desde === C.caja.codigo ? 'haber' : 'debe') : (c.tipo === 'ingreso' ? 'debe' : 'haber'));
       var pid = C.memP && C.memP[c.codigo], pe = $('ccP');
       if (pid && pe && !pe.value.trim()) pe.value = nomPersona(pid);
     }
@@ -341,7 +374,9 @@ var CC = (function () {
   function hint() {
     var h = $('ccH'); if (!h) return;
     var t = $('ccC').value.trim(), p = $('ccP').value.trim(), m = [];
-    if (t && !atajo(t) && !buscarCon(t)) m.push('Concepto nuevo: «' + t + '» se crea al guardar');
+    var ct = buscarCon(t);
+    if (ct && esTras(ct)) m.push('Traspaso: se anota también en «' + otraCaja(ct) + '»');
+    if (t && !atajo(t) && !ct) m.push('Concepto nuevo: «' + t + '» se crea al guardar');
     if (p && !buscarPer(p)) m.push('Persona nueva: «' + p + '» se crea al guardar');
     h.textContent = m.join(' · ');
   }
@@ -359,7 +394,7 @@ var CC = (function () {
     var c = buscarCon(texto); if (c) return Promise.resolve(c);
     return rest('cc_conceptos', { metodo: 'POST', prefer: 'return=representation', cuerpo: { nombre: texto, tipo: ing ? 'ingreso' : 'egreso' } })
       .then(function (r) { var n = r && r[0]; C.conceptos.push(n); return n; })
-      .catch(function () { return rest('cc_conceptos?select=codigo,nombre,activo,grupo,tipo&order=codigo').then(function (r) { C.conceptos = r; var n = buscarCon(texto); if (!n) throw new Error('No pude crear el concepto'); return n; }); });
+      .catch(function () { return rest('cc_conceptos?select=codigo,nombre,activo,grupo,tipo,traspaso_desde,traspaso_hasta&order=codigo').then(function (r) { C.conceptos = r; var n = buscarCon(texto); if (!n) throw new Error('No pude crear el concepto'); return n; }); });
   }
   function altaPer(texto) {
     texto = (texto || '').trim(); if (!texto) return Promise.resolve(null);
@@ -376,8 +411,13 @@ var CC = (function () {
     var ing = $('ccS').dataset.s === 'debe'; C.guardando = true;
     altaCon(tc, ing).then(function (c) {
       return altaPer(tp).then(function (p) {
+        if (esTras(c)) {
+          if (c.traspaso_desde !== C.caja.codigo && c.traspaso_hasta !== C.caja.codigo) throw new Error('Ese traspaso no es de esta caja');
+          return rest('rpc/cc_traspaso', { metodo: 'POST', cuerpo: { p_concepto: c.codigo, p_fecha: C.dia, p_importe: imp, p_detalle: nota || null, p_persona: p ? p.id : null } })
+            .then(function () { if (p) C.memP[c.codigo] = p.id; });
+        }
         var orden = C.movs.filter(function (x) { return x.fecha === C.dia; }).reduce(function (x, y) { return Math.max(x, y.orden); }, 0) + 1;
-        return rest('cc_movimientos', { metodo: 'POST', cuerpo: { fecha: C.dia, orden: orden, concepto: c.codigo, persona_id: p ? p.id : null, detalle: nota || (p ? p.nombre : c.nombre), debe: ing ? imp : 0, haber: ing ? 0 : imp } })
+        return rest('cc_movimientos', { metodo: 'POST', cuerpo: { caja_id: C.caja.id, fecha: C.dia, orden: orden, concepto: c.codigo, persona_id: p ? p.id : null, detalle: nota || (p ? p.nombre : c.nombre), debe: ing ? imp : 0, haber: ing ? 0 : imp } })
           .then(function () { if (p) C.memP[c.codigo] = p.id; });
       });
     }).then(function () { C.foco = true; return refrescarDia(); })
@@ -423,8 +463,43 @@ var CC = (function () {
   }
   function pegarCargar() {
     var base = C.movs.filter(function (x) { return x.fecha === C.dia; }).reduce(function (x, y) { return Math.max(x, y.orden); }, 0);
-    var cuerpo = C.pegado.map(function (x, i) { return { fecha: C.dia, orden: base + i + 1, concepto: x.concepto, detalle: x.detalle, debe: x.debe, haber: x.haber }; });
+    var cuerpo = C.pegado.map(function (x, i) { return { caja_id: C.caja.id, fecha: C.dia, orden: base + i + 1, concepto: esTras(C.conceptos.filter(function (c) { return c.codigo === x.concepto; })[0]) ? null : x.concepto, detalle: x.detalle, debe: x.debe, haber: x.haber }; });
     rest('cc_movimientos', { metodo: 'POST', cuerpo: cuerpo }).then(function () { cerrarHoja(); toast(cuerpo.length + ' movimientos cargados'); return refrescarDia(); }).catch(function (e) { toast(e.message || e); });
+  }
+
+  // ------------------------------------------------------------ cajas y usuarios (solo administración)
+  function usuarios() {
+    if (!(C.permG && C.permG.admin)) return;
+    Promise.all([rest('rpc/cc_usuarios', { metodo: 'POST', cuerpo: {} }), rest('cc_caja_permisos?select=caja_id,user_id,nivel'),
+      rest('cc_cajas?select=id,codigo,nombre,saldo_inicial,fecha_inicial,recibe_rendiciones&activo=eq.true&order=orden'), rest('cc_permisos?select=user_id,rol')]).then(function (r) {
+      var us = r[0] || [], pm = r[1] || [], admins = {}; (r[3] || []).forEach(function (x) { if (x.rol === 'admin') admins[x.user_id] = 1; });
+      C.cajas = r[2] || C.cajas;
+      var h = '<h2 class="vt">Cajas y usuarios' + CRUZ + '</h2><div class="ped-sub" style="margin:0 0 8px">Cada usuario puede no tener acceso, ver la caja o modificarla. Los administradores ven y modifican todo.</div>';
+      h += C.cajas.map(function (c) {
+        var filas = us.map(function (u) {
+          var nombre = esc(u.nombre || u.email) + (u.nombre ? '<div class="ped-sub" style="margin:0">' + esc(u.email) + '</div>' : '');
+          if (admins[u.user_id]) return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)"><div style="flex:1;min-width:0;font-size:14px">' + nombre + '</div><span class="ped-sub" style="margin:0">Administrador</span></div>';
+          var n = (pm.filter(function (x) { return x.caja_id === c.id && x.user_id === u.user_id; })[0] || {}).nivel || '';
+          return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)"><div style="flex:1;min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis">' + nombre + '</div>' +
+            '<select aria-label="Acceso de ' + esc(u.email) + '" onchange="CC.nivelCaja(\'' + c.id + '\',\'' + u.user_id + '\',this.value)"><option value=""' + (n === '' ? ' selected' : '') + '>Sin acceso</option><option value="ver"' + (n === 'ver' ? ' selected' : '') + '>Ver</option><option value="modificar"' + (n === 'modificar' ? ' selected' : '') + '>Modificar</option></select></div>';
+        }).join('');
+        return '<div class="pedido" style="margin:8px 0"><div style="font-weight:700;margin-bottom:6px">' + esc(c.nombre) + '</div>' +
+          '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span class="ped-sub" style="margin:0;flex:1">Saldo inicial</span><input value="' + esc(fmt(c.saldo_inicial)) + '" inputmode="decimal" style="width:140px;text-align:right" onchange="CC.saldoCaja(\'' + c.id + '\',this.value)"></div>' + filas + '</div>';
+      }).join('');
+      abrirHoja(h, true);
+    }).catch(function (e) { toast(e.message || e); });
+  }
+  function nivelCaja(cid, uid, v) {
+    var q = v === '' ? rest('cc_caja_permisos?caja_id=eq.' + cid + '&user_id=eq.' + uid, { metodo: 'DELETE' })
+      : rest('cc_caja_permisos?on_conflict=caja_id,user_id', { metodo: 'POST', cuerpo: { caja_id: cid, user_id: uid, nivel: v }, prefer: 'resolution=merge-duplicates' });
+    q.then(function () { toast('Guardado'); }).catch(function (e) { toast(e.message || e); });
+  }
+  function saldoCaja(cid, v) {
+    var n = parseImporte(v); if (n == null || isNaN(n)) { toast('Importe no válido'); return; }
+    rest('cc_cajas?id=eq.' + cid, { metodo: 'PATCH', cuerpo: { saldo_inicial: n } }).then(function () {
+      C.cajas.forEach(function (c) { if (c.id === cid) c.saldo_inicial = n; });
+      toast('Saldo inicial guardado'); if (C.sol === 'caja') return refrescarDia();
+    }).catch(function (e) { toast(e.message || e); });
   }
   function volver() { C.dia = null; C.mem = null; cargarMes().then(pintar).catch(function (e) { toast(e.message || e); }); }
   function refrescarDia() { return cargarMes().then(pintar); }
@@ -434,8 +509,8 @@ var CC = (function () {
     if (nuevo) x = { fecha: C.dia, concepto: null, detalle: '', debe: 0, haber: 0 };
     var esIng = Number(x.debe) > 0, imp = esIng ? x.debe : x.haber;
     abrirHoja('<h2 class="vt">' + (nuevo ? 'Nuevo movimiento' : 'Editar movimiento') + CRUZ + '</h2>' +
-      '<div class="sub">Tipo</div><select id="ccTipo" style="width:100%"><option value="haber"' + (esIng ? '' : ' selected') + '>Egreso (Haber)</option><option value="debe"' + (esIng ? ' selected' : '') + '>Ingreso (Debe)</option></select>' +
-      '<div class="sub">Concepto</div><select id="ccCon" style="width:100%"><option value="">Sin código</option>' + C.conceptos.map(function (c) { return '<option value="' + c.codigo + '"' + (c.codigo === x.concepto ? ' selected' : '') + '>' + c.codigo + ' · ' + esc(c.nombre) + '</option>'; }).join('') + '</select>' +
+      '<div class="sub">Tipo</div><select id="ccTipo" style="width:100%"' + (x.traspaso_id ? ' disabled' : '') + '><option value="haber"' + (esIng ? '' : ' selected') + '>Egreso (Haber)</option><option value="debe"' + (esIng ? ' selected' : '') + '>Ingreso (Debe)</option></select>' +
+      '<div class="sub">Concepto</div><select id="ccCon" style="width:100%"' + (x.traspaso_id ? ' disabled' : '') + '><option value="">Sin código</option>' + C.conceptos.filter(function (c) { return !esTras(c) || c.codigo === x.concepto; }).map(function (c) { return '<option value="' + c.codigo + '"' + (c.codigo === x.concepto ? ' selected' : '') + '>' + c.codigo + ' · ' + esc(c.nombre) + '</option>'; }).join('') + '</select>' +
       '<div class="sub">Persona (opcional)</div><input id="ccPer" list="ccLP3" autocomplete="off" value="' + esc(x.persona_id ? nomPersona(x.persona_id) : '') + '" placeholder="Elegir o escribir" style="width:100%;box-sizing:border-box"><datalist id="ccLP3">' + C.personas.map(function (q) { return '<option value="' + esc(q.nombre) + '"></option>'; }).join('') + '</datalist>' +
       dato('ccDet', 'Detalle', x.detalle) + dato('ccImp', 'Importe ($)', imp ? imp : '', 'number', ' inputmode="decimal" step="0.01"') +
       '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="CC.guardarMov(\'' + (nuevo ? '' : id) + '\')">Guardar</button><button class="btn sec" onclick="cerrarHoja()">Cancelar</button>' +
@@ -443,18 +518,20 @@ var CC = (function () {
   }
   function guardarMov(id) {
     var imp = num('ccImp'); if (!(imp > 0)) { toast('Poné el importe'); return; }
-    var ing = vv('ccTipo') === 'debe', con = vv('ccCon');
+    var xo = C.movs.filter(function (m) { return m.id === id; })[0], tr = !!(xo && xo.traspaso_id);
+    var ing = tr ? Number(xo.debe) > 0 : vv('ccTipo') === 'debe', con = tr ? String(xo.concepto) : vv('ccCon');
     var cuerpo = { fecha: C.dia, concepto: con === '' ? null : Number(con), detalle: vv('ccDet'), debe: ing ? imp : 0, haber: ing ? 0 : imp, modificado: new Date().toISOString() };
     var p = altaPer(vv('ccPer')).then(function (pe) {
       cuerpo.persona_id = pe ? pe.id : null;
       if (id) return rest('cc_movimientos?id=eq.' + id, { metodo: 'PATCH', cuerpo: cuerpo });
-      cuerpo.orden = C.movs.filter(function (m) { return m.fecha === C.dia; }).reduce(function (a, m) { return Math.max(a, m.orden); }, 0) + 1;
+      cuerpo.orden = C.movs.filter(function (m) { return m.fecha === C.dia; }).reduce(function (a, m) { return Math.max(a, m.orden); }, 0) + 1; cuerpo.caja_id = C.caja.id;
       return rest('cc_movimientos', { metodo: 'POST', cuerpo: cuerpo });
     });
     p.then(function () { cerrarHoja(); toast('Guardado'); return refrescarDia(); }).catch(function (e) { toast(e.message || e); });
   }
   function borrarMov(id) {
-    if (!confirm('¿Sacar este movimiento de la caja?')) return;
+    var xm = C.movs.filter(function (m) { return m.id === id; })[0];
+    if (!confirm(xm && xm.traspaso_id ? 'Es un traspaso: se saca también de la otra caja. ¿Seguir?' : '¿Sacar este movimiento de la caja?')) return;
     rest('cc_movimientos?id=eq.' + id, { metodo: 'DELETE' }).then(function () { cerrarHoja(); toast('Movimiento sacado'); return refrescarDia(); }).catch(function (e) { toast(e.message || e); });
   }
 
@@ -1018,7 +1095,7 @@ var CC = (function () {
     }).catch(function (e) { if (w) w.close(); toast(e.message || e); });
   }
 
-  return { iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, mesIr: mesIr, vistaMes: vistaMes, nuevoDia: nuevoDia, irDia: irDia, verDia: verDia, volver: volver,
+  return { iniciar: iniciar, salir: salir, usuarios: usuarios, nivelCaja: nivelCaja, saldoCaja: saldoCaja, abrir: abrir, solapa: solapa, mesIr: mesIr, vistaMes: vistaMes, nuevoDia: nuevoDia, irDia: irDia, verDia: verDia, volver: volver,
            mov: mov, guardarMov: guardarMov, borrarMov: borrarMov, rendicion: rendicion, guardarRend: guardarRend,
            filtroCheq: filtroCheq, buscarCheq: buscarCheq, abrirFirm: abrirFirm, cheque: cheque, guardarCheque: guardarCheque, borrarCheque: borrarCheque,
            elegir: elegir, elegirTodos: elegirTodos, asignar: asignar, tipoOp: tipoOp, guardarOper: guardarOper, anularOper: anularOper, verOper: verOper,
