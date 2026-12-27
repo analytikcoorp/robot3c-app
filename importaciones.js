@@ -276,7 +276,7 @@ var IMP = (function () {
     if (!o.estado || o.estado.nombre !== 'En depósito fiscal') return null;
     if (!o.fecha_arribo) return { t: 'Sin fecha de arribo a depósito fiscal · no se puede calcular el rezago', col: '#d98a00' };
     var d = diasEnDeposito(o), lim = new Date(Date.parse(o.fecha_arribo) + 60 * 864e5).toISOString().slice(0, 10), base = 'Arribo ' + fecha(o.fecha_arribo) + ' · ' + d + ' días';
-    if (d >= 60) return { t: base + ' · <b style="color:#8E3B46">En rezago</b> desde el ' + fecha(lim) + ' (' + (d - 60) + ' d. de rezago)', col: '#475569' };
+    if (d >= 60) return { t: base + ' · <b style="color:var(--bad)">En rezago</b> desde el ' + fecha(lim) + ' (' + (d - 60) + ' d. de rezago)', col: '#475569' };
     if (d >= 50) return { t: base + ' · <b>Rezago en ' + (60 - d) + ' d.</b> (' + fecha(lim) + ')', col: '#d98a00' };
     return { t: base + ' · rezago el ' + fecha(lim) + ' (faltan ' + (60 - d) + ' d.)', col: '' };
   }
@@ -368,7 +368,7 @@ var IMP = (function () {
       rest('proveedores?select=id,nombre&limit=3000'), rest('traders?select=id,nombre&limit=1000'),
       rest('operaciones?select=id,op_numero,pedido:pedidos(proveedor:proveedores(nombre))&limit=5000')]).then(function (r) {
       var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;min-width:0;overflow-wrap:anywhere';
-      var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8', BOR = '#8E3B46';
+      var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8', BOR = 'var(--bad)';
       var sal = {}; (r[1] || []).forEach(function (x) { sal[x.id] = Number(x.saldo); });
       var nP = {}, nT = {}, opsD = {};
       (r[4] || []).forEach(function (x) { nP[x.id] = x.nombre; }); (r[5] || []).forEach(function (x) { nT[x.id] = x.nombre; });
@@ -485,7 +485,7 @@ var IMP = (function () {
       h += '<div style="background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;overflow:hidden;margin-bottom:10px">' +
         '<div style="background:#1E3A5F;color:#fff;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="letter-spacing:.04em;text-transform:uppercase">' + esc(nImp[ik] || 'Sin empresa') + '</b><span style="font-size:12px;opacity:.9;white-space:nowrap">Saldo final ' + fmt(T) + '</span></div>';
       gs.forEach(function (g) {
-        h += '<details style="border-top:1px solid var(--line,#d5deea)"><summary style="cursor:pointer;list-style:none;padding:9px 12px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="min-width:0;overflow-wrap:anywhere">' + esc(g.n || '') + ' <span class="ped-sub" style="margin:0 0 0 4px;font-weight:400">' + (g.trade ? 'trade' : 'proveedor') + '</span></b><b style="white-space:nowrap;color:' + (g.sf < -0.005 ? '#c0392b' : '#8E3B46') + '">' + fmt(g.sf) + ' ▾</b></div>' +
+        h += '<details style="border-top:1px solid var(--line,#d5deea)"><summary style="cursor:pointer;list-style:none;padding:9px 12px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="min-width:0;overflow-wrap:anywhere">' + esc(g.n || '') + ' <span class="ped-sub" style="margin:0 0 0 4px;font-weight:400">' + (g.trade ? 'trade' : 'proveedor') + '</span></b><b style="white-space:nowrap;color:' + (g.sf < -0.005 ? 'var(--bad)' : 'inherit') + '">' + fmt(g.sf) + ' ▾</b></div>' +
           (g.base ? '' : '<div style="margin-top:3px"><span style="font-size:11px;background:#fff3c4;color:#6b5200;border-radius:6px;padding:1px 6px">Sin saldo inicial cargado</span></div>') + '</summary>' +
           '<div style="padding:0 12px 10px;font-size:13px">' +
           fila('Saldo inicial ' + (g.base ? 'al ' + esc(fecha(g.desde)) : '(sin saldo inicial)'), '<b>' + fmt(g.si) + '</b>') +
@@ -502,7 +502,7 @@ var IMP = (function () {
             return '<div' + (b.o ? ' style="cursor:pointer" onclick="IMP.ficha(\'' + b.o.id + '\')"' : '') + '>' + fila(esc(fecha(b.c.fecha)) + ' · ' + opTxt(b.o) + (b.c.nota ? ' · ' + esc(b.c.nota) : ''), '(' + fmt(b.c.importe_usd) + ')') + '</div>';
           }).join('') : '<div class="ped-sub" style="margin:2px 0">Sin bajas en el período</div>') +
           tot('Subtotal bajas', '(' + fmt(g.tb) + ')') +
-          '<div style="display:flex;justify-content:space-between;margin-top:8px;padding:6px 8px;background:var(--bg,#eef2f8);border-radius:8px"><b>Saldo final al ' + esc(fecha(al)) + '</b><b style="color:#8E3B46">' + fmt(g.sf) + '</b></div></div></details>';
+          '<div style="display:flex;justify-content:space-between;margin-top:8px;padding:6px 8px;background:var(--bg,#eef2f8);border-radius:8px"><b>Saldo final al ' + esc(fecha(al)) + '</b><b>' + fmt(g.sf) + '</b></div></div></details>';
       });
       h += '</div>';
     });
@@ -537,7 +537,7 @@ var IMP = (function () {
       return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'No pude leer la carpeta'); return j; });
     }).then(function (j) {
       DJ.arch = (j.archivos || []).sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); }); DJ.cargando = false; ddjjPintar();
-    }).catch(function (e) { DJ.cargando = false; var d = $('ddjjLista'); if (d) d.innerHTML = '<div class="ped-sub" style="color:#8E3B46">' + esc(e.message || e) + '</div>'; });
+    }).catch(function (e) { DJ.cargando = false; var d = $('ddjjLista'); if (d) d.innerHTML = '<div class="ped-sub" style="color:var(--bad)">' + esc(e.message || e) + '</div>'; });
   }
   function ddjjAbrir(i) {
     var a = DJ.arch && DJ.arch[i]; if (!a) return;
@@ -580,7 +580,7 @@ var IMP = (function () {
       var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8';
       var lin = 'border-top:1px solid var(--line,#d5deea)';
       var bloque = function (rot, d, mal, ch) {
-        return '<div style="flex:1;min-width:0"><div class="ped-sub" style="margin:0">' + rot + '</div><div style="font-size:' + (ch ? 20 : 24) + 'px;font-weight:800;line-height:1.1;color:' + (mal && d.n ? '#8E3B46' : 'inherit') + '">' + d.n + '<span class="ped-sub" style="margin:0 0 0 5px;font-size:12px;font-weight:400">' + (ch ? 'op.' : (d.n === 1 ? 'operación' : 'operaciones')) + '</span></div>' +
+        return '<div style="flex:1;min-width:0"><div class="ped-sub" style="margin:0">' + rot + '</div><div style="font-size:' + (ch ? 20 : 24) + 'px;font-weight:800;line-height:1.1;color:' + 'inherit' + '">' + d.n + '<span class="ped-sub" style="margin:0 0 0 5px;font-size:12px;font-weight:400">' + (ch ? 'op.' : (d.n === 1 ? 'operación' : 'operaciones')) + '</span></div>' +
           (din ? '<div style="font-size:13px;font-weight:700;margin-top:2px">USD ' + fmt(d.v) + '</div>' : '') + '</div>';
       };
       var totalFila = function (rot, nSi, nNo, vSi, vNo) {
@@ -604,14 +604,14 @@ var IMP = (function () {
       var porOp = function (a, b) { return String(b.o.op_numero || '').localeCompare(String(a.o.op_numero || ''), 'es', { numeric: true }); };
       var lista = function (rot, g, mal) {
         g.l.sort(porOp);
-        return '<div style="' + lin + ';margin-top:8px;padding:8px 0 2px;cursor:pointer;display:flex;justify-content:space-between;font-weight:700;color:' + (mal && g.n ? '#8E3B46' : 'inherit') + '" onclick="IMP.bcraSub(this)"><span>' + rot + ' · ' + g.n + '</span><span class="bcraFl" style="font-size:12px">▾</span></div>' +
+        return '<div style="' + lin + ';margin-top:8px;padding:8px 0 2px;cursor:pointer;display:flex;justify-content:space-between;font-weight:700;color:' + 'inherit' + '" onclick="IMP.bcraSub(this)"><span>' + rot + ' · ' + g.n + '</span><span class="bcraFl" style="font-size:12px">▾</span></div>' +
           '<div style="display:none">' + (g.l.length ? g.l.map(fila).join('') : '<div class="ped-sub">Sin operaciones</div>') + '</div>';
       };
       var listaGr = function (rot, g, mal) {
         var G = {}, ord = [];
         g.l.forEach(function (x) { var k = (x.cp.t ? 't|' : 'p|') + (x.cp.n || 'Sin proveedor'); if (!G[k]) { G[k] = { n: x.cp.n || 'Sin proveedor', t: x.cp.t, l: [], v: 0, c: 0 }; ord.push(k); } G[k].l.push(x); G[k].v += x.v; G[k].c += (x.b ? x.b.canc : 0); });
         ord.sort(function (a, b) { return G[b].v - G[a].v; });
-        return '<div style="' + lin + ';margin-top:8px;padding:8px 0 2px;cursor:pointer;display:flex;justify-content:space-between;font-weight:700" onclick="IMP.bcraSub(this)"><span style="color:' + (mal && g.n ? '#8E3B46' : 'inherit') + '">' + rot + ' · ' + g.n + '</span><span class="bcraFl" style="font-size:12px">▾</span></div>' +
+        return '<div style="' + lin + ';margin-top:8px;padding:8px 0 2px;cursor:pointer;display:flex;justify-content:space-between;font-weight:700" onclick="IMP.bcraSub(this)"><span style="color:' + 'inherit' + '">' + rot + ' · ' + g.n + '</span><span class="bcraFl" style="font-size:12px">▾</span></div>' +
           '<div style="display:none">' + (ord.length ? ord.map(function (k) {
             var q = G[k], rs = q.v - q.c, est = q.c <= 0.005 ? 'sin cancelaciones' : (rs <= 0.01 ? 'canceladas por completo' : 'canceladas USD ' + fmt(q.c) + ' · resta USD ' + fmt(rs));
             q.l.sort(porOp);
@@ -660,13 +660,13 @@ var IMP = (function () {
         T.pend += sd; T.apl += Number(x.aplicado); T.ini += Number(x.saldo_inicial);
       });
       orden.sort(function (a, b) { return pv[b].pend - pv[a].pend; });
-      var bloque = function (rot, v, mal) { return '<div style="flex:1;min-width:0"><div class="ped-sub" style="margin:0">' + rot + '</div><div style="font-size:19px;font-weight:800;line-height:1.2;color:' + (mal && v > 0.005 ? '#8E3B46' : 'inherit') + '">' + fmt(v) + '</div></div>'; };
+      var bloque = function (rot, v, mal) { return '<div style="flex:1;min-width:0"><div class="ped-sub" style="margin:0">' + rot + '</div><div style="font-size:19px;font-weight:800;line-height:1.2;color:' + 'inherit' + '">' + fmt(v) + '</div></div>'; };
       var h = cab + '<div style="' + tit + ';margin:8px 0 6px">Pendiente de ingresar al MULC · total (USD)</div>' +
         '<div style="' + rec + ';display:flex;gap:12px">' + bloque('Pendiente', T.pend, true) + '<div style="width:1px;background:var(--line,#d5deea)"></div>' + bloque('Pagos aplicados', T.apl, false) + '</div>' +
         '<div class="ped-sub" style="margin:4px 2px 0">' + T.n + ' despachos con saldo · ' + orden.filter(function (k) { return pv[k].pend > 0.005; }).length + ' proveedores con saldo · saldo al cargarlo ' + fmt(T.ini) + '</div>' +
         '<div style="' + tit + ';margin:14px 0 6px">Por trade / proveedor</div>';
       h += orden.map(function (k) {
-        var g = pv[k], st = g.pend <= 0.005 ? ['Pagado', 'var(--ok,#2e9e5b)'] : (g.apl > 0 ? ['Parcial', '#d98a00'] : ['Pendiente', '#8E3B46']);
+        var g = pv[k], st = g.pend <= 0.005 ? ['Pagado', 'var(--ok,#2e9e5b)'] : (g.apl > 0 ? ['Parcial', '#d98a00'] : ['Pendiente', 'var(--bad)']);
         var ls = g.l.slice().sort(function (a, b) { return String(a.fecha_oficializacion).localeCompare(String(b.fecha_oficializacion)); });
         return '<div style="' + rec + ';margin-bottom:8px"><details><summary style="cursor:pointer;list-style:none"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b style="font-size:15px">' + esc(g.n) + '</b>' +
           '<b style="white-space:nowrap">' + fmt(g.pend) + '</b></div>' +
@@ -736,7 +736,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       '<div class="ped-sub" style="margin:2px 0 0">' + esc(x.prov) + '</div>' +
       '<div class="ped-sub" style="margin:2px 0 0">ETD <b>' + fecha(o.etd) + '</b> · ETA <b>' + fecha(o.eta) + '</b></div>' +
       (rz ? '<div class="ped-sub" style="margin:4px 0 0' + (rz.col ? ';color:' + rz.col : '') + '">' + rz.t + '</div>' : (o.fecha_arribo ? '<div class="ped-sub" style="margin:4px 0 0">Arribo a depósito ' + fecha(o.fecha_arribo) + '</div>' : '')) +
-      (din ? '<div class="ped-sub" style="margin:4px 0 0">Saldo proveedor <b style="color:' + (x.sp > 0.01 ? '#8E3B46' : 'inherit') + '">' + fmt(x.sp) + '</b> · Saldo impuestos <b style="color:' + (x.si > 0.01 ? '#8E3B46' : 'inherit') + '">' + fmt(x.si) + '</b></div>' : '') +
+      (din ? '<div class="ped-sub" style="margin:4px 0 0">Saldo proveedor <b style="color:' + 'inherit' + '">' + fmt(x.sp) + '</b> · Saldo impuestos <b style="color:' + 'inherit' + '">' + fmt(x.si) + '</b></div>' : '') +
       dashRetiro(x.ret, din) + (extra || '') +
       '</div></div>';
   }
@@ -771,7 +771,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       var rot = function (k) { return ROT[norm(k)] || k; };
       var tot = { n: 0, prov: 0, imp: 0, fob: 0 }; orden.forEach(function (k) { tot.n += cats[k].ops.length; tot.prov += cats[k].prov; tot.imp += cats[k].imp; tot.fob += cats[k].fob; });
       var cuadro = function (ix, nom, n, pv, im, tot) {
-        var col = function (v) { return v > 0.01 ? '#8E3B46' : 'inherit'; };
+        var col = function (v) { return 'inherit'; };
         return '<div' + (tot ? '' : ' onclick="IMP.dashIr(' + ix + ')"') + ' style="' + (tot ? 'grid-column:1/-1;background:var(--card-2,#f3f8ff);' : 'cursor:pointer;background:var(--card,#fff);') + 'border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;min-width:0">' +
           '<div style="font-size:12px;font-weight:700;color:#5b7fa8;overflow-wrap:anywhere">' + esc(nom) + '</div>' +
           '<div style="font-size:26px;font-weight:800;line-height:1.1;margin:2px 0 6px">' + n + '<span class="ped-sub" style="margin:0 0 0 6px;font-size:12px;font-weight:400">' + (n === 1 ? 'operación' : 'operaciones') + '</span></div>' +
@@ -787,7 +787,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
         bloquePz = '<div style="' + tit + ';margin:8px 0 6px">Órdenes de pedido</div>' +
           '<div style="' + rec + ';margin-top:0"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span style="font-size:26px;font-weight:800;line-height:1.1">' + ORD.length +
           '<span class="ped-sub" style="margin:0 0 0 6px;font-size:12px;font-weight:400">' + (ORD.length === 1 ? 'pendiente de aprobar' : 'pendientes de aprobar') + '</span></span>' +
-          (din ? '<b style="color:#8E3B46;font-size:13px;white-space:nowrap">USD ' + fmt(totO) + '</b>' : '') + '</div>' +
+          (din ? '<b style="font-size:13px;white-space:nowrap">USD ' + fmt(totO) + '</b>' : '') + '</div>' +
           ORD.map(function (o) {
             var prod = (o.items || []).map(function (i) { return i.detalle; }).filter(Boolean)[0] || '';
             return '<div onclick="IMP.dashOrd(\'' + o.id + '\')" style="cursor:pointer;display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line,#d5deea);margin-top:8px;padding-top:8px;font-size:13px">' +
@@ -825,7 +825,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     if (r.queda <= 0.01) return '<div class="ped-sub" style="margin:4px 0 0">Mercadería: <b style="color:var(--ok,#2e9e5b)">todo despachado</b> en ' + nd +
       (din ? ' · ' + fmt(r.desp) + ' de ' + fmt(r.tot) + ' USD' : '') + (r.excede ? ' · <b style="color:#d98a00">los despachos superan el total de la operación</b>' : '') + '</div>';
     return '<div class="ped-sub" style="margin:4px 0 0">Mercadería: despachado ' + (din ? fmt(r.desp) + ' de ' + fmt(r.tot) + ' USD ' : (100 - r.pct) + '% ') + 'en ' + nd +
-      ' · queda por retirar <b style="color:#8E3B46">' + (din ? fmt(r.queda) + ' USD (' + r.pct + '%)' : r.pct + '%') + '</b>' +
+      ' · queda por retirar <b>' + (din ? fmt(r.queda) + ' USD (' + r.pct + '%)' : r.pct + '%') + '</b>' +
       (r.uTot > 0 ? ' · ≈' + un(r.u) + ' de ' + un(r.uTot) + ' u.' : '') + '</div>';
   }
   function pintar(soloLista) {
@@ -2228,7 +2228,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var ed = can('fact.cargar'), td = 0, tu = 0, tpe = 0, tsal = 0, filas = '';
     var GR = 'display:grid;grid-template-columns:minmax(0,1fr) 92px 78px;gap:6px;align-items:center;padding:7px 0;border-top:1px solid var(--line,#d5deea)';
     var SUB = 'font-size:12px;color:#5b7fa8', NUM = 'text-align:right;font-variant-numeric:tabular-nums;font-size:13px';
-    var cel = function (u, a, sal, malo) { return '<div style="' + NUM + '">' + u + '<br><span style="' + SUB + '">' + a + '</span></div><div style="' + NUM + ';' + (malo ? 'color:#8E3B46;font-weight:700' : 'color:#5b7fa8') + '">' + sal + '</div>'; };
+    var cel = function (u, a, sal, malo) { return '<div style="' + NUM + '">' + u + '<br><span style="' + SUB + '">' + a + '</span></div><div style="' + NUM + ';' + (malo ? 'font-weight:700' : '') + '">' + sal + '</div>'; };
     var tg = function (cl, txt, js) { return '<button style="border:0;background:none;padding:0;font:inherit;font-size:12px;color:#5b7fa8;cursor:pointer;text-align:left" onclick="' + js + '">' + txt + '</button>'; };
     NACST.debe = {}; NACST.op = o.id;
     NAC.forEach(function (g) {
@@ -2275,7 +2275,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var kp = 'flex:1;min-width:0;background:var(--card-2,#f3f8ff);border:1px solid var(--line,#d5deea);border-radius:10px;padding:8px 10px';
     h += '<div style="' + rec + '"><div style="' + tit + '">Obligaciones para nacionalizar</div>' +
       '<div style="display:flex;gap:8px;margin-bottom:8px"><div style="' + kp + '"><div style="' + SUB + '">Total U$S</div><div style="font-size:18px;font-weight:800">' + fmt(td) + '</div><div style="' + SUB + '">' + (tu ? '$ ' + fmtP(tu) : '') + '</div></div>' +
-      '<div style="' + kp + '"><div style="' + SUB + '">Saldo U$S</div><div style="font-size:18px;font-weight:800;color:' + (tsal > 0.01 ? '#8E3B46' : '#2e9d5b') + '">' + fmt(tsal) + '</div></div></div>' +
+      '<div style="' + kp + '"><div style="' + SUB + '">Saldo U$S</div><div style="font-size:18px;font-weight:800;color:' + (tsal > 0.01 ? 'inherit' : '#2e9d5b') + '">' + fmt(tsal) + '</div></div></div>' +
       '<div style="display:grid;grid-template-columns:minmax(0,1fr) 92px 78px;gap:6px;font-size:12px;color:#5b7fa8;padding-bottom:4px"><span>Concepto</span><span style="text-align:right">U$S / $</span><span style="text-align:right">Saldo</span></div>' +
       filas + '</div>';
     $('hoja').innerHTML = h;
@@ -2667,7 +2667,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
         (dc.desp ? '<div class="ped-sub" style="margin:1px 0 0">Despacho <b>' + esc(dc.desp) + '</b></div>' : '') +
         (dc.resto ? '<div class="ped-sub" style="margin:1px 0 0">' + esc(dc.resto) + '</div>' : '') +
         '<div class="ped-sub" style="margin:1px 0 0;cursor:pointer" onclick="IMP.ficha(\'' + f.operacion_id + '\')">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : 'Sin OP') + (p.producto ? ' · ' + esc(p.producto) : '') + ' · ' + esc(PVG[f.grupo] || f.grupo || '') +
-        ' · <b style="color:' + (f.pagado ? 'var(--ok,#2e9e5b)' : '#8E3B46') + '">' + (f.pagado ? 'Pagada' + (f.fecha_pago ? ' ' + esc(fecha(f.fecha_pago)) : '') : 'Pendiente') + '</b></div>' +
+        ' · <b style="color:' + (f.pagado ? 'var(--ok,#2e9e5b)' : 'var(--bad)') + '">' + (f.pagado ? 'Pagada' + (f.fecha_pago ? ' ' + esc(fecha(f.fecha_pago)) : '') : 'Pendiente') + '</b></div>' +
         (ord ? '<div class="ped-sub" style="margin:1px 0 0"><a href="#" style="color:#1E3A5F;font-weight:700" onclick="IMP.provOrdenPdf(\'' + ord.id + '\');return false">Orden de pago N° ' + pdfNum(ord.numero) + ' · ver PDF</a></div>' : '') + '</div>' +
         (f.pagado && ed ? '<button class="chip" style="flex:none;align-self:center;padding:3px 10px" onclick="IMP.provPago(\'' + f.id + '\')">Modificar</button>' : '') + '</div>';
     }).join('') + (l.length > 200 ? '<div class="ped-sub" style="padding:8px 0">Mostrando 200 de ' + l.length + '. Afiná la búsqueda.</div>' : '') + (l.length ? '' : '<div class="vacio">No hay facturas con ese filtro.</div>');
@@ -3594,7 +3594,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
   function mulcEstado(x) {
     var s = Number(x.saldo), a = Number(x.aplicado);
     if (s <= 0.005) return ['Pagado', 'var(--ok,#2e9e5b)'];
-    return a > 0 ? ['Parcial', '#d98a00'] : ['Pendiente', '#8E3B46'];
+    return a > 0 ? ['Parcial', '#d98a00'] : ['Pendiente', 'var(--bad)'];
   }
   // dentro de cada trade/proveedor, los despachos se separan por empresa (importadora de la operación) con su subtotal
   function mulcPorEmpresa(g, empDe) {
