@@ -99,12 +99,20 @@ var CC = (function () {
       .catch(function (e) { s.innerHTML = '<div class="vacio">' + esc(e.message === 'sin_sesion' ? 'Cerrá sesión y volvé a entrar para conectar la caja.' : e.message) + '</div>'; });
   }
   function solapas() {
-    var t = C.cajas.map(function (c) { return ['c:' + c.codigo, c.nombre]; });
-    if (C.permG) t.push(['cheq', 'Cheques de terceros']);
-    var act = C.sol === 'cheq' ? 'cheq' : (C.caja ? 'c:' + C.caja.codigo : '');
-    return '<div style="display:flex;gap:6px;margin:0 0 10px;overflow-x:auto">' + t.map(function (k) {
-      return '<button class="chip' + (k[0] === act ? ' act' : '') + '" style="padding:6px 14px;font-size:14px;text-transform:none;white-space:nowrap" onclick="CC.solapa(\'' + k[0] + '\')">' + esc(k[1]) + '</button>'; }).join('') +
-      (C.permG && C.permG.admin ? '<button class="chip" style="padding:6px 14px;font-size:14px;text-transform:none;white-space:nowrap;margin-left:auto" onclick="CC.usuarios()">Cajas y usuarios</button>' : '') + '</div>';
+    var enCaja = C.sol !== 'cheq', adm = !!(C.permG && C.permG.admin);
+    var ops = (enCaja ? '' : '<option value="" selected disabled>Cajas</option>') + C.cajas.map(function (c) {
+      return '<option value="' + esc(c.codigo) + '"' + (enCaja && C.caja && C.caja.codigo === c.codigo ? ' selected' : '') + '>' + esc(c.nombre) + '</option>'; }).join('') +
+      (adm ? '<option value="__usr">Cajas y usuarios…</option>' : '');
+    var h = '<div style="display:flex;gap:6px;margin:0 0 10px;align-items:center">';
+    if (C.cajas.length) h += '<div class="chip' + (enCaja ? ' act' : '') + '" style="position:relative;padding:0;font-size:14px;text-transform:none;flex:1;min-width:0;max-width:240px">' +
+      '<select aria-label="Elegir caja" onchange="CC.elegirCaja(this.value)" style="-webkit-appearance:none;appearance:none;width:100%;border:0;background:transparent;color:inherit;font:inherit;font-weight:inherit;padding:8px 32px 8px 16px;height:auto;box-shadow:none;text-overflow:ellipsis">' + ops + '</select>' +
+      '<span style="position:absolute;right:10px;top:50%;transform:translateY(-50%);pointer-events:none;line-height:0">' + IC.abajo + '</span></div>';
+    if (C.permG) h += '<button class="chip' + (!enCaja ? ' act' : '') + '" style="padding:8px 16px;font-size:14px;text-transform:none;white-space:nowrap" onclick="CC.solapa(\'cheq\')">Cheques de terceros</button>';
+    return h + '</div>';
+  }
+  function elegirCaja(cod) {
+    if (cod === '__usr') { pintar(); usuarios(); return; }
+    solapa('c:' + cod);
   }
   function solapa(k) {
     if (k.indexOf('c:') === 0) { C.sol = 'caja'; C.caja = C.cajas.filter(function (c) { return 'c:' + c.codigo === k; })[0] || C.caja; }
@@ -1105,7 +1113,7 @@ var CC = (function () {
     }).catch(function (e) { if (w) w.close(); toast(e.message || e); });
   }
 
-  return { iniciar: iniciar, salir: salir, usuarios: usuarios, nivelCaja: nivelCaja, saldoCaja: saldoCaja, abrir: abrir, solapa: solapa, mesIr: mesIr, vistaMes: vistaMes, nuevoDia: nuevoDia, irDia: irDia, verDia: verDia, volver: volver,
+  return { iniciar: iniciar, salir: salir, elegirCaja: elegirCaja, usuarios: usuarios, nivelCaja: nivelCaja, saldoCaja: saldoCaja, abrir: abrir, solapa: solapa, mesIr: mesIr, vistaMes: vistaMes, nuevoDia: nuevoDia, irDia: irDia, verDia: verDia, volver: volver,
            mov: mov, guardarMov: guardarMov, borrarMov: borrarMov, rendicion: rendicion, guardarRend: guardarRend,
            filtroCheq: filtroCheq, buscarCheq: buscarCheq, abrirFirm: abrirFirm, cheque: cheque, guardarCheque: guardarCheque, borrarCheque: borrarCheque,
            elegir: elegir, elegirTodos: elegirTodos, asignar: asignar, tipoOp: tipoOp, guardarOper: guardarOper, anularOper: anularOper, verOper: verOper,
