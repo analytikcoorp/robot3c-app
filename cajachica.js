@@ -108,9 +108,9 @@ var CC = (function () {
       '<select aria-label="Elegir caja" onchange="CC.elegirCaja(this.value)" style="-webkit-appearance:none;appearance:none;width:100%;border:0;background:transparent;color:inherit;font:inherit;font-weight:inherit;padding:8px 32px 8px 16px;height:auto;box-shadow:none;text-overflow:ellipsis">' + ops + '</select>' +
       '<span style="position:absolute;right:10px;top:50%;transform:translateY(-50%);pointer-events:none;line-height:0">' + IC.abajo + '</span></div>';
     if (C.permG) h += '<button class="chip' + (!enCaja ? ' act' : '') + '" style="padding:8px 16px;font-size:14px;text-transform:none;white-space:nowrap" onclick="CC.solapa(\'cheq\')">Cheques de terceros</button>';
-    if (enCaja && C.perm.eliminar) h += '<button type="button" class="btn sec" aria-label="Eliminar esta caja" title="Eliminar esta caja" onclick="CC.eliminarCaja(\'' + C.caja.id + '\')" style="flex:none;width:44px;height:40px;padding:0;margin-left:auto;display:inline-flex;align-items:center;justify-content:center;color:#e5484d"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>';
     return h + '</div>';
   }
+  function btnEliminar() { return !C.perm.eliminar ? '' : '<button type="button" class="btn sec" aria-label="Eliminar esta caja" title="Eliminar esta caja" onclick="CC.eliminarCaja(\'' + C.caja.id + '\')" style="flex:none;width:44px;height:40px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:#e5484d"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>'; }
   function elegirCaja(cod) {
     solapa('c:' + cod);
   }
@@ -153,7 +153,7 @@ var CC = (function () {
     var pct = egr > 0 ? Math.max(0, Math.min(100, Math.round(ing / egr * 100))) : 100;
     var h = solapas() +
       '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><button class="chip" onclick="CC.mesIr(-1)">◀</button>' +
-      '<div style="flex:1;text-align:center;font-weight:700">' + esc(nombreMes(C.mes)) + '</div><button class="chip" onclick="CC.mesIr(1)">▶</button></div>' +
+      '<div style="flex:1;text-align:center;font-weight:700">' + esc(nombreMes(C.mes)) + '</div><button class="chip" onclick="CC.mesIr(1)">▶</button>' + btnEliminar() + '</div>' +
       '<div class="pedido"><div style="display:flex;justify-content:space-between;align-items:flex-end;gap:8px">' +
       '<div><div class="ped-sub" style="margin:0">Saldo final</div><div style="font-weight:800;font-size:22px' + (fin < 0 ? ';color:#e5484d' : '') + '">$ ' + fmt0(fin) + '</div></div>' +
       '<div class="ped-sub" style="margin:0;text-align:right">Inicio $ ' + fmt0(C.base) + '</div></div>' +
