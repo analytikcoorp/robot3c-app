@@ -79,7 +79,7 @@ var CC = (function () {
     var adm = !!(C.permG && C.permG.admin);
     if (C.sol === 'cheq') { C.perm = C.permG || { admin: false, cargar: false }; return; }
     var n = C.caja ? (adm ? 'modificar' : C.niv[C.caja.id]) : null;
-    C.perm = { admin: adm, cargar: n === 'modificar', nivel: n, eliminar: !!C.caja && !C.caja.recibe_rendiciones && (adm || (n === 'modificar' && !!(C.pel && C.pel[C.caja.id]))) };
+    C.perm = { admin: adm, cargar: n === 'modificar', nivel: n, eliminar: !!C.caja && (adm || (!C.caja.recibe_rendiciones && n === 'modificar' && !!(C.pel && C.pel[C.caja.id]))) };
   }
   function salir() { C.ok = false; C.conceptos = []; C.caja = null; C.cajas = []; C.mem = null; C.permG = null; var b = $('tCaja'); if (b) b.hidden = true; }
 
@@ -522,6 +522,7 @@ var CC = (function () {
   /** "Eliminar" saca la caja de la vista de todos pero conserva sus movimientos; un administrador puede restaurarla. */
   function eliminarCaja(cid) {
     var c = C.cajas.filter(function (x) { return x.id === cid; })[0];
+    if (c && c.recibe_rendiciones) { alert('«' + c.nombre + '» recibe las rendiciones de los locales (la carga de las 00:00) y no se puede eliminar.'); return; }
     if (!confirm('¿Eliminar «' + (c ? c.nombre : 'la caja') + '»? Deja de verse para todos. Sus movimientos se conservan y un administrador puede restaurarla.')) return;
     rest('rpc/cc_eliminar_caja', { metodo: 'POST', cuerpo: { p: cid } }).then(function () {
       C.cajas = C.cajas.filter(function (x) { return x.id !== cid; });
