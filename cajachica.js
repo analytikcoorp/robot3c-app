@@ -153,7 +153,7 @@ var CC = (function () {
     var pct = egr > 0 ? Math.max(0, Math.min(100, Math.round(ing / egr * 100))) : 100;
     var h = solapas() +
       '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><button class="chip" onclick="CC.mesIr(-1)">◀</button>' +
-      '<div style="flex:1;text-align:center;font-weight:700">' + esc(nombreMes(C.mes)) + '</div><button class="chip" onclick="CC.mesIr(1)">▶</button>' + btnEliminar() + '</div>' +
+      '<div style="flex:1;text-align:center;font-weight:700">' + esc(nombreMes(C.mes)) + '</div><button class="chip" onclick="CC.mesIr(1)">▶</button></div>' +
       '<div class="pedido"><div style="display:flex;justify-content:space-between;align-items:flex-end;gap:8px">' +
       '<div><div class="ped-sub" style="margin:0">Saldo final</div><div style="font-weight:800;font-size:22px' + (fin < 0 ? ';color:#e5484d' : '') + '">$ ' + fmt0(fin) + '</div></div>' +
       '<div class="ped-sub" style="margin:0;text-align:right">Inicio $ ' + fmt0(C.base) + '</div></div>' +
