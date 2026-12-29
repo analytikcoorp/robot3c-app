@@ -2576,7 +2576,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
         y += 10; t(M, y, 'UNIDADES A RETIRAR', true, 11, 60); y += 6; d.setDrawColor(200, 208, 220); d.setLineWidth(0.5); d.line(M, y, W - M, y); y += 16;
         t(M, y, 'Producto', true, 9.5, 90); t(M + 280, y, 'Código', true, 9.5, 90); t(W - M, y, 'Unidades', true, 9.5, 90, { align: 'right' }); y += 6; d.line(M, y, W - M, y); y += 15;
         lineas.forEach(function (x) { t(M, y, x.g.etq, false, 11); t(M + 280, y, x.g.cod || '', false, 9.5, 90); t(W - M, y, fmt0(x.c), true, 11, null, { align: 'right' }); y += 18; });
-        d.setDrawColor(30, 58, 95); d.setLineWidth(1); d.line(M, y, W - M, y); y += 18; t(M, y, 'TOTAL', true, 12); t(W - M, y, fmt0(l.tot) + ' unidades', true, 12, null, { align: 'right' });
+        d.setDrawColor(30, 58, 95); d.setLineWidth(1); d.line(M, y, W - M, y); y += 18; t(M, y, 'TOTAL', true, 12); t(W - M, y, fmt0(l.tot) + (l.tot === 1 ? ' unidad' : ' unidades'), true, 12, null, { align: 'right' });
         t(M, 820, 'Solicitamos que el despacho se oficialice con estas cantidades.', false, 8, 120);
         return d.output('blob');
       })
@@ -2586,7 +2586,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       })
       .then(function (ruta) {
         var nom = 'Retiro ' + n + ' - ' + ref + '.pdf';
-        var cuerpo = 'Les enviamos el detalle del retiro ' + n + ' de la operación ' + ref + (p.producto ? ' (' + p.producto + ')' : '') + ':\n\n' + lineas.map(function (x) { return '- ' + x.g.etq + ': ' + fmt0(x.c) + ' unidades'; }).join('\n') + '\n\nTotal: ' + fmt0(l.tot) + ' unidades. Adjuntamos el detalle en PDF.\nSolicitamos que el despacho se oficialice con estas cantidades.';
+        var cuerpo = 'Les enviamos el detalle del retiro ' + n + ' de la operación ' + ref + (p.producto ? ' (' + p.producto + ')' : '') + ':\n\n' + lineas.map(function (x) { return '- ' + x.g.etq + ': ' + fmt0(x.c) + (x.c === 1 ? ' unidad' : ' unidades'); }).join('\n') + '\n\nTotal: ' + fmt0(l.tot) + (l.tot === 1 ? ' unidad' : ' unidades') + '. Adjuntamos el detalle en PDF.\nSolicitamos que el despacho se oficialice con estas cantidades.';
         return rest('retiros?id=eq.' + rid, { metodo: 'PATCH', cuerpo: { pdf_path: ruta } })
           .then(function () { return rest('mails_despachante', { metodo: 'POST', devolver: true, cuerpo: { operacion_id: op, ruta: ruta, nombre: nom, tipo: 'retiro', asunto: 'Retiro ' + n + ' - ' + ref + (prov ? ' - ' + prov : ''), cuerpo: cuerpo, retiro_id: rid, solicitado_por: uid } }); })
           .then(function (m) { mailOk = true; return rest('retiros?id=eq.' + rid, { metodo: 'PATCH', cuerpo: { mail_id: m[0].id } }); });
