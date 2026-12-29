@@ -3475,7 +3475,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       '<div id="cjIng">' + dato('cjArs', 'Pesos enviados (ARS), si corresponde', x.importe_ars, 'number') + dato('cjTc', 'Tipo de cambio (se calcula si dejás vacío)', x.tipo_cambio, 'number') + '</div>' +
       '<div id="cjEgr"><div class="sub">Operación</div><div id="cjOpSel"></div><input id="cjOpQ" type="search" autocomplete="off" placeholder="Escribí número, producto o código…" oninput="IMP.cajaOpBuscar()" style="width:100%"><div id="cjOpLista"></div>' +
       (!x.pago_id ? '<div id="cjPg" style="margin-top:8px"><label id="cjTradeLb" style="display:flex;align-items:center;gap:8px;font-size:14px"><input type="checkbox" id="cjTrade" style="width:18px;height:18px" onchange="IMP.cajaTrade()"> <span id="cjTradeTx">Envío a la trade: solo afecta el saldo, no se registra como pago de la operación</span></label>' +
-        '<div id="cjPgBox" style="margin-top:6px"><label style="display:flex;align-items:center;gap:8px;font-size:14px"><input type="checkbox" id="cjPgOn" style="width:18px;height:18px" checked> Registrar también como pago al proveedor de esa operación</label>' +
+        '<div id="cjPgBox" style="margin-top:6px"><label style="display:flex;align-items:center;gap:8px;font-size:14px"><input type="checkbox" id="cjPgOn" style="width:18px;height:18px"' + (nuevo ? ' checked' : '') + '> Registrar también como pago al proveedor de esa operación</label>' +
         '<div class="sub">Tipo de pago</div><select id="cjPgCon" style="width:100%"><option>Seña</option><option>Pago</option><option>Saldo</option></select></div></div>'
         : '<div class="ped-sub" style="margin:8px 0 0">Vinculado a un pago de la operación: si cambiás la fecha o el importe, se actualiza también el pago.</div>') + '</div>' +
       '<div class="acciones" style="margin-top:14px"><button class="btn" onclick="IMP.cajaGuardar(\'' + (nuevo ? '' : id) + '\')">Guardar</button><button class="btn sec" onclick="cerrarHoja()">Cancelar</button>' +
@@ -3606,6 +3606,11 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     if (id) {
       var x = CJ.movs.filter(function (k) { return k.id === id; })[0];
       q = rest('caja_movimientos?id=eq.' + id, { metodo: 'PATCH', cuerpo: c });
+      if (x && !x.pago_id && ti === 'egreso' && opId && $('cjPgOn') && $('cjPgOn').checked && !($('cjTrade') && $('cjTrade').checked)) {
+        var uid2 = ses && ses.uid;
+        q = q.then(function () { return rest('pagos_operacion', { metodo: 'POST', devolver: true, cuerpo: { operacion_id: opId, fecha: c.fecha, concepto: $('cjPgCon').value, monto: Math.abs(imp), moneda: 'USD', comentario: 'Registrado desde Caja', creado_por: uid2 } }); })
+          .then(function (r) { return rest('caja_movimientos?id=eq.' + id, { metodo: 'PATCH', cuerpo: { pago_id: r[0].id } }); });
+      }
       if (x && x.pago_id && ti === 'egreso' && (c.fecha !== x.fecha || Math.abs(imp) !== Math.abs(Number(x.importe))))
         q = q.then(function () { return rest('pagos_operacion?id=eq.' + x.pago_id, { metodo: 'PATCH', cuerpo: { fecha: c.fecha, monto: Math.abs(imp) } }); });
     } else {
