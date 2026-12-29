@@ -13,6 +13,7 @@
  *   FACTURAS_URL     https://grxseblrkyrholsrqxbq.supabase.co/functions/v1/facturas-mail
  *   UNIDAD_ID        0AJ0uNIIhM-mUUk9PVA   (unidad compartida Importaciones)
  *   QUERY_FACTURAS   (opcional) búsqueda de Gmail, ver abajo
+ *   RETIRO_PRUEBA_A  (opcional, para probar) si existe, los mails de retiro salen SOLO a esa dirección y con [PRUEBA] en el asunto; borrarla para enviar al despachante
  *
  * Requisito: brandingcomex@gmail.com tiene que ser miembro de la unidad compartida Importaciones.
  * Después correr una vez instalarTriggerFacturas() y autorizar. Corre cada 15 minutos.
@@ -336,7 +337,7 @@ function saludoDesp_() {
 }
 function enviarFacturasDespachante() {
   if (!prop_('MAIL_DESP_URL')) return;
-  var r = llamarDesp_({ accion: 'pendientes' });
+  var r = llamarDesp_({ accion: 'pendientes', tipos: ['factura', 'retiro'] });
   (r.mails || []).forEach(function (m) {
     try {
       if (!m.para || !m.para.length || !m.url) { llamarDesp_({ accion: 'listo', id: m.id, error: !m.url ? 'No se encontró el archivo' : 'La operación no tiene despachante con envío activo' }); return; }
@@ -344,6 +345,15 @@ function enviarFacturasDespachante() {
       var ref = (m.op_numero ? 'OP ' + m.op_numero : (m.codigo_interno || 'operación')) + (m.proveedor ? ' - ' + m.proveedor : '');
       var opciones = { attachments: [blob], name: 'Branding Comex' };
       if (m.copia && m.copia.length) opciones.cc = m.copia.join(',');
+      if (m.tipo === 'retiro') {
+        // PRUEBA: si existe la propiedad RETIRO_PRUEBA_A, el mail sale solo a esa dirección (sin copia) y con [PRUEBA] en el asunto.
+        var prueba = prop_('RETIRO_PRUEBA_A');
+        if (prueba) { delete opciones.cc; }
+        GmailApp.sendEmail(prueba ? prueba : m.para.join(','), (prueba ? '[PRUEBA] ' : '') + (m.asunto || ('Retiro - ' + ref)),
+          saludoDesp_() + ',\n\n' + (m.cuerpo || ('Les enviamos el detalle de lo que se va a retirar de la operación ' + ref + '.')) + '\n\nGracias.\nSaludos', opciones);
+        llamarDesp_({ accion: 'listo', id: m.id });
+        return;
+      }
       GmailApp.sendEmail(m.para.join(','), 'Factura - ' + ref,
         saludoDesp_() + ',\n\nLes envío la factura de la operación ' + ref + (m.producto ? ' (' + m.producto + ')' : '') + '.\nAdjunto el comprobante.' +
         (m.op_numero ? '' : '\n\nLa operación aún no tiene número asignado: les pedimos que nos asignen el número de operación y nos lo confirmen por este medio.') +

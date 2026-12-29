@@ -2289,7 +2289,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
 
   // ------------------------------------------------------------ solapa Pagos
   function pagos(id) { calculos(id, 'pagos'); }
-  // ------------------------------------------------------------ Retiros: despachos de la operación y lo que falta nacionalizar
+  // ------------------------------------------------------------ Retiros: lo que se pide al despachante, los despachos de la operación y el cruce entre ambos
   var RT = null;
   function rtNorm(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim(); }
   function rtCuadra(a, b) {
@@ -2315,14 +2315,23 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     for (var i = 0; i < gr.length; i++) if (ids && ids.length && gr[i].ids.indexOf(ids[0]) >= 0) return i;
     return -1;
   }
+  function rtSuma(arr, gr, campo) {
+    var t = gr.map(function () { return 0; }), sin = 0;
+    arr.forEach(function (x) { var g = rtGrupoDe(gr, x.linea_ids); if (g >= 0) t[g] += Number(x[campo || 'cantidad']); else sin += Number(x[campo || 'cantidad']); });
+    return { por: t, sin: sin };
+  }
   function retiros(id) {
     $('hoja').innerHTML = '<div class="vacio">Cargando…</div>';
     var o = FI;
     Promise.all([rest('despachos_operacion?operacion_id=eq.' + id + '&order=fecha,creado_en'),
       rest('v_despachos_mulc?operacion_ids=cs.{' + id + '}&select=numero,fecha_oficializacion,importe_fob,saldo&order=fecha_oficializacion').catch(function () { return []; }),
       rest('despacho_items?operacion_id=eq.' + id + '&order=despacho_numero,item').catch(function () { return []; }),
-      rest('obligaciones?operacion_id=eq.' + id + '&anulada=is.false&select=concepto,monto,credito_fiscal')])
-      .then(function (r) { RT = { id: id, o: o, desp: r[0] || [], mulc: r[1] || [], it: r[2] || [], obl: r[3] || [], rev: null }; rtPintar(); })
+      rest('obligaciones?operacion_id=eq.' + id + '&anulada=is.false&select=concepto,monto,credito_fiscal'),
+      rest('retiros?operacion_id=eq.' + id + '&order=numero&select=*,items:retiro_items(*)').catch(function () { return []; }),
+      rest('mails_despachante?tipo=eq.retiro&operacion_id=eq.' + id + '&select=id,retiro_id,enviado_en,error').catch(function () { return []; }),
+      rest('documentos?operacion_id=eq.' + id + '&drive_file_id=not.is.null&select=id,nombre').catch(function () { return []; }),
+      o.despachante_id ? rest('despachantes?id=eq.' + o.despachante_id + '&select=id,nombre,envio_activo').catch(function () { return []; }) : Promise.resolve([])])
+      .then(function (r) { RT = { id: id, o: o, desp: r[0] || [], mulc: r[1] || [], it: r[2] || [], obl: r[3] || [], ret: r[4] || [], mails: r[5] || [], docs: r[6] || [], dsp: (r[7] || [])[0] || null, rev: null, nr: null }; rtPintar(); })
       .catch(function (e) { $('hoja').innerHTML = '<div class="vacio">' + esc(e.message || e) + '</div>'; });
   }
   function rtPintar() {
@@ -2330,56 +2339,103 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var rec = 'background:var(--card,#fff);border:1px solid var(--line,#d5deea);border-radius:12px;padding:10px 12px;margin:8px 0;min-width:0;overflow-wrap:anywhere';
     var tit = 'font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5b7fa8;margin-bottom:6px;display:flex;align-items:center;gap:6px';
     var fila = function (k, v) { return '<div style="display:flex;justify-content:space-between;gap:10px;padding:2px 0;font-size:13px"><span style="color:var(--text-secondary,#5b6b80)">' + k + '</span><span style="font-weight:600;text-align:right">' + v + '</span></div>'; };
+    var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno)) + ' · retiros' + CRUZ + '</h2>' + pestanas(id, 'ret');
+    if (R.nr) { $('hoja').innerHTML = h + rtNrHtml(rec, tit); return; }
+    if (R.rev) { $('hoja').innerHTML = h + rtRevHtml(rec, tit); return; }
     var totUn = 0, fobOp = 0; (o.items || []).forEach(function (i) { totUn += Number(i.cantidad || 0); fobOp += Number(i.cantidad || 0) * Number(i.precio_unit || 0); });
     var base = o.fob_imponible != null ? Number(o.fob_imponible) : fobOp, baseTxt = o.fob_imponible != null ? 'FOB imponible' : 'FOB de la operación';
     var nums = [];
     R.desp.forEach(function (d) { if (nums.indexOf(d.numero) < 0) nums.push(d.numero); });
     R.mulc.forEach(function (d) { if (nums.indexOf(d.numero) < 0) nums.push(d.numero); });
     R.it.forEach(function (d) { if (nums.indexOf(d.despacho_numero) < 0) nums.push(d.despacho_numero); });
-    var fobNac = 0, tribNac = 0, unNac = 0, nacG = gr.map(function () { return 0; });
+    var fobNac = 0, tribNac = 0;
     nums.forEach(function (n) {
       var d = R.desp.filter(function (x) { return x.numero === n; })[0], m = R.mulc.filter(function (x) { return x.numero === n; })[0];
       fobNac += Number(d ? d.fob_usd : (m ? m.importe_fob : 0) || 0); if (d) tribNac += Number(d.total_usd || 0);
     });
-    R.it.forEach(function (x) { var g = rtGrupoDe(gr, x.linea_ids); if (g >= 0) { nacG[g] += Number(x.cantidad); unNac += Number(x.cantidad); } });
+    var sn = rtSuma(R.it, gr), nacG = sn.por, unNac = nacG.reduce(function (a, b) { return a + b; }, 0);
+    var todosIt = []; R.ret.forEach(function (r) { (r.items || []).forEach(function (x) { todosIt.push(x); }); });
+    var pdG = rtSuma(todosIt, gr).por, sinPedir = 0; gr.forEach(function (g, i) { sinPedir += Math.max(0, g.cant - pdG[i]); });
     var debe = 0; R.obl.forEach(function (x) { if (x.concepto === 'Impuestos') debe += Number(x.monto || 0) + Number(x.credito_fiscal || 0); });
     var hay = R.it.length > 0, pct = hay ? (totUn > 0 ? unNac / totUn : 0) : (base > 0 ? fobNac / base : 0); pct = Math.max(0, Math.min(1, pct));
-    var h = '<h2 style="display:flex;align-items:center;gap:8px">' + (o.op_numero ? 'OP ' + esc(o.op_numero) : esc(p.codigo_interno)) + ' · retiros' + CRUZ + '</h2>' + pestanas(id, 'ret');
-    if (R.rev) { $('hoja').innerHTML = h + rtRevHtml(rec, tit); return; }
     h += '<div style="' + rec + '"><div style="' + tit + '">Pendiente de nacionalizar</div>' +
       '<div style="height:8px;background:var(--line,#d5deea);border-radius:4px;overflow:hidden;margin-bottom:6px"><div style="width:' + Math.round(pct * 100) + '%;height:100%;background:#5b7fa8"></div></div>' +
       '<div class="ped-sub" style="margin:0 0 8px">Nacionalizado ' + Math.round(pct * 100) + ' %' + (hay ? ' (' + fmt0(unNac) + ' de ' + fmt0(totUn) + ' u)' : ' del ' + baseTxt.toLowerCase() + ' · faltan las unidades de los despachos') + '</div>' +
-      (hay ? fila('Mercadería pendiente', fmt0(Math.max(0, totUn - unNac)) + ' u') : '') +
+      (hay ? fila('Prendas pendientes', fmt0(Math.max(0, totUn - unNac)) + ' u') : '') +
       fila('FOB pendiente (' + baseTxt.toLowerCase() + ')', 'USD ' + fmt(Math.max(0, base - fobNac))) +
-      (debe > 0 ? fila('Tributos pendientes (estimado)', 'USD ' + fmt(Math.max(0, debe - tribNac))) : fila('Tributos pendientes', '–')) + '</div>';
-    if (hay && gr.length) {
-      h += '<div style="' + rec + '"><div style="' + tit + '">Por producto</div><div style="display:grid;grid-template-columns:minmax(0,1fr) 62px 62px 62px;gap:4px;font-size:12px;color:var(--text-secondary,#5b6b80)"><span></span><span style="text-align:right">Op</span><span style="text-align:right">Nacion.</span><span style="text-align:right">Pend.</span></div>';
+      (debe > 0 ? fila('Tributos pendientes (estimado)', 'USD ' + fmt(Math.max(0, debe - tribNac))) : fila('Tributos pendientes', '–')) +
+      fila('Sin pedir al despachante', fmt0(sinPedir) + ' u') + '</div>';
+    if (gr.length) {
+      h += '<div style="' + rec + '"><div style="' + tit + '">Por producto</div><div style="display:grid;grid-template-columns:minmax(0,1fr) 54px 54px 54px 54px;gap:4px;font-size:11px;color:var(--text-secondary,#5b6b80)"><span></span><span style="text-align:right">Op</span><span style="text-align:right">Pedido</span><span style="text-align:right">Nacion.</span><span style="text-align:right">Pend.</span></div>';
       gr.forEach(function (g, i) {
         var pe = Math.max(0, g.cant - nacG[i]);
-        h += '<div style="display:grid;grid-template-columns:minmax(0,1fr) 62px 62px 62px;gap:4px;padding:6px 0;border-top:1px solid var(--line,#d5deea);font-size:13px;font-variant-numeric:tabular-nums"><span>' + esc(g.etq) + '</span><span style="text-align:right">' + fmt0(g.cant) + '</span><span style="text-align:right">' + fmt0(nacG[i]) + '</span><span style="text-align:right;font-weight:700;' + (pe > 0.01 ? '' : 'color:var(--ok,#2e9d5b)') + '">' + fmt0(pe) + '</span></div>';
+        h += '<div style="display:grid;grid-template-columns:minmax(0,1fr) 54px 54px 54px 54px;gap:4px;padding:6px 0;border-top:1px solid var(--line,#d5deea);font-size:13px;font-variant-numeric:tabular-nums"><span>' + esc(g.etq) + '</span><span style="text-align:right">' + fmt0(g.cant) + '</span><span style="text-align:right">' + fmt0(pdG[i]) + '</span><span style="text-align:right">' + fmt0(nacG[i]) + '</span><span style="text-align:right;font-weight:700;' + (pe > 0.01 ? '' : 'color:var(--ok,#2e9d5b)') + '">' + fmt0(pe) + '</span></div>';
       });
-      var sin = R.it.filter(function (x) { return rtGrupoDe(gr, x.linea_ids) < 0; }).reduce(function (a, x) { return a + Number(x.cantidad); }, 0);
-      if (sin) h += '<div class="ped-sub" style="margin:6px 0 0;color:var(--bad,#c0392b)">' + fmt0(sin) + ' u de despachos sin asignar a un producto</div>';
+      if (sn.sin) h += '<div class="ped-sub" style="margin:6px 0 0;color:var(--bad,#c0392b)">' + fmt0(sn.sin) + ' u de despachos sin asignar a un producto</div>';
       h += '</div>';
     }
+    // retiros solicitados
+    h += '<div style="' + rec + '"><div style="' + tit + '">Retiros solicitados' + (can('imp.despachos') && gr.length ? '<button class="chip" style="padding:1px 8px;font-size:13px;text-transform:none;margin-left:auto" onclick="IMP.retNuevo()">Nuevo retiro</button>' : '') + '</div>';
+    if (!R.ret.length) h += '<div class="ped-sub" style="margin:0">Todavía no pediste ningún retiro al despachante.</div>';
+    R.ret.forEach(function (r, k) {
+      var ml = R.mails.filter(function (m) { return m.retiro_id === r.id; })[0];
+      var env = ml ? (ml.enviado_en ? 'enviado' + (R.dsp ? ' a ' + esc(R.dsp.nombre) : '') + ' el ' + esc(fecha(String(ml.enviado_en).slice(0, 10))) : ml.error ? '<span style="color:var(--bad,#c0392b)">el mail falló: ' + esc(ml.error) + '</span>' : 'mail en cola (sale en unos minutos)') : '';
+      h += '<div style="' + (k ? 'border-top:1px solid var(--line,#d5deea);margin-top:8px;padding-top:8px' : '') + '"><div style="font-weight:700;font-size:14px">Retiro ' + r.numero + ' · ' + esc(fecha(r.fecha)) + '</div><div class="ped-sub" style="margin:0 0 4px">' + env + '</div>';
+      var ped = rtSuma(r.items || [], gr).por, pedTot = ped.reduce(function (a, b) { return a + b; }, 0);
+      if (!r.despacho_numero) {
+        h += '<div style="font-size:12px;margin-bottom:2px"><b style="color:var(--bad,#c0392b)">Esperando el despacho</b></div><div class="ped-sub" style="margin:0;font-size:12px">' +
+          gr.map(function (g, i) { return ped[i] ? esc(g.etq) + ': ' + fmt0(ped[i]) + ' u' : ''; }).filter(Boolean).join(' · ') + ' · total ' + fmt0(pedTot) + ' u</div>';
+      } else {
+        var des = rtSuma(R.it.filter(function (x) { return x.despacho_numero === r.despacho_numero; }), gr), okk = true, filas = '';
+        gr.forEach(function (g, i) {
+          if (!ped[i] && !des.por[i]) return; var df = des.por[i] - ped[i]; if (Math.abs(df) > 0.01) okk = false;
+          filas += '<div style="display:grid;grid-template-columns:minmax(0,1fr) 58px 58px 58px;gap:4px;padding:4px 0;border-top:1px solid var(--line,#d5deea);font-size:12px;font-variant-numeric:tabular-nums"><span>' + esc(g.etq) + '</span><span style="text-align:right">' + fmt0(ped[i]) + '</span><span style="text-align:right">' + fmt0(des.por[i]) + '</span><span style="text-align:right;font-weight:700;color:' + (Math.abs(df) > 0.01 ? 'var(--bad,#c0392b)' : 'var(--ok,#2e9d5b)') + '">' + (df > 0 ? '+' : '') + fmt0(df) + '</span></div>';
+        });
+        if (des.sin) { okk = false; filas += '<div style="padding:4px 0;border-top:1px solid var(--line,#d5deea);font-size:12px;color:var(--bad,#c0392b)">Sin asignar: ' + fmt0(des.sin) + ' u</div>'; }
+        h += '<div style="font-size:12px;margin-bottom:4px"><b style="color:' + (okk ? 'var(--ok,#2e9d5b)' : 'var(--bad,#c0392b)') + '">' + (okk ? 'Conforme' : 'Con diferencias') + '</b> · despacho ' + esc(r.despacho_numero) + '</div>' +
+          '<div style="display:grid;grid-template-columns:minmax(0,1fr) 58px 58px 58px;gap:4px;font-size:11px;color:var(--text-secondary,#5b6b80)"><span>Producto</span><span style="text-align:right">Pedido</span><span style="text-align:right">Despach.</span><span style="text-align:right">Dif.</span></div>' + filas;
+      }
+      if (r.pdf_path) h += '<div style="margin-top:6px"><button class="chip" style="padding:3px 10px;font-size:13px;text-transform:none" onclick="IMP.retVerPdf(\'' + r.id + '\')">Ver PDF enviado</button></div>';
+      h += '</div>';
+    });
+    h += '</div>';
     h += '<div style="' + rec + '"><div style="' + tit + '">Despachos' + (can('imp.despachos') ? '<button class="chip" style="padding:1px 8px;font-size:13px;text-transform:none;margin-left:auto" onclick="IMP.retPdf(\'\')">Leer PDF</button>' : '') + '</div>';
     if (!nums.length) h += '<div class="ped-sub" style="margin:0">Todavía no hay despachos.</div>';
     nums.forEach(function (n, k) {
       var d = R.desp.filter(function (x) { return x.numero === n; })[0], m = R.mulc.filter(function (x) { return x.numero === n; })[0], its = R.it.filter(function (x) { return x.despacho_numero === n; });
-      var f = d && d.fecha ? d.fecha : (m && m.fecha_oficializacion);
+      var f = d && d.fecha ? d.fecha : (m && m.fecha_oficializacion), rl = R.ret.filter(function (x) { return x.despacho_numero === n; })[0];
       h += '<div style="' + (k ? 'border-top:1px solid var(--line,#d5deea);margin-top:8px;padding-top:8px' : '') + '"><div style="font-weight:700;font-size:14px">' + esc(n) + '</div>' +
-        '<div class="ped-sub" style="margin:0 0 4px">' + (f ? esc(fecha(f)) : 'sin fecha') + (d && d.canal ? ' · canal ' + esc(d.canal) : '') + (d && d.bultos ? ' · ' + d.bultos + ' bultos' : '') + (d && d.cotizacion ? ' · cotiz. ' + fmt(d.cotizacion) : '') + '</div>' +
+        '<div class="ped-sub" style="margin:0 0 4px">' + (f ? esc(fecha(f)) : 'sin fecha') + (d && d.canal ? ' · canal ' + esc(d.canal) : '') + (d && d.bultos ? ' · ' + d.bultos + ' bultos' : '') + (d && d.cotizacion ? ' · cotiz. ' + fmt(d.cotizacion) : '') + (rl ? ' · retiro ' + rl.numero : '') + '</div>' +
         fila('FOB' + (d && (d.flete_usd != null || d.seguro_usd != null) ? ' / flete / seguro' : ''), d ? fmt(d.fob_usd) + (d.flete_usd != null || d.seguro_usd != null ? ' / ' + fmt(d.flete_usd) + ' / ' + fmt(d.seguro_usd) : '') : (m ? fmt(m.importe_fob) : '–')) +
         (d && d.valor_aduana_usd != null ? fila('Valor en aduana', 'USD ' + fmt(d.valor_aduana_usd)) : '') + (d ? fila('Tributos', 'USD ' + fmt(d.total_usd)) : '') + (m ? fila('Saldo MULC', 'USD ' + fmt(m.saldo)) : '');
       if (its.length) {
-        var por = {}, sin = 0; its.forEach(function (x) { var g = rtGrupoDe(gr, x.linea_ids); if (g < 0) sin += Number(x.cantidad); else por[g] = (por[g] || 0) + Number(x.cantidad); });
-        h += '<div class="ped-sub" style="margin:4px 0 0;font-size:12px">' + Object.keys(por).map(function (g) { return esc(gr[g].etq) + ': ' + fmt0(por[g]) + ' u'; }).join(' · ') + (sin ? (Object.keys(por).length ? ' · ' : '') + 'sin asignar: ' + fmt0(sin) + ' u' : '') + '</div>';
+        var sx = rtSuma(its, gr);
+        h += '<div class="ped-sub" style="margin:4px 0 0;font-size:12px">' + gr.map(function (g, i) { return sx.por[i] ? esc(g.etq) + ': ' + fmt0(sx.por[i]) + ' u' : ''; }).filter(Boolean).join(' · ') + (sx.sin ? ' · sin asignar: ' + fmt0(sx.sin) + ' u' : '') + '</div>';
       }
-      if (can('imp.despachos')) h += '<div style="margin-top:6px"><button class="chip" style="padding:3px 10px;font-size:13px;text-transform:none" onclick="IMP.retPdf(\'' + esc(n) + '\')">' + (its.length ? 'Releer PDF' : 'Cargar unidades (PDF)') + '</button></div>';
+      if (can('imp.despachos')) {
+        var dc = rtDoc(n);
+        h += '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">' + (dc ? '<button class="chip" style="padding:3px 10px;font-size:13px;text-transform:none" onclick="IMP.retDrive(\'' + esc(n) + '\')">' + (its.length ? 'Releer del mail' : 'Leer del mail') + '</button>' : '') +
+          '<button class="chip" style="padding:3px 10px;font-size:13px;text-transform:none" onclick="IMP.retPdf(\'' + esc(n) + '\')">' + (its.length ? 'Releer PDF' : 'Cargar PDF') + '</button></div>';
+      }
       h += '</div>';
     });
     h += '</div>';
     $('hoja').innerHTML = h;
+  }
+  // PDF del despacho guardado en la carpeta de la operación (llegó por mail del despachante): el que se llama "<número> - I.pdf", o el primero que lleve el número
+  function rtDoc(num) {
+    var l = (RT.docs || []).filter(function (d) { return /\.pdf$/i.test(d.nombre || '') && String(d.nombre).toUpperCase().indexOf(String(num).toUpperCase()) >= 0; });
+    return l.filter(function (d) { return /\s-\s*I\.pdf$/i.test(d.nombre); })[0] || l[0] || null;
+  }
+  function retDrive(num) {
+    var dc = rtDoc(num); if (!dc) { toast('No encuentro el PDF de ese despacho en los archivos de la operación'); return; }
+    toast('Trayendo el PDF del despacho…');
+    acceso().then(function (tok) {
+      return fetch(CONFIG.supabase_url + '/functions/v1/drive-descargar', { method: 'POST', headers: { apikey: CONFIG.supabase_key, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ tabla: 'documentos', id: dc.id }) });
+    }).then(function (r) {
+      if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.error || 'No pude traer el PDF'); });
+      return r.blob();
+    }).then(function (b) { retLeer(b, num); }).catch(function (e) { toast(e.message || e); });
   }
   function retPdf(num) {
     var i = document.createElement('input'); i.type = 'file'; i.accept = 'application/pdf,.pdf';
@@ -2402,7 +2458,8 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
         if (num && d.numero && d.numero.slice(-9) !== String(num).slice(-9) && !confirm('El PDF es del despacho ' + d.numero + ' y estás cargando el ' + num + '. ¿Seguir igual?')) return;
         if (!n) { toast('No pude leer el número del despacho'); return; }
         var gr = RT.gr || rtGrupos(RT.o.items);
-        RT.rev = { num: n, adv: d.advertencias || [], items: d.items.map(function (x) { x.g = rtPropone(gr, x.codigo); return x; }) };
+        var ya = RT.ret.filter(function (r) { return r.despacho_numero === n; })[0] || RT.ret.filter(function (r) { return !r.despacho_numero; })[0];
+        RT.rev = { num: n, adv: d.advertencias || [], ret: ya ? ya.id : '', items: d.items.map(function (x) { x.g = rtPropone(gr, x.codigo); return x; }) };
         rtPintar();
       }).catch(function (e) { toast(e.message || e); });
   }
@@ -2417,20 +2474,109 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     });
     var tot = gr.map(function () { return 0; }), sin = 0; v.items.forEach(function (x) { if (x.g >= 0) tot[x.g] += Number(x.cantidad); else sin += Number(x.cantidad); });
     h += '<div style="' + rec + '"><div style="' + tit + '">Unidades de este despacho</div>' + gr.map(function (g, k) { return '<div style="display:flex;justify-content:space-between;font-size:13px;padding:2px 0"><span>' + esc(g.etq) + '</span><span style="font-weight:600">' + fmt0(tot[k]) + ' u</span></div>'; }).join('') +
-      (sin ? '<div style="display:flex;justify-content:space-between;font-size:13px;padding:2px 0;color:var(--bad,#c0392b)"><span>Sin asignar</span><span style="font-weight:600">' + fmt0(sin) + ' u</span></div>' : '') + '</div>' +
-      (v.adv.length ? '<div class="ped-sub" style="color:var(--bad,#c0392b)">' + v.adv.map(esc).join('<br>') + '</div>' : '') +
+      (sin ? '<div style="display:flex;justify-content:space-between;font-size:13px;padding:2px 0;color:var(--bad,#c0392b)"><span>Sin asignar</span><span style="font-weight:600">' + fmt0(sin) + ' u</span></div>' : '') + '</div>';
+    if (RT.ret.length) {
+      h += '<div style="' + rec + '"><div style="' + tit + '">Retiro al que corresponde</div>' + RT.ret.map(function (r) {
+        return '<button style="' + chip(v.ret === r.id) + '" onclick="IMP.retVincular(\'' + r.id + '\')">Retiro ' + r.numero + '</button>'; }).join('') +
+        '<button style="' + chip(!v.ret) + '" onclick="IMP.retVincular(\'\')">Ninguno</button></div>';
+    }
+    h += (v.adv.length ? '<div class="ped-sub" style="color:var(--bad,#c0392b)">' + v.adv.map(esc).join('<br>') + '</div>' : '') +
       '<div class="acciones" style="margin-top:12px"><button class="btn" onclick="IMP.retGuardar()">Guardar</button><button class="btn sec" onclick="IMP.retCancelar()">Cancelar</button></div>';
     return h;
   }
   function retAsig(i, g) { RT.rev.items[i].g = g; rtPintar(); }
-  function retCancelar() { RT.rev = null; rtPintar(); }
+  function retVincular(id) { RT.rev.ret = id; rtPintar(); }
+  function retCancelar() { RT.rev = null; RT.nr = null; rtPintar(); }
   function retGuardar() {
     var v = RT.rev, op = RT.id, uid = ses && ses.uid, gr = RT.gr;
     var rows = v.items.map(function (x) { return { operacion_id: op, despacho_numero: v.num, item: x.item, posicion: x.posicion, codigo: x.codigo, descripcion: x.descripcion, cantidad: x.cantidad, fob_usd: x.fob_usd, linea_ids: x.g >= 0 ? gr[x.g].ids : [], creado_por: uid }; });
     rest('despacho_items?operacion_id=eq.' + op + '&despacho_numero=eq.' + encodeURIComponent(v.num), { metodo: 'DELETE' })
       .then(function () { return rest('despacho_items', { metodo: 'POST', cuerpo: rows }); })
-      .then(function () { bitacora(op, 'retiros: unidades del despacho cargadas', { despacho: v.num, items: rows.length }); toast('Unidades guardadas'); retiros(op); })
+      .then(function () { return rest('retiros?operacion_id=eq.' + op + '&despacho_numero=eq.' + encodeURIComponent(v.num), { metodo: 'PATCH', cuerpo: { despacho_numero: null } }); })
+      .then(function () { return v.ret ? rest('retiros?id=eq.' + v.ret, { metodo: 'PATCH', cuerpo: { despacho_numero: v.num } }) : null; })
+      .then(function () { bitacora(op, 'retiros: unidades del despacho cargadas', { despacho: v.num, items: rows.length, retiro: v.ret || null }); toast('Unidades guardadas'); retiros(op); })
       .catch(function (e) { toast(e.message || e); });
+  }
+  function retVerPdf(id) {
+    var r = RT.ret.filter(function (x) { return x.id === id; })[0]; if (!r || !r.pdf_path) return;
+    toast('Abriendo…');
+    firmar([r.pdf_path]).then(function (m) {
+      var u = m[r.pdf_path]; if (!u) { toast('No pude abrir el PDF'); return; }
+      var v = document.createElement('div');
+      v.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:99;display:flex;align-items:center;justify-content:center;padding:12px';
+      v.innerHTML = '<a href="' + u + '" target="_blank" rel="noopener" class="btn" style="text-decoration:none">Abrir PDF</a>';
+      v.onclick = function () { document.body.removeChild(v); };
+      document.body.appendChild(v);
+    });
+  }
+  // ---- nuevo retiro: se elige cuánto se retira de cada producto, se genera el PDF y sale por mail al despachante
+  function rtSinPedir() {
+    var todos = []; RT.ret.forEach(function (r) { (r.items || []).forEach(function (x) { todos.push(x); }); });
+    var pd = rtSuma(todos, RT.gr).por; return RT.gr.map(function (g, i) { return Math.max(0, g.cant - pd[i]); });
+  }
+  function retNuevo() {
+    if (!RT.dsp || !RT.dsp.envio_activo) { toast('La operación no tiene despachante con envío de mails activo'); return; }
+    var sp = rtSinPedir(); if (!sp.some(function (x) { return x > 0; })) { toast('Ya pediste todas las unidades de la operación'); return; }
+    RT.nr = { sp: sp, v: sp.map(function () { return ''; }) }; rtPintar();
+  }
+  function rtNrHtml(rec, tit) {
+    var nr = RT.nr, gr = RT.gr, n = RT.ret.length ? Math.max.apply(null, RT.ret.map(function (r) { return r.numero; })) + 1 : 1;
+    var h = '<div style="' + rec + '"><div style="' + tit + '">Nuevo retiro n.º ' + n + '</div><div style="display:grid;grid-template-columns:minmax(0,1fr) 62px 84px;gap:6px;font-size:12px;color:var(--text-secondary,#5b6b80);margin-bottom:4px"><span>Producto</span><span style="text-align:right">Sin pedir</span><span style="text-align:right">A retirar</span></div>';
+    gr.forEach(function (g, i) {
+      h += '<div style="display:grid;grid-template-columns:minmax(0,1fr) 62px 84px;gap:6px;align-items:center;padding:4px 0;border-top:1px solid var(--line,#d5deea)"><span>' + esc(g.etq) + '</span><span style="text-align:right">' + fmt0(nr.sp[i]) + '</span>' +
+        (nr.sp[i] > 0 ? '<input id="rtNr' + i + '" type="text" inputmode="numeric" value="' + esc(nr.v[i]) + '" placeholder="0" style="text-align:right;width:84px;box-sizing:border-box" oninput="IMP.retNrTot()">' : '<span style="text-align:right;color:var(--text-secondary,#5b6b80)">–</span>') + '</div>';
+    });
+    h += '<div style="display:flex;justify-content:space-between;padding:8px 0 2px;border-top:1px solid var(--line,#d5deea);margin-top:4px"><span style="color:var(--text-secondary,#5b6b80)">Total a retirar</span><b id="rtNrTot">0 u</b></div>' +
+      '<div class="ped-sub" style="margin:6px 0 0">Se genera un PDF y se envía por mail a ' + esc(RT.dsp ? RT.dsp.nombre : '') + ' (despachante de la operación).</div></div>' +
+      '<div class="acciones" style="margin-top:12px"><button class="btn" onclick="IMP.retNrOk()">Confirmar y enviar</button><button class="btn sec" onclick="IMP.retCancelar()">Cancelar</button></div>';
+    return h;
+  }
+  function rtNrLee() {
+    var nr = RT.nr, tot = 0, vals = nr.sp.map(function (sp, i) { var e = $('rtNr' + i); var t = e ? String(e.value || '').replace(/\./g, '').replace(',', '.').trim() : ''; var n = t === '' ? 0 : Number(t); nr.v[i] = e ? e.value : ''; tot += isNaN(n) ? 0 : n; return n; });
+    return { vals: vals, tot: tot };
+  }
+  function retNrTot() { var l = rtNrLee(), e = $('rtNrTot'); if (e) e.textContent = fmt0(l.tot) + ' u'; }
+  function retNrOk() {
+    var l = rtNrLee(), nr = RT.nr, gr = RT.gr, o = RT.o, op = RT.id, uid = ses && ses.uid, mal = '';
+    l.vals.forEach(function (v, i) { if (isNaN(v) || v < 0 || Math.floor(v) !== v) mal = 'Las unidades tienen que ser números enteros'; else if (v > nr.sp[i] + 0.001) mal = 'De ' + gr[i].etq + ' solo quedan ' + fmt0(nr.sp[i]) + ' sin pedir'; });
+    if (!mal && !(l.tot > 0)) mal = 'Cargá las unidades de al menos un producto';
+    if (mal) { toast(mal); return; }
+    var n = RT.ret.length ? Math.max.apply(null, RT.ret.map(function (r) { return r.numero; })) + 1 : 1;
+    var lineas = []; l.vals.forEach(function (v, i) { if (v > 0) lineas.push({ g: gr[i], c: v }); });
+    if (!confirm('¿Enviar el retiro ' + n + ' (' + fmt0(l.tot) + ' unidades) a ' + (RT.dsp ? RT.dsp.nombre : 'el despachante') + '? El mail sale solo.')) return;
+    var p = o.pedido || {}, ref = (o.op_numero ? 'OP ' + o.op_numero : (p.codigo_interno || 'operación')), prov = (p.proveedor || {}).nombre || '';
+    toast('Generando el PDF…');
+    var rid, mailOk = false;
+    rest('retiros', { metodo: 'POST', devolver: true, cuerpo: { operacion_id: op, numero: n, creado_por: uid } })
+      .then(function (r) { rid = r[0].id; return rest('retiro_items', { metodo: 'POST', cuerpo: lineas.map(function (x) { return { retiro_id: rid, etiqueta: x.g.etq, codigo: x.g.cod || null, linea_ids: x.g.ids, cantidad: x.c }; }) }); })
+      .then(function () { return cargarModulo('pdf'); })
+      .then(function () {
+        var d = new window.jspdf.jsPDF({ unit: 'pt', format: 'a4' }), W = 595, M = 40, y = 50;
+        function t(x, yy, tx, b, sz, col, op2) { d.setFont('helvetica', b ? 'bold' : 'normal'); d.setFontSize(sz || 10); d.setTextColor(col || 20, col ? col : 20, col ? col : 20); d.text(String(tx), x, yy, op2 || {}); }
+        t(M, y, 'RETIRO N.º ' + n + ' · ' + ref, true, 16); y += 8; d.setDrawColor(30, 58, 95); d.setLineWidth(1.2); d.line(M, y, W - M, y); y += 20;
+        [['Operación', ref], ['Producto', p.producto], ['Proveedor', String(prov).toUpperCase()], ['Importadora', (p.importador || {}).nombre], ['Despachante', RT.dsp && RT.dsp.nombre], ['Fecha', fecha(new Date().toISOString().slice(0, 10))]].forEach(function (q) {
+          if (!q[1]) return; t(M, y, q[0] + ':', true, 10, 90); t(M + 100, y, q[1], false, 10); y += 15;
+        });
+        y += 10; t(M, y, 'UNIDADES A RETIRAR', true, 11, 60); y += 6; d.setDrawColor(200, 208, 220); d.setLineWidth(0.5); d.line(M, y, W - M, y); y += 16;
+        t(M, y, 'Producto', true, 9.5, 90); t(M + 280, y, 'Código', true, 9.5, 90); t(W - M, y, 'Unidades', true, 9.5, 90, { align: 'right' }); y += 6; d.line(M, y, W - M, y); y += 15;
+        lineas.forEach(function (x) { t(M, y, x.g.etq, false, 11); t(M + 280, y, x.g.cod || '', false, 9.5, 90); t(W - M, y, fmt0(x.c), true, 11, null, { align: 'right' }); y += 18; });
+        d.setDrawColor(30, 58, 95); d.setLineWidth(1); d.line(M, y, W - M, y); y += 18; t(M, y, 'TOTAL', true, 12); t(W - M, y, fmt0(l.tot) + ' unidades', true, 12, null, { align: 'right' });
+        t(M, 820, 'Solicitamos que el despacho se oficialice con estas cantidades.', false, 8, 120);
+        return d.output('blob');
+      })
+      .then(function (blob) {
+        var ruta = 'retiros/' + op + '/retiro-' + n + '-' + Date.now() + '.pdf';
+        return subir(ruta, blob, 'application/pdf').then(function () { return ruta; });
+      })
+      .then(function (ruta) {
+        var nom = 'Retiro ' + n + ' - ' + ref + '.pdf';
+        var cuerpo = 'Les enviamos el detalle del retiro ' + n + ' de la operación ' + ref + (p.producto ? ' (' + p.producto + ')' : '') + ':\n\n' + lineas.map(function (x) { return '- ' + x.g.etq + ': ' + fmt0(x.c) + ' unidades'; }).join('\n') + '\n\nTotal: ' + fmt0(l.tot) + ' unidades. Adjuntamos el detalle en PDF.\nSolicitamos que el despacho se oficialice con estas cantidades.';
+        return rest('retiros?id=eq.' + rid, { metodo: 'PATCH', cuerpo: { pdf_path: ruta } })
+          .then(function () { return rest('mails_despachante', { metodo: 'POST', devolver: true, cuerpo: { operacion_id: op, ruta: ruta, nombre: nom, tipo: 'retiro', asunto: 'Retiro ' + n + ' - ' + ref + (prov ? ' - ' + prov : ''), cuerpo: cuerpo, retiro_id: rid, solicitado_por: uid } }); })
+          .then(function (m) { mailOk = true; return rest('retiros?id=eq.' + rid, { metodo: 'PATCH', cuerpo: { mail_id: m[0].id } }); });
+      })
+      .then(function () { bitacora(op, 'retiro solicitado al despachante', { numero: n, unidades: l.tot }); toast('Listo: el mail sale en los próximos minutos'); retiros(op); })
+      .catch(function (e) { toast(e.message || e); (rid && !mailOk ? rest('retiros?id=eq.' + rid, { metodo: 'DELETE' }).catch(function () {}) : Promise.resolve()).then(function () { retiros(op); }); });
   }
   // Obligaciones para nacionalizar: 5 renglones, cada uno suma los conceptos que le corresponden
   var NAC = [
@@ -4333,7 +4479,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     toast('Este dispositivo no permite compartir: usá "Abrir / imprimir"');
   }
 
-  return { retiros: retiros, retPdf: retPdf, retAsig: retAsig, retGuardar: retGuardar, retCancelar: retCancelar, presAbrir: presAbrir, presPeriodo: presPeriodo, presMarcar: presMarcar, presConfirmar: presConfirmar, presVer: presVer, presDeshacer: presDeshacer, bcraEx: bcraEx, bcraSub: bcraSub, ddjjCargar: ddjjCargar, ddjjAbrir: ddjjAbrir, req: req, reqTab: reqTab, reqAbrir: reqAbrir, reqVolver: reqVolver, reqArchivo: reqArchivo, reqSubir: reqSubir, reqSubido: reqSubido, reqGuardar: reqGuardar, reqEstado: reqEstado, dashCaja: dashCaja, dashCajaMes: dashCajaMes, dashOrd: dashOrd, docAbrir: docAbrir, bcraAl: bcraAl, actualizar: actualizar, ord: ord, ordEstado: ordEstado, ordBuscar: ordBuscar, ordAbrir: ordAbrir, ordProforma: ordProforma, ordAprobar: ordAprobar, ordRechazarPedir: ordRechazarPedir, ordRechazar: ordRechazar, ordEliminar: ordEliminar, ordNueva: ordNueva, ordTot: ordTot, ordArchivo: ordArchivo, ordItemMas: ordItemMas, ordItemQuitar: ordItemQuitar, ordGuardar: ordGuardar, ordCvAbrir: ordCvAbrir, ordCvQuitar: ordCvQuitar, ordCvModo: ordCvModo, ordCvCalc: ordCvCalc, ordCvColor: ordCvColor, ordCvColorQ: ordCvColorQ, ordCvTalle: ordCvTalle, ordCvTalleQ: ordCvTalleQ, ordPdf: ordPdf, ordPdfCompartir: ordPdfCompartir,
+  return { retiros: retiros, retPdf: retPdf, retDrive: retDrive, retAsig: retAsig, retVincular: retVincular, retGuardar: retGuardar, retCancelar: retCancelar, retVerPdf: retVerPdf, retNuevo: retNuevo, retNrTot: retNrTot, retNrOk: retNrOk, presAbrir: presAbrir, presPeriodo: presPeriodo, presMarcar: presMarcar, presConfirmar: presConfirmar, presVer: presVer, presDeshacer: presDeshacer, bcraEx: bcraEx, bcraSub: bcraSub, ddjjCargar: ddjjCargar, ddjjAbrir: ddjjAbrir, req: req, reqTab: reqTab, reqAbrir: reqAbrir, reqVolver: reqVolver, reqArchivo: reqArchivo, reqSubir: reqSubir, reqSubido: reqSubido, reqGuardar: reqGuardar, reqEstado: reqEstado, dashCaja: dashCaja, dashCajaMes: dashCajaMes, dashOrd: dashOrd, docAbrir: docAbrir, bcraAl: bcraAl, actualizar: actualizar, ord: ord, ordEstado: ordEstado, ordBuscar: ordBuscar, ordAbrir: ordAbrir, ordProforma: ordProforma, ordAprobar: ordAprobar, ordRechazarPedir: ordRechazarPedir, ordRechazar: ordRechazar, ordEliminar: ordEliminar, ordNueva: ordNueva, ordTot: ordTot, ordArchivo: ordArchivo, ordItemMas: ordItemMas, ordItemQuitar: ordItemQuitar, ordGuardar: ordGuardar, ordCvAbrir: ordCvAbrir, ordCvQuitar: ordCvQuitar, ordCvModo: ordCvModo, ordCvCalc: ordCvCalc, ordCvColor: ordCvColor, ordCvColorQ: ordCvColorQ, ordCvTalle: ordCvTalle, ordCvTalleQ: ordCvTalleQ, ordPdf: ordPdf, ordPdfCompartir: ordPdfCompartir,
            esAdmin: esAdmin, accesosLista: accesosLista, accesoAsignar: accesoAsignar, accesoQuitar: accesoQuitar, token: function () { return Promise.resolve(pendiente).then(acceso); }, uid: function () { return ses && ses.uid; },
            factOk: factOk, aut: aut, prov: prov, provBuscar: provBuscar, provEst: provEst, provGrupo: provGrupo, pfInput: pfInput, pfActualizar: pfActualizar, archSubir: archSubir, pext: pext, provOrdAbrir: provOrdAbrir, provVista: provVista, provOrdBuscar: provOrdBuscar, provNueva: provNueva, provNuevaOp: provNuevaOp, provNuevaElegir: provNuevaElegir, provNuevaGuardar: provNuevaGuardar, pextBuscar: pextBuscar, pextEditar: pextEditar, pextCompartir: pextCompartir, pextGuardar: pextGuardar, pextPintar: pextPintar, provSel: provSel, provPago: provPago, provFecha: provFecha, provAnular: provAnular, provPintar: provPintar, provLimpiar: provLimpiar, provConfirmar: provConfirmar, provOrdenPdf: provOrdenPdf, provPdfMandar: provPdfMandar, calc: calc, calcTecla: calcTecla, calcCot: calcCot, calcCV: calcCV, cotActualizar: cotActualizar, despOk: despOk, despDescartar: despDescartar, factDescartar: factDescartar, login: login, iniciar: iniciar, salir: salir, abrir: abrir, solapa: solapa, dash: dash, dashSub: dashSub, dashAbrir: dashAbrir, dashIr: dashIr, filtrar: filtrar, buscar: buscar,
            ficha: ficha, estado: estado, guardarOp: guardarOp, nueva: nueva, leerArchivo: leerArchivo, editarPago: editarPago, guardarPago: guardarPago, borrarPago: borrarPago, valoresDefecto: valoresDefecto, agregarDef: agregarDef, quitarDef: quitarDef, guardarDef: guardarDef, itemsEditar: itemsEditar, actFactura: actFactura, afLeer: afLeer, afAplicar: afAplicar, itemsGuardar: itemsGuardar, itemsFila: itemsFila, itemsQuitar: itemsQuitar, itemsCancelar: itemsCancelar, tribEditar: tribEditar, tribGuardar: tribGuardar, tribFila: tribFila, tribQuitar: tribQuitar, tribCancelar: tribCancelar, gastEditar: gastEditar, gastGuardar: gastGuardar, gastFila: gastFila, gastQuitar: gastQuitar, gastCancelar: gastCancelar, calculos: calculos, pagos: pagos, defaults: defaults, guardarCriterio: guardarCriterio, editarTributo: editarTributo, guardarTributo: guardarTributo, borrarTributo: borrarTributo, editarGasto: editarGasto, guardarGasto: guardarGasto, borrarGasto: borrarGasto, editarDatos: editarDatos, impNuevoVer: impNuevoVer, provNuevoVer: provNuevoVer, guardarDatos: guardarDatos, editarItem: editarItem, guardarItem: guardarItem, borrarItem: borrarItem, ver: ver, eliminar: eliminar, precio: precio, gastCambia: gastCambia, ceEditar: ceEditar, trEditar: trEditar, precioEditar: precioEditar, nacVer: nacVer, afMail: afMail, nacFactura: nacFactura, nacGuardar: nacGuardar, nacBorrar: nacBorrar, precioFinalEditar: precioFinalEditar, precioFinalGuardar: precioFinalGuardar, precioGuardar: precioGuardar, vcEditar: vcEditar, trGuardar: trGuardar, ceGuardar: ceGuardar, datosVer: datosVer, fleteEditar: fleteEditar, fleteGuardar: fleteGuardar, verFiltros: verFiltros, editarOp: editarOp, traerFotos: traerFotos, archivos: archivos, elegirFoto: elegirFoto,
