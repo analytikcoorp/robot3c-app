@@ -2302,9 +2302,12 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var g = [], ix = {};
     (items || []).forEach(function (i) {
       var k = rtNorm(i.codigo) || ('D ' + rtNorm(i.detalle));
-      if (!(k in ix)) { ix[k] = g.length; g.push({ k: k, cod: i.codigo || '', etq: i.codigo ? rtEtq(i.codigo) : String(i.detalle || '').trim(), ids: [], cant: 0 }); }
+      if (!(k in ix)) { ix[k] = g.length; g.push({ k: k, cod: i.codigo || '', etq: i.codigo ? rtEtq(i.codigo) : String(i.detalle || '').trim(), ids: [], cant: 0, cols: [] }); }
       var x = g[ix[k]]; x.ids.push(i.id); x.cant += Number(i.cantidad || 0);
+      if (i.codigo) String(i.detalle || '').split(',').forEach(function (c) { c = c.trim(); if (c && x.cols.indexOf(c) < 0) x.cols.push(c); });
     });
+    // etq2: estilo con sus colores, para mostrar (etq, solo el estilo, se usa para comparar y guardar)
+    g.forEach(function (x) { x.etq2 = x.cols.length ? x.etq + ' (' + x.cols.join(', ') + ')' : x.etq; });
     return g;
   }
   function rtPropone(gr, cod) {
@@ -2330,8 +2333,9 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       rest('retiros?operacion_id=eq.' + id + '&order=numero&select=*,items:retiro_items(*)').catch(function () { return []; }),
       rest('mails_despachante?tipo=eq.retiro&operacion_id=eq.' + id + '&select=id,retiro_id,enviado_en,error').catch(function () { return []; }),
       rest('documentos?operacion_id=eq.' + id + '&drive_file_id=not.is.null&select=id,nombre').catch(function () { return []; }),
-      o.despachante_id ? rest('despachantes?id=eq.' + o.despachante_id + '&select=id,nombre,envio_activo').catch(function () { return []; }) : Promise.resolve([])])
-      .then(function (r) { RT = { id: id, o: o, desp: r[0] || [], mulc: r[1] || [], it: r[2] || [], obl: r[3] || [], ret: (r[4] || []).filter(function (x) { return !x.anulado_en; }), anul: (r[4] || []).filter(function (x) { return x.anulado_en; }), mails: r[5] || [], docs: r[6] || [], dsp: (r[7] || [])[0] || null, rev: null, nr: null }; rtPintar(); })
+      o.despachante_id ? rest('despachantes?id=eq.' + o.despachante_id + '&select=id,nombre,envio_activo').catch(function () { return []; }) : Promise.resolve([]),
+      rest('despacho_lecturas_auto?operacion_id=eq.' + id + '&select=despacho_numero,estado,detalle').catch(function () { return []; })])
+      .then(function (r) { RT = { id: id, o: o, desp: r[0] || [], mulc: r[1] || [], it: r[2] || [], obl: r[3] || [], ret: (r[4] || []).filter(function (x) { return !x.anulado_en; }), anul: (r[4] || []).filter(function (x) { return x.anulado_en; }), mails: r[5] || [], docs: r[6] || [], dsp: (r[7] || [])[0] || null, lec: r[8] || [], rev: null, nr: null }; rtPintar(); })
       .catch(function (e) { $('hoja').innerHTML = '<div class="vacio">' + esc(e.message || e) + '</div>'; });
   }
   function rtPintar() {
@@ -2369,7 +2373,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       h += '<div style="' + rec + '"><div style="' + tit + '">Por producto</div><div style="display:grid;grid-template-columns:minmax(0,1fr) 54px 54px 54px 54px;gap:4px;font-size:11px;color:var(--text-secondary,#5b6b80)"><span></span><span style="text-align:right">Op</span><span style="text-align:right">Pedido</span><span style="text-align:right">Nacion.</span><span style="text-align:right">Pend.</span></div>';
       gr.forEach(function (g, i) {
         var pe = Math.max(0, g.cant - nacG[i]);
-        h += '<div style="display:grid;grid-template-columns:minmax(0,1fr) 54px 54px 54px 54px;gap:4px;padding:6px 0;border-top:1px solid var(--line,#d5deea);font-size:13px;font-variant-numeric:tabular-nums"><span>' + esc(g.etq) + '</span><span style="text-align:right">' + fmt0(g.cant) + '</span><span style="text-align:right">' + fmt0(pdG[i]) + '</span><span style="text-align:right">' + fmt0(nacG[i]) + '</span><span style="text-align:right;font-weight:700;' + (pe > 0.01 ? '' : 'color:var(--ok,#2e9d5b)') + '">' + fmt0(pe) + '</span></div>';
+        h += '<div style="display:grid;grid-template-columns:minmax(0,1fr) 54px 54px 54px 54px;gap:4px;padding:6px 0;border-top:1px solid var(--line,#d5deea);font-size:13px;font-variant-numeric:tabular-nums"><span>' + esc(g.etq2) + '</span><span style="text-align:right">' + fmt0(g.cant) + '</span><span style="text-align:right">' + fmt0(pdG[i]) + '</span><span style="text-align:right">' + fmt0(nacG[i]) + '</span><span style="text-align:right;font-weight:700;' + (pe > 0.01 ? '' : 'color:var(--ok,#2e9d5b)') + '">' + fmt0(pe) + '</span></div>';
       });
       if (sn.sin) h += '<div class="ped-sub" style="margin:6px 0 0;color:var(--bad,#c0392b)">' + fmt0(sn.sin) + ' u de despachos sin asignar a un producto</div>';
       h += '</div>';
@@ -2384,12 +2388,12 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       var ped = rtSuma(r.items || [], gr).por, pedTot = ped.reduce(function (a, b) { return a + b; }, 0);
       if (!r.despacho_numero) {
         h += '<div style="font-size:12px;margin-bottom:2px"><b style="color:var(--bad,#c0392b)">Esperando el despacho</b></div><div class="ped-sub" style="margin:0;font-size:12px">' +
-          gr.map(function (g, i) { return ped[i] ? esc(g.etq) + ': ' + fmt0(ped[i]) + ' u' : ''; }).filter(Boolean).join(' · ') + ' · total ' + fmt0(pedTot) + ' u</div>';
+          gr.map(function (g, i) { return ped[i] ? esc(g.etq2) + ': ' + fmt0(ped[i]) + ' u' : ''; }).filter(Boolean).join(' · ') + ' · total ' + fmt0(pedTot) + ' u</div>';
       } else {
         var des = rtSuma(R.it.filter(function (x) { return x.despacho_numero === r.despacho_numero; }), gr), okk = true, filas = '';
         gr.forEach(function (g, i) {
           if (!ped[i] && !des.por[i]) return; var df = des.por[i] - ped[i]; if (Math.abs(df) > 0.01) okk = false;
-          filas += '<div style="display:grid;grid-template-columns:minmax(0,1fr) 58px 58px 58px;gap:4px;padding:4px 0;border-top:1px solid var(--line,#d5deea);font-size:12px;font-variant-numeric:tabular-nums"><span>' + esc(g.etq) + '</span><span style="text-align:right">' + fmt0(ped[i]) + '</span><span style="text-align:right">' + fmt0(des.por[i]) + '</span><span style="text-align:right;font-weight:700;color:' + (Math.abs(df) > 0.01 ? 'var(--bad,#c0392b)' : 'var(--ok,#2e9d5b)') + '">' + (df > 0 ? '+' : '') + fmt0(df) + '</span></div>';
+          filas += '<div style="display:grid;grid-template-columns:minmax(0,1fr) 58px 58px 58px;gap:4px;padding:4px 0;border-top:1px solid var(--line,#d5deea);font-size:12px;font-variant-numeric:tabular-nums"><span>' + esc(g.etq2) + '</span><span style="text-align:right">' + fmt0(ped[i]) + '</span><span style="text-align:right">' + fmt0(des.por[i]) + '</span><span style="text-align:right;font-weight:700;color:' + (Math.abs(df) > 0.01 ? 'var(--bad,#c0392b)' : 'var(--ok,#2e9d5b)') + '">' + (df > 0 ? '+' : '') + fmt0(df) + '</span></div>';
         });
         if (des.sin) { okk = false; filas += '<div style="padding:4px 0;border-top:1px solid var(--line,#d5deea);font-size:12px;color:var(--bad,#c0392b)">Sin asignar: ' + fmt0(des.sin) + ' u</div>'; }
         h += '<div style="font-size:12px;margin-bottom:4px"><b style="color:' + (okk ? 'var(--ok,#2e9d5b)' : 'var(--bad,#c0392b)') + '">' + (okk ? 'Conforme' : 'Con diferencias') + '</b> · despacho ' + esc(r.despacho_numero) + '</div>' +
@@ -2414,9 +2418,12 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
         '<div class="ped-sub" style="margin:0 0 4px">' + (f ? esc(fecha(f)) : 'sin fecha') + (d && d.canal ? ' · canal ' + esc(d.canal) : '') + (d && d.bultos ? ' · ' + d.bultos + ' bultos' : '') + (d && d.cotizacion ? ' · cotiz. ' + fmt(d.cotizacion) : '') + (rl ? ' · retiro ' + rl.numero : '') + '</div>' +
         fila('FOB' + (d && (d.flete_usd != null || d.seguro_usd != null) ? ' / flete / seguro' : ''), d ? fmt(d.fob_usd) + (d.flete_usd != null || d.seguro_usd != null ? ' / ' + fmt(d.flete_usd) + ' / ' + fmt(d.seguro_usd) : '') : (m ? fmt(m.importe_fob) : '–')) +
         (d && d.valor_aduana_usd != null ? fila('Valor en aduana', 'USD ' + fmt(d.valor_aduana_usd)) : '') + (d ? fila('Tributos', 'USD ' + fmt(d.total_usd)) : '') + (m ? fila('Saldo MULC', 'USD ' + fmt(m.saldo)) : '');
+      var la = (R.lec || []).filter(function (x) { return x.despacho_numero === n; })[0];
+      if (la && its.length && la.estado === 'guardado') h += '<div class="ped-sub" style="margin:4px 0 0;font-size:12px">🤖 Leído automáticamente del mail · ' + esc(la.detalle || '') + '</div>';
+      else if (la && !its.length && la.estado !== 'guardado') h += '<div class="ped-sub" style="margin:4px 0 0;font-size:12px;color:var(--bad,#c0392b)">' + (la.estado === 'revisar' ? 'La lectura automática necesita tu revisión: ' : 'La lectura automática falló: ') + esc(la.detalle || '') + ' · tocá "Leer del mail"</div>';
       if (its.length) {
         var sx = rtSuma(its, gr);
-        h += '<div class="ped-sub" style="margin:4px 0 0;font-size:12px">' + gr.map(function (g, i) { return sx.por[i] ? esc(g.etq) + ': ' + fmt0(sx.por[i]) + ' u' : ''; }).filter(Boolean).join(' · ') + (sx.sin ? ' · sin asignar: ' + fmt0(sx.sin) + ' u' : '') + '</div>';
+        h += '<div class="ped-sub" style="margin:4px 0 0;font-size:12px">' + gr.map(function (g, i) { return sx.por[i] ? esc(g.etq2) + ': ' + fmt0(sx.por[i]) + ' u' : ''; }).filter(Boolean).join(' · ') + (sx.sin ? ' · sin asignar: ' + fmt0(sx.sin) + ' u' : '') + '</div>';
       }
       if (can('imp.despachos')) {
         var dc = rtDoc(n);
@@ -2475,11 +2482,11 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     v.items.forEach(function (x, i) {
       h += '<div style="' + rec + '"><div style="font-weight:700;font-size:14px">Ítem ' + x.item + ' · ' + fmt0(x.cantidad) + ' u</div>' +
         '<div class="ped-sub" style="margin:0 0 6px">' + esc(x.posicion) + (x.codigo ? ' · código ' + esc(x.codigo) : ' · sin código') + (x.fob_usd != null ? ' · FOB ' + fmt(x.fob_usd) : '') + '</div><div>' +
-        gr.map(function (g, k) { return '<button style="' + chip(x.g === k) + '" onclick="IMP.retAsig(' + i + ',' + k + ')">' + esc(g.etq) + '</button>'; }).join('') +
+        gr.map(function (g, k) { return '<button style="' + chip(x.g === k) + '" onclick="IMP.retAsig(' + i + ',' + k + ')">' + esc(g.etq2) + '</button>'; }).join('') +
         '<button style="' + chip(x.g < 0) + '" onclick="IMP.retAsig(' + i + ',-1)">Sin asignar</button></div></div>';
     });
     var tot = gr.map(function () { return 0; }), sin = 0; v.items.forEach(function (x) { if (x.g >= 0) tot[x.g] += Number(x.cantidad); else sin += Number(x.cantidad); });
-    h += '<div style="' + rec + '"><div style="' + tit + '">Unidades de este despacho</div>' + gr.map(function (g, k) { return '<div style="display:flex;justify-content:space-between;font-size:13px;padding:2px 0"><span>' + esc(g.etq) + '</span><span style="font-weight:600">' + fmt0(tot[k]) + ' u</span></div>'; }).join('') +
+    h += '<div style="' + rec + '"><div style="' + tit + '">Unidades de este despacho</div>' + gr.map(function (g, k) { return '<div style="display:flex;justify-content:space-between;font-size:13px;padding:2px 0"><span>' + esc(g.etq2) + '</span><span style="font-weight:600">' + fmt0(tot[k]) + ' u</span></div>'; }).join('') +
       (sin ? '<div style="display:flex;justify-content:space-between;font-size:13px;padding:2px 0;color:var(--bad,#c0392b)"><span>Sin asignar</span><span style="font-weight:600">' + fmt0(sin) + ' u</span></div>' : '') + '</div>';
     if (RT.ret.length) {
       h += '<div style="' + rec + '"><div style="' + tit + '">Retiro al que corresponde</div>' + RT.ret.map(function (r) {
@@ -2539,7 +2546,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
     var nr = RT.nr, gr = RT.gr, n = rtProxNum();
     var h = '<div style="' + rec + '"><div style="' + tit + '">Nuevo retiro n.º ' + n + '</div><div style="display:grid;grid-template-columns:minmax(0,1fr) 62px 84px;gap:6px;font-size:12px;color:var(--text-secondary,#5b6b80);margin-bottom:4px"><span>Producto</span><span style="text-align:right">Sin pedir</span><span style="text-align:right">A retirar</span></div>';
     gr.forEach(function (g, i) {
-      h += '<div style="display:grid;grid-template-columns:minmax(0,1fr) 62px 84px;gap:6px;align-items:center;padding:4px 0;border-top:1px solid var(--line,#d5deea)"><span>' + esc(g.etq) + '</span><span style="text-align:right">' + fmt0(nr.sp[i]) + '</span>' +
+      h += '<div style="display:grid;grid-template-columns:minmax(0,1fr) 62px 84px;gap:6px;align-items:center;padding:4px 0;border-top:1px solid var(--line,#d5deea)"><span>' + esc(g.etq2) + '</span><span style="text-align:right">' + fmt0(nr.sp[i]) + '</span>' +
         (nr.sp[i] > 0 ? '<input id="rtNr' + i + '" type="text" inputmode="numeric" value="' + esc(nr.v[i]) + '" placeholder="0" style="text-align:right;width:84px;box-sizing:border-box" oninput="IMP.retNrTot()">' : '<span style="text-align:right;color:var(--text-secondary,#5b6b80)">–</span>') + '</div>';
     });
     h += '<div style="display:flex;justify-content:space-between;padding:8px 0 2px;border-top:1px solid var(--line,#d5deea);margin-top:4px"><span style="color:var(--text-secondary,#5b6b80)">Total a retirar</span><b id="rtNrTot">0 u</b></div>' +
@@ -2575,7 +2582,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
         });
         y += 10; t(M, y, 'UNIDADES A RETIRAR', true, 11, 60); y += 6; d.setDrawColor(200, 208, 220); d.setLineWidth(0.5); d.line(M, y, W - M, y); y += 16;
         t(M, y, 'Producto', true, 9.5, 90); t(M + 280, y, 'Código', true, 9.5, 90); t(W - M, y, 'Unidades', true, 9.5, 90, { align: 'right' }); y += 6; d.line(M, y, W - M, y); y += 15;
-        lineas.forEach(function (x) { t(M, y, x.g.etq, false, 11); t(M + 280, y, x.g.cod || '', false, 9.5, 90); t(W - M, y, fmt0(x.c), true, 11, null, { align: 'right' }); y += 18; });
+        lineas.forEach(function (x) { d.setFont('helvetica', 'normal'); d.setFontSize(11); var ls = d.splitTextToSize ? d.splitTextToSize(String(x.g.etq2), 265) : [String(x.g.etq2)]; ls.forEach(function (ln, q) { t(M, y + q * 13, ln, false, 11); }); t(M + 280, y, x.g.cod || '', false, 9.5, 90); t(W - M, y, fmt0(x.c), true, 11, null, { align: 'right' }); y += 18 + (ls.length - 1) * 13; });
         d.setDrawColor(30, 58, 95); d.setLineWidth(1); d.line(M, y, W - M, y); y += 18; t(M, y, 'TOTAL', true, 12); t(W - M, y, fmt0(l.tot) + (l.tot === 1 ? ' unidad' : ' unidades'), true, 12, null, { align: 'right' });
         t(M, 820, 'Solicitamos que el despacho se oficialice con estas cantidades.', false, 8, 120);
         return d.output('blob');
@@ -2586,7 +2593,7 @@ return '<div class="pedido" onclick="IMP.ficha(\'' + o.id + '\')" style="cursor:
       })
       .then(function (ruta) {
         var nom = 'Retiro ' + n + ' - ' + ref + '.pdf';
-        var cuerpo = 'Les enviamos el detalle del retiro ' + n + ' de la operación ' + ref + (p.producto ? ' (' + p.producto + ')' : '') + ':\n\n' + lineas.map(function (x) { return '- ' + x.g.etq + ': ' + fmt0(x.c) + (x.c === 1 ? ' unidad' : ' unidades'); }).join('\n') + '\n\nTotal: ' + fmt0(l.tot) + (l.tot === 1 ? ' unidad' : ' unidades') + '. Adjuntamos el detalle en PDF.\nSolicitamos que el despacho se oficialice con estas cantidades.';
+        var cuerpo = 'Les enviamos el detalle del retiro ' + n + ' de la operación ' + ref + (p.producto ? ' (' + p.producto + ')' : '') + ':\n\n' + lineas.map(function (x) { return '- ' + x.g.etq2 + ': ' + fmt0(x.c) + (x.c === 1 ? ' unidad' : ' unidades'); }).join('\n') + '\n\nTotal: ' + fmt0(l.tot) + (l.tot === 1 ? ' unidad' : ' unidades') + '. Adjuntamos el detalle en PDF.\nSolicitamos que el despacho se oficialice con estas cantidades.';
         return rest('retiros?id=eq.' + rid, { metodo: 'PATCH', cuerpo: { pdf_path: ruta } })
           .then(function () { return rest('mails_despachante', { metodo: 'POST', devolver: true, cuerpo: { operacion_id: op, ruta: ruta, nombre: nom, tipo: 'retiro', asunto: 'Retiro ' + n + ' - ' + ref + (prov ? ' - ' + prov : ''), cuerpo: cuerpo, retiro_id: rid, solicitado_por: uid } }); })
           .then(function (m) { mailOk = true; return rest('retiros?id=eq.' + rid, { metodo: 'PATCH', cuerpo: { mail_id: m[0].id } }); });
