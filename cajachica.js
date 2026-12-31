@@ -91,7 +91,8 @@ var CC = (function () {
     aplicarPerm();
     if (!C.mes) C.mes = hoyIso().slice(0, 7);
     var s = $('vCaja'); s.innerHTML = '<div class="vacio">Cargando…</div>';
-    var carga = C.conceptos.length ? Promise.resolve() : Promise.all([
+    // las listas se vuelven a leer cada vez que se abre la pantalla (si no, no se ven los conceptos y personas cargados desde otro lado)
+    var carga = Promise.all([
       rest('cc_conceptos?select=codigo,nombre,activo,grupo,tipo,traspaso_desde,traspaso_hasta&order=codigo'), rest('cc_destinos?select=codigo,nombre,es_banco&order=codigo'),
       rest('cc_personas?select=id,nombre,tipo&activo=eq.true&order=nombre')
     ]).then(function (r) { C.conceptos = r[0]; C.destinos = r[1]; C.personas = r[2]; });
