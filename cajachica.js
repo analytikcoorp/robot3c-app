@@ -93,7 +93,7 @@ var CC = (function () {
     var s = $('vCaja'); s.innerHTML = '<div class="vacio">Cargando…</div>';
     // las listas se vuelven a leer cada vez que se abre la pantalla (si no, no se ven los conceptos y personas cargados desde otro lado)
     var carga = Promise.all([
-      rest('cc_conceptos?select=codigo,nombre,activo,grupo,tipo,traspaso_desde,traspaso_hasta&order=codigo'), rest('cc_destinos?select=codigo,nombre,es_banco&order=codigo'),
+      rest('cc_conceptos?select=codigo,nombre,activo,grupo,tipo,traspaso_desde,traspaso_hasta,tipo_persona&order=codigo'), rest('cc_destinos?select=codigo,nombre,es_banco&order=codigo'),
       rest('cc_personas?select=id,nombre,tipo&activo=eq.true&order=nombre')
     ]).then(function (r) { C.conceptos = r[0]; C.destinos = r[1]; C.personas = r[2]; });
     carga.then(function () { return C.sol === 'cheq' ? cargarCheques() : cargarMes(); }).then(pintar)
@@ -285,14 +285,13 @@ var CC = (function () {
       '<tr style="font-weight:800;border-top:2px solid var(--line-fuerte)"><td style="padding:8px 4px">Saldo final</td><td style="text-align:right">' + fmt0(cajas + debe) + '</td><td style="text-align:right">' + fmt0(haber) + '</td><td style="text-align:right;' + (fin < 0 ? 'color:#e5484d' : '') + '">' + fmt0(fin) + '</td><td></td></tr></tbody></table></div>' +
       (C.perm.cargar ? '<div class="pedido" style="border:1px solid var(--accent,#2f81f7);padding:8px">' +
         '<div style="display:flex;gap:4px;align-items:center;margin:0 0 4px">' +
-        '<input id="ccC" list="ccLC" autocomplete="off" placeholder="Concepto" aria-label="Concepto" style="flex:3;min-width:0;height:36px;box-sizing:border-box" onchange="CC.concCambio()" oninput="CC.hint()" onkeydown="CC.tecla(event,\'c\')">' +
-        '<input id="ccP" list="ccLP" autocomplete="off" placeholder="Persona" aria-label="Persona (opcional)" style="flex:2;min-width:0;height:36px;box-sizing:border-box" oninput="CC.hint()" onkeydown="CC.tecla(event,\'p\')">' +
+        '<input id="ccC" autocomplete="off" placeholder="Concepto" aria-label="Concepto" style="flex:3;min-width:0;height:36px;box-sizing:border-box" onchange="CC.concCambio()" onfocus="CC.sug(\'c\')" oninput="CC.hint();CC.sug(\'c\')" onkeydown="CC.tecla(event,\'c\')">' +
+        '<input id="ccP" autocomplete="off" placeholder="Persona" aria-label="Persona (opcional)" style="flex:2;min-width:0;height:36px;box-sizing:border-box" onfocus="CC.sug(\'p\')" oninput="CC.hint();CC.sug(\'p\')" onkeydown="CC.tecla(event,\'p\')">' +
         '<button type="button" id="ccS" data-s="haber" class="btn" style="flex:none;width:40px;height:36px;padding:0;font-size:20px;line-height:1;display:inline-flex;align-items:center;justify-content:center" aria-label="Egreso" title="Egreso o ingreso" onclick="CC.signo()">−</button></div>' +
-        '<div style="display:flex;gap:4px;align-items:center"><input id="ccD" autocomplete="off" placeholder="Detalle (opcional)" aria-label="Detalle" style="flex:1;min-width:0;height:36px;box-sizing:border-box" onkeydown="CC.tecla(event,\'i\')">' +
-        '<input id="ccI" inputmode="decimal" autocomplete="off" placeholder="Importe" aria-label="Importe" style="flex:none;width:108px;height:36px;box-sizing:border-box;text-align:right" onkeydown="CC.tecla(event,\'i\')">' +
+        '<div style="display:flex;gap:4px;align-items:center"><input id="ccD" autocomplete="off" onfocus="CC.cerrarSug()" placeholder="Detalle (opcional)" aria-label="Detalle" style="flex:1;min-width:0;height:36px;box-sizing:border-box" onkeydown="CC.tecla(event,\'i\')">' +
+        '<input id="ccI" inputmode="decimal" autocomplete="off" onfocus="CC.cerrarSug()" placeholder="Importe" aria-label="Importe" style="flex:none;width:108px;height:36px;box-sizing:border-box;text-align:right" onkeydown="CC.tecla(event,\'i\')">' +
         '<button type="button" class="btn" style="flex:none;width:40px;height:36px;padding:0;display:inline-flex;align-items:center;justify-content:center" aria-label="Guardar" title="Guardar" onclick="CC.guardarFila()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>' +
-        '<datalist id="ccLC">' + conceptosCaja(true).map(function (c) { return '<option value="' + esc(c.nombre) + '" label="' + esc(c.grupo || '') + '"></option>'; }).join('') + '</datalist>' +
-        '<datalist id="ccLP">' + C.personas.map(function (x) { return '<option value="' + esc(x.nombre) + '"' + (x.tipo ? ' label="' + esc(x.tipo) + '"' : '') + '></option>'; }).join('') + '</datalist>' +
+        '<div id="ccSg" hidden style="margin-top:6px;max-height:230px;overflow:auto;border:1px solid var(--line-fuerte,rgba(127,127,127,.35));border-radius:10px"></div>' +
         '<div id="ccH" class="ped-sub" aria-live="polite" style="margin:6px 0 0;min-height:16px"></div>' +
         '<div style="display:flex;gap:16px;margin-top:6px;font-size:13px"><a href="#" style="color:var(--accent,#2f81f7)" onclick="CC.pegarMovs();return false">Pegar de Excel</a>' + (C.caja.recibe_rendiciones ? '<a href="#" style="color:var(--accent,#2f81f7)" onclick="CC.rendicion();return false">Dólares y cheque regalo</a>' : '') + '</div></div>' : '');
     if (C.foco) { C.foco = false; var q = $('ccC'); if (q) q.focus(); }
@@ -410,11 +409,38 @@ var CC = (function () {
     } else if (campo === 'p') $('ccI').focus();
     else guardarFila();
   }
+  // lista propia de sugerencias (el teclado del iPhone solo muestra 3 de un datalist)
+  function sug(campo) {
+    var box = $('ccSg'); if (!box) return;
+    var inp = $(campo === 'c' ? 'ccC' : 'ccP'), k = normNombre(inp.value), items = [];
+    C.sugCampo = campo;
+    if (campo === 'c') {
+      items = conceptosCaja(true).filter(function (c) { return !k || normNombre(c.nombre).indexOf(k) >= 0; }).map(function (c) { return { v: c.nombre, g: c.grupo || 'Sin grupo' }; });
+    } else {
+      var cc = buscarCon($('ccC').value), tp = cc && cc.tipo_persona;
+      var base = C.personas.filter(function (x) { return !k || normNombre(x.nombre).indexOf(k) >= 0; });
+      if (tp && !k) base = base.filter(function (x) { return x.tipo === tp; });
+      items = base.map(function (x) { return { v: x.nombre, g: x.tipo || 'Sin tipo' }; });
+    }
+    if (!items.length) { box.hidden = true; return; }
+    var tot = items.length, ult = null;
+    box.innerHTML = items.slice(0, 60).map(function (it) {
+      var cab = it.g !== ult ? '<div class="ped-sub" style="margin:0;padding:4px 10px;background:var(--surface-1,rgba(127,127,127,.1))">' + esc(it.g) + '</div>' : ''; ult = it.g;
+      return cab + '<div role="button" style="padding:9px 12px;border-top:1px solid var(--line,rgba(127,127,127,.15));cursor:pointer" data-v="' + esc(it.v) + '" onpointerdown="event.preventDefault();CC.elegirSug(this)">' + esc(it.v) + '</div>';
+    }).join('') + (tot > 60 ? '<div class="ped-sub" style="margin:0;padding:6px 12px">Hay ' + (tot - 60) + ' más: escribí para filtrar</div>' : '');
+    box.hidden = false;
+  }
+  function elegirSug(el) {
+    var campo = C.sugCampo, inp = $(campo === 'c' ? 'ccC' : 'ccP'); inp.value = el.getAttribute('data-v');
+    var box = $('ccSg'); if (box) box.hidden = true;
+    if (campo === 'c') { concCambio(); $('ccP').focus(); } else { hint(); $('ccI').focus(); }
+  }
+  function cerrarSug() { var box = $('ccSg'); if (box) box.hidden = true; }
   function altaCon(texto, ing) {
     var c = buscarCon(texto); if (c) return Promise.resolve(c);
     return rest('cc_conceptos', { metodo: 'POST', prefer: 'return=representation', cuerpo: { nombre: texto, tipo: ing ? 'ingreso' : 'egreso' } })
       .then(function (r) { var n = r && r[0]; C.conceptos.push(n); return n; })
-      .catch(function () { return rest('cc_conceptos?select=codigo,nombre,activo,grupo,tipo,traspaso_desde,traspaso_hasta&order=codigo').then(function (r) { C.conceptos = r; var n = buscarCon(texto); if (!n) throw new Error('No pude crear el concepto'); return n; }); });
+      .catch(function () { return rest('cc_conceptos?select=codigo,nombre,activo,grupo,tipo,traspaso_desde,traspaso_hasta,tipo_persona&order=codigo').then(function (r) { C.conceptos = r; var n = buscarCon(texto); if (!n) throw new Error('No pude crear el concepto'); return n; }); });
   }
   function altaPer(texto) {
     texto = (texto || '').trim(); if (!texto) return Promise.resolve(null);
@@ -1144,7 +1170,7 @@ var CC = (function () {
            mov: mov, guardarMov: guardarMov, borrarMov: borrarMov, rendicion: rendicion, guardarRend: guardarRend,
            filtroCheq: filtroCheq, buscarCheq: buscarCheq, abrirFirm: abrirFirm, cheque: cheque, guardarCheque: guardarCheque, borrarCheque: borrarCheque,
            elegir: elegir, elegirTodos: elegirTodos, asignar: asignar, tipoOp: tipoOp, guardarOper: guardarOper, anularOper: anularOper, verOper: verOper,
-           cajasVer: cajasVer, movVer: movVer, rendCambio: rendCambio, aceptar: aceptar, aceptarTodas: aceptarTodas, concepto: concepto, setConcepto: setConcepto, signo: signo, concCambio: concCambio, hint: hint, tecla: tecla, guardarFila: guardarFila, persona: persona, setPersona: setPersona, pegarMovs: pegarMovs, pegarVer: pegarVer, pegarCargar: pegarCargar,
+           cajasVer: cajasVer, movVer: movVer, rendCambio: rendCambio, aceptar: aceptar, aceptarTodas: aceptarTodas, concepto: concepto, setConcepto: setConcepto, signo: signo, concCambio: concCambio, sug: sug, elegirSug: elegirSug, cerrarSug: cerrarSug, hint: hint, tecla: tecla, guardarFila: guardarFila, persona: persona, setPersona: setPersona, pegarMovs: pegarMovs, pegarVer: pegarVer, pegarCargar: pegarCargar,
            crAbrir: crAbrir, crGlobal: crGlobal, crIn: crIn, crCambio: crCambio, crTecla: crTecla, crMas: crMas, crQuitar: crQuitar, crPeg: crPeg, crPegar: crPegar, crArchivos: crArchivos, crGuardar: crGuardar, verArchivo: verArchivo,
            cuentas: cuentas, cuenta: cuenta, guardarCuenta: guardarCuenta, pdfOper: pdfOper, mandarPdf: mandarPdf };
 })();
