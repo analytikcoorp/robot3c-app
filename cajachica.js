@@ -93,7 +93,7 @@ var CC = (function () {
     var s = $('vCaja'); s.innerHTML = '<div class="vacio">Cargando…</div>';
     // las listas se vuelven a leer cada vez que se abre la pantalla (si no, no se ven los conceptos y personas cargados desde otro lado)
     var carga = Promise.all([
-      rest('cc_conceptos?select=codigo,nombre,activo,grupo,tipo,traspaso_desde,traspaso_hasta,tipo_persona&order=codigo'), rest('cc_destinos?select=codigo,nombre,es_banco&order=codigo'),
+      rest('cc_conceptos?select=codigo,nombre,activo,grupo,tipo,traspaso_desde,traspaso_hasta,tipo_persona,signo&order=codigo'), rest('cc_destinos?select=codigo,nombre,es_banco&order=codigo'),
       rest('cc_personas?select=id,nombre,tipo&activo=eq.true&order=nombre')
     ]).then(function (r) { C.conceptos = r[0]; C.destinos = r[1]; C.personas = r[2]; });
     carga.then(function () { return C.sol === 'cheq' ? cargarCheques() : cargarMes(); }).then(pintar)
@@ -386,7 +386,8 @@ var CC = (function () {
   function concCambio() {
     var c = buscarCon($('ccC').value);
     if (c) {
-      signo(esTras(c) ? (c.traspaso_desde === C.caja.codigo ? 'haber' : 'debe') : (c.tipo === 'ingreso' ? 'debe' : 'haber'));
+      if (c.signo !== 'libre')
+      signo(esTras(c) ? (c.traspaso_desde === C.caja.codigo ? 'haber' : 'debe') : (c.signo === 'debe' || c.signo === 'haber' ? c.signo : (c.tipo === 'ingreso' ? 'debe' : 'haber')));
       var pid = C.memP && C.memP[c.codigo], pe = $('ccP');
       if (pid && pe && !pe.value.trim()) pe.value = nomPersona(pid);
     }
@@ -396,6 +397,7 @@ var CC = (function () {
     var h = $('ccH'); if (!h) return;
     var t = $('ccC').value.trim(), p = $('ccP').value.trim(), m = [];
     var ct = buscarCon(t);
+    if (ct && ct.signo === 'libre') m.push('Puede sumar o restar: elegí + o − con el botón');
     if (ct && esTras(ct)) m.push('Traspaso: se anota también en «' + otraCaja(ct) + '»');
     if (t && !atajo(t) && !ct) m.push('Concepto nuevo: «' + t + '» se crea al guardar');
     if (p && !buscarPer(p)) m.push('Persona nueva: «' + p + '» se crea al guardar');
@@ -442,7 +444,7 @@ var CC = (function () {
     var c = buscarCon(texto); if (c) return Promise.resolve(c);
     return rest('cc_conceptos', { metodo: 'POST', prefer: 'return=representation', cuerpo: { nombre: texto, tipo: ing ? 'ingreso' : 'egreso' } })
       .then(function (r) { var n = r && r[0]; C.conceptos.push(n); return n; })
-      .catch(function () { return rest('cc_conceptos?select=codigo,nombre,activo,grupo,tipo,traspaso_desde,traspaso_hasta,tipo_persona&order=codigo').then(function (r) { C.conceptos = r; var n = buscarCon(texto); if (!n) throw new Error('No pude crear el concepto'); return n; }); });
+      .catch(function () { return rest('cc_conceptos?select=codigo,nombre,activo,grupo,tipo,traspaso_desde,traspaso_hasta,tipo_persona,signo&order=codigo').then(function (r) { C.conceptos = r; var n = buscarCon(texto); if (!n) throw new Error('No pude crear el concepto'); return n; }); });
   }
   function altaPer(texto) {
     texto = (texto || '').trim(); if (!texto) return Promise.resolve(null);
