@@ -205,10 +205,11 @@ var CC = (function () {
     });
     var ks = LOCALES.filter(function (l) { return t[l]; }).concat(Object.keys(t).filter(function (l) { return LOCALES.indexOf(l) < 0; }));
     var tot = { e: 0, t: 0, d: 0, c: 0, v: 0 };
-    var fila = function (n, o, neg) { return '<tr' + (neg ? ' style="font-weight:800"' : '') + '><td>' + esc(n) + '</td><td style="text-align:right">' + fmt0(o.e) + '</td><td style="text-align:right">' + fmt0(o.t) + '</td><td style="text-align:right">' + fmt0(o.v) + '</td></tr>'; };
+    var pc = function (x, v) { return '<div class="ped-sub" style="margin:0;font-size:11px;font-weight:400">' + (v > 0 ? (x / v * 100).toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %' : '—') + '</div>'; };
+    var fila = function (n, o, neg) { return '<tr' + (neg ? ' style="font-weight:800"' : '') + '><td>' + esc(n) + '</td><td style="text-align:right">' + fmt0(o.e) + pc(o.e, o.v) + '</td><td style="text-align:right">' + fmt0(o.t) + pc(o.t, o.v) + '</td><td style="text-align:right">' + fmt0(o.v) + '</td></tr>'; };
     var cuerpo = ks.map(function (l) { Object.keys(tot).forEach(function (k) { tot[k] += t[l][k]; }); return fila(l, t[l]); }).join('');
     return '<div class="pedido" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13.5px"><thead><tr class="ped-sub"><th style="text-align:left">Local</th><th style="text-align:right">Efectivo</th><th style="text-align:right">Tarjeta</th><th style="text-align:right">Ventas</th></tr></thead><tbody>' +
-      (ks.length ? cuerpo + fila('Total', tot, true) : '<tr><td colspan="4" class="ped-sub">Sin rendiciones en el mes.</td></tr>') + '</tbody></table></div>';
+      (ks.length ? cuerpo + fila('Total', tot, true) : '<tr><td colspan="4" class="ped-sub">Sin rendiciones en el mes.</td></tr>') + '</tbody></table>' + (ks.length ? '<div class="ped-sub" style="margin:6px 0 0;font-size:11px">El porcentaje es sobre las ventas del local.</div>' : '') + '</div>';
   }
   function mesIr(n) { C.mes = mesMas(C.mes, n); C.dia = null; abrir(); }
   function vistaMes(v) { C.vista = v; pintarMes(); }
