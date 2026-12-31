@@ -162,7 +162,7 @@ var CC = (function () {
       '<div style="display:flex;justify-content:space-between;font-size:13px"><span style="color:var(--ok,#30a46c)">Ingresos $ ' + fmtM(ing) + '</span><span style="color:#e5484d">Egresos $ ' + fmtM(egr) + '</span></div></div>' +
       '<div style="display:flex;gap:6px;align-items:center;margin:10px 0">' + [['dias', 'Días'], ['conc', 'Por concepto']].concat(C.caja.recibe_rendiciones ? [['loc', 'Por local']] : []).map(function (k) {
         return '<button class="chip' + (k[0] === C.vista ? ' act' : '') + '" style="text-transform:none" onclick="CC.vistaMes(\'' + k[0] + '\')">' + k[1] + '</button>'; }).join('') +
-      (C.perm.cargar ? '<button class="btn" style="margin-left:auto;padding:6px 12px;font-size:13px" onclick="CC.nuevoDia()">＋ Día</button>' : '') + '</div>';
+      '<button class="chip" style="text-transform:none;margin-left:auto" onclick="CC.arqueo()">Arqueo</button>' + (C.perm.cargar ? '<button class="btn" style="padding:6px 12px;font-size:13px" onclick="CC.nuevoDia()">＋ Día</button>' : '') + '</div>';
     if (C.vista === 'loc' && !C.caja.recibe_rendiciones) C.vista = 'dias';
     if (C.vista === 'conc') h += porConcepto(); else if (C.vista === 'loc') h += porLocal(); else h += listaDias(dias);
     s.innerHTML = h;
@@ -283,6 +283,7 @@ var CC = (function () {
       btnEliminar() + '<button type="button" class="btn sec" onclick="CC.volver()" aria-label="Volver al mes" title="Volver al mes" style="flex:none;width:44px;height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:12px">' + IC.calendario + '</button></div>' +
       '<div class="pedido" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="background:var(--surface-1,rgba(127,127,127,.1))"><th style="text-align:left;font-size:15px;font-weight:600;color:var(--text,inherit);padding:7px 2px 7px 4px;border-radius:8px 0 0 8px">Detalle</th><th style="font-size:15px;font-weight:600;color:var(--text,inherit);padding:7px 2px;text-align:center">Debe</th><th style="font-size:15px;font-weight:600;color:var(--text,inherit);padding:7px 2px;text-align:center">Haber</th><th style="font-size:15px;font-weight:600;color:var(--text,inherit);padding:7px 2px;text-align:center">Saldo</th><th style="border-radius:0 8px 8px 0"></th></tr></thead><tbody>' + cuerpo +
       '<tr style="font-weight:800;border-top:2px solid var(--line-fuerte)"><td style="padding:8px 4px">Saldo final</td><td style="text-align:right">' + fmt0(cajas + debe) + '</td><td style="text-align:right">' + fmt0(haber) + '</td><td style="text-align:right;' + (fin < 0 ? 'color:#e5484d' : '') + '">' + fmt0(fin) + '</td><td></td></tr></tbody></table></div>' +
+      '<div style="margin:8px 0"><button type="button" class="chip" style="text-transform:none" onclick="CC.arqueo()">Arqueo de caja</button></div>' +
       (C.perm.cargar ? '<div class="pedido" style="border:1px solid var(--accent,#2f81f7);padding:8px">' +
         '<div style="display:flex;gap:4px;align-items:center;margin:0 0 4px">' +
         '<input id="ccC" autocomplete="off" placeholder="Concepto" aria-label="Concepto" style="flex:3;min-width:0;height:36px;box-sizing:border-box" onchange="CC.concCambio()" onfocus="CC.sug(\'c\')" oninput="CC.hint();CC.sug(\'c\')" onkeydown="CC.tecla(event,\'c\')">' +
@@ -604,6 +605,73 @@ var CC = (function () {
     var xm = C.movs.filter(function (m) { return m.id === id; })[0];
     if (!confirm(xm && xm.traspaso_id ? 'Es un traspaso: se saca también de la otra caja. ¿Seguir?' : '¿Sacar este movimiento de la caja?')) return;
     rest('cc_movimientos?id=eq.' + id, { metodo: 'DELETE' }).then(function () { cerrarHoja(); toast('Movimiento sacado'); return refrescarDia(); }).catch(function (e) { toast(e.message || e); });
+  }
+
+
+  // ------------------------------------------------------------ arqueo de caja
+  var DENOM = [20000, 10000, 2000, 1000, 500, 200, 100, 50, 20, 10];
+  function saldoAl(f) {
+    var r = C.saldos.filter(function (x) { return x.fecha <= f; }).pop();
+    return r ? Number(r.saldo_final) : Number(C.base || 0);
+  }
+  function arqueo() {
+    if (!C.caja) return;
+    var dias = diasConDatos(), f = C.dia || (dias.length ? dias[dias.length - 1].fecha : C.mes + '-01');
+    if (C.mes && f.slice(0, 7) !== C.mes) f = dias.length ? dias[dias.length - 1].fecha : f;
+    C.arq = { fecha: f, sistema: saldoAl(f) };
+    var edit = C.perm.cargar;
+    var filas = DENOM.map(function (d, i) {
+      return '<div style="display:flex;align-items:center;gap:6px;padding:3px 0;border-top:0.5px solid var(--line,rgba(127,127,127,.2))"><span style="width:70px;font-weight:600">$ ' + fmt0(d) + '</span><span class="ped-sub" style="margin:0">×</span>' +
+        '<input id="aq_' + i + '" type="number" inputmode="numeric" min="0" step="1" ' + (edit ? '' : 'disabled ') + 'aria-label="Cantidad de billetes de ' + d + '" oninput="CC.arqCalc()" onfocus="this.select()" style="width:70px;height:34px;box-sizing:border-box;text-align:right">' +
+        '<span id="aqs_' + i + '" style="flex:1;text-align:right;font-size:13px"></span></div>';
+    }).join('');
+    abrirHoja('<h2 class="vt">Arqueo · ' + esc(C.caja.nombre) + CRUZ + '</h2>' +
+      '<div class="ped-sub" style="margin:0 0 8px">Saldo del sistema al ' + deIso(f) + ' (cierre del día)</div>' +
+      '<div class="pedido" style="margin:0 0 8px"><div style="display:flex;justify-content:space-between"><span>Saldo del sistema</span><b>$ ' + fmt0(C.arq.sistema) + '</b></div></div>' +
+      '<div class="ped-sub" style="margin:0 0 2px">Contá los billetes y anotá la cantidad de cada uno</div>' + filas +
+      '<div style="display:flex;align-items:center;gap:6px;padding:3px 0;border-top:0.5px solid var(--line,rgba(127,127,127,.2))"><span style="flex:1">Monedas y otros ($)</span><input id="aq_o" type="number" inputmode="decimal" min="0" step="0.01" ' + (edit ? '' : 'disabled ') + 'oninput="CC.arqCalc()" onfocus="this.select()" style="width:110px;height:34px;box-sizing:border-box;text-align:right"></div>' +
+      '<div class="pedido" style="margin:10px 0 6px"><div style="display:flex;justify-content:space-between"><span>Total contado</span><b id="aqT">$ 0</b></div>' +
+      '<div style="display:flex;justify-content:space-between;margin-top:4px"><span>Diferencia</span><b id="aqD">$ 0</b></div><div id="aqE" class="ped-sub" style="margin:2px 0 0"></div></div>' +
+      (edit ? '<div class="sub">Observación (opcional)</div><input id="aq_obs" autocomplete="off" placeholder="Ej: falta un vale, se repone mañana" style="width:100%;box-sizing:border-box">' +
+        '<div class="acciones" style="margin-top:12px"><button class="btn" onclick="CC.guardarArq()">Guardar arqueo</button><button class="btn sec" onclick="cerrarHoja()">Cerrar</button></div>' : '<div class="acciones" style="margin-top:12px"><button class="btn sec" onclick="cerrarHoja()">Cerrar</button></div>') +
+      '<div id="aqH" style="margin-top:14px"></div>', true);
+    arqCalc(); arqHist();
+  }
+  function arqLeer() {
+    var b = {}, tot = 0;
+    DENOM.forEach(function (d, i) { var n = Math.max(0, Math.floor(Number(($('aq_' + i).value || '0').replace(',', '.')) || 0)); if (n) { b[d] = n; tot += n * d; } });
+    var o = Math.max(0, Number(($('aq_o').value || '0').replace(',', '.')) || 0);
+    return { billetes: b, otros: o, contado: tot + o };
+  }
+  function arqCalc() {
+    var r = arqLeer(), dif = r.contado - C.arq.sistema;
+    DENOM.forEach(function (d, i) { var n = r.billetes[d] || 0; $('aqs_' + i).textContent = n ? '$ ' + fmt0(n * d) : ''; });
+    $('aqT').textContent = '$ ' + fmt0(r.contado);
+    var D = $('aqD'); D.textContent = (dif > 0 ? '+' : '') + '$ ' + fmt0(dif);
+    D.style.color = Math.abs(dif) < 0.5 ? 'var(--ok,#30a46c)' : (dif < 0 ? '#e5484d' : '#d98a00');
+    $('aqE').textContent = r.contado === 0 ? '' : (Math.abs(dif) < 0.5 ? 'La caja cierra justa.' : (dif < 0 ? 'Falta plata en la caja.' : 'Sobra plata en la caja.'));
+  }
+  function arqHist() {
+    rest('cc_arqueos?select=id,fecha,contado,saldo_sistema,diferencia,observacion,creado&caja_id=eq.' + C.caja.id + '&order=fecha.desc,creado.desc&limit=8').then(function (l) {
+      var e = $('aqH'); if (!e) return;
+      e.innerHTML = !l.length ? '<div class="ped-sub" style="margin:0">Todavía no hay arqueos guardados en esta caja.</div>' :
+        '<div class="ped-sub" style="margin:0 0 4px">Últimos arqueos</div>' + l.map(function (a) {
+          var d = Number(a.diferencia);
+          return '<div style="display:flex;align-items:center;gap:6px;padding:5px 0;border-top:0.5px solid var(--line,rgba(127,127,127,.2));font-size:13px"><div style="flex:1;min-width:0"><div><b>' + deIso(a.fecha) + '</b> · contado $ ' + fmt0(a.contado) + ' de $ ' + fmt0(a.saldo_sistema) + '</div>' +
+            (a.observacion ? '<div class="ped-sub" style="margin:0">' + esc(a.observacion) + '</div>' : '') + '</div>' +
+            '<b style="color:' + (Math.abs(d) < 0.5 ? 'var(--ok,#30a46c)' : (d < 0 ? '#e5484d' : '#d98a00')) + '">' + (d > 0 ? '+' : '') + fmt0(d) + '</b>' +
+            (C.perm.cargar ? tachoBtn('CC.borrarArq(\'' + a.id + '\')', 'Borrar arqueo', '') : '') + '</div>';
+        }).join('');
+    }).catch(function (e) { var x = $('aqH'); if (x) x.textContent = e.message || e; });
+  }
+  function guardarArq() {
+    var r = arqLeer(); if (!r.contado) { toast('Anotá lo que contaste'); return; }
+    rest('cc_arqueos', { metodo: 'POST', cuerpo: { caja_id: C.caja.id, fecha: C.arq.fecha, billetes: r.billetes, otros: r.otros, contado: r.contado, saldo_sistema: C.arq.sistema, observacion: ($('aq_obs').value || '').trim() } })
+      .then(function () { toast('Arqueo guardado'); arqHist(); }).catch(function (e) { toast(e.message || e); });
+  }
+  function borrarArq(id) {
+    if (!confirm('¿Borrar este arqueo?')) return;
+    rest('cc_arqueos?id=eq.' + id, { metodo: 'DELETE' }).then(function () { toast('Arqueo borrado'); arqHist(); }).catch(function (e) { toast(e.message || e); });
   }
 
   function rendicion() {
@@ -1167,7 +1235,7 @@ var CC = (function () {
   }
 
   return { iniciar: iniciar, salir: salir, elegirCaja: elegirCaja, usuarios: usuarios, puedeElim: puedeElim, eliminarCaja: eliminarCaja, restaurarCaja: restaurarCaja, nivelCaja: nivelCaja, saldoCaja: saldoCaja, abrir: abrir, solapa: solapa, mesIr: mesIr, vistaMes: vistaMes, nuevoDia: nuevoDia, irDia: irDia, verDia: verDia, volver: volver,
-           mov: mov, guardarMov: guardarMov, borrarMov: borrarMov, rendicion: rendicion, guardarRend: guardarRend,
+           mov: mov, guardarMov: guardarMov, borrarMov: borrarMov, rendicion: rendicion, guardarRend: guardarRend, arqueo: arqueo, arqCalc: arqCalc, guardarArq: guardarArq, borrarArq: borrarArq,
            filtroCheq: filtroCheq, buscarCheq: buscarCheq, abrirFirm: abrirFirm, cheque: cheque, guardarCheque: guardarCheque, borrarCheque: borrarCheque,
            elegir: elegir, elegirTodos: elegirTodos, asignar: asignar, tipoOp: tipoOp, guardarOper: guardarOper, anularOper: anularOper, verOper: verOper,
            cajasVer: cajasVer, movVer: movVer, rendCambio: rendCambio, aceptar: aceptar, aceptarTodas: aceptarTodas, concepto: concepto, setConcepto: setConcepto, signo: signo, concCambio: concCambio, sug: sug, elegirSug: elegirSug, cerrarSug: cerrarSug, hint: hint, tecla: tecla, guardarFila: guardarFila, persona: persona, setPersona: setPersona, pegarMovs: pegarMovs, pegarVer: pegarVer, pegarCargar: pegarCargar,
